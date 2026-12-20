@@ -300,13 +300,14 @@ internal fun IranRadarAndroidContent(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                val meritPct = snap.iodaMeritNtPercent
                 RadarMiniPill(
                     label = tr("Global %", "اینترنت کل"),
-                    value = snap.iodaMeritNtPercent?.let { "%.1f%%".format(Locale.US, it) } ?: "--",
+                    value = meritPct?.let { "%.1f%%".format(Locale.US, it) } ?: "--",
                     color = when {
-                        snap.iodaMeritNtPercent == null -> RadarSlate
-                        snap.iodaMeritNtPercent >= 70.0 -> RadarGreen
-                        snap.iodaMeritNtPercent >= 35.0 -> RadarAmber
+                        meritPct == null -> RadarSlate
+                        meritPct >= 70.0 -> RadarGreen
+                        meritPct >= 35.0 -> RadarAmber
                         else -> RadarRed
                     },
                     modifier = Modifier.weight(1f),

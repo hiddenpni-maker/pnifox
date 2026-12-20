@@ -571,7 +571,7 @@ class DesktopStateHolder {
         }
         selectTab(targetTab)
         if (profile.id == ScenarioGoalId.VOICE_CALL_UDP && store.stateFlow.value.windowsTunnelMode == WindowsTunnelMode.SYSTEM_PROXY) {
-            store.setWindowsTunnelMode(WindowsTunnelMode.TUN)
+            store.setWindowsTunnelMode(WindowsTunnelMode.TUN_WINTUN)
         }
         val tunTip = if (profile.preferTunOnDesktop && store.stateFlow.value.windowsTunnelMode == WindowsTunnelMode.SYSTEM_PROXY) {
             " (Tip: Enable TUN Mode for PC games / non-proxy apps)"

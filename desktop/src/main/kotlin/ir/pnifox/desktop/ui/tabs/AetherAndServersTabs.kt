@@ -444,7 +444,7 @@ fun AetherDesktopTab(
                                 )
                             }
                             if (state.persisted.windowsTunnelMode == WindowsTunnelMode.SYSTEM_PROXY) {
-                                holder.setWindowsTunnelMode(WindowsTunnelMode.TUN)
+                                holder.setWindowsTunnelMode(WindowsTunnelMode.TUN_WINTUN)
                             }
                         },
                         leadingIcon = {

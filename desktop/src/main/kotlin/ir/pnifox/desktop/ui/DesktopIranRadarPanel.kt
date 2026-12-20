@@ -279,13 +279,14 @@ fun DesktopIranRadarPanel(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        val meritPct = snap.iodaMeritNtPercent
                         DesktopRadarPill(
                             label = dtr("Global %", "اینترنت کل"),
-                            value = snap.iodaMeritNtPercent?.let { "%.1f%%".format(Locale.US, it) } ?: "--",
+                            value = meritPct?.let { "%.1f%%".format(Locale.US, it) } ?: "--",
                             color = when {
-                                snap.iodaMeritNtPercent == null -> DRadarSlate
-                                snap.iodaMeritNtPercent >= 70.0 -> DRadarGreen
-                                snap.iodaMeritNtPercent >= 35.0 -> DRadarAmber
+                                meritPct == null -> DRadarSlate
+                                meritPct >= 70.0 -> DRadarGreen
+                                meritPct >= 35.0 -> DRadarAmber
                                 else -> DRadarRed
                             },
                             modifier = Modifier.weight(1f),
