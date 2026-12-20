@@ -216,13 +216,14 @@ class GamingViewModel @Inject constructor(
                 it.copy(
                     activeSection = profile.recommendedSection,
                     activePreset = profile.recommendedAetherPreset,
+                    mtu = if (profile.id == ScenarioGoalId.VOICE_CALL_UDP) it.mtu.coerceAtMost(1280) else it.mtu,
                     exitNode = if (profile.recommendedPsiphon) ExitNode.PSIPHON else ExitNode.DEFAULT,
                 )
             }
             preferencesRepo.updateAetherSettings {
                 it.copy(
                     protocol = profile.recommendedAetherProtocol,
-                    masqueTransport = if (profile.recommendedQuicV2) MasqueTransport.HTTP3 else MasqueTransport.HTTP2,
+                    masqueTransport = MasqueTransport.HTTP3,
                     psiphonEnabled = profile.recommendedPsiphon,
                     psiphonMode = profile.recommendedPsiphonMode ?: it.psiphonMode,
                     psiphonCdnSets = if (profile.recommendedPsiphonMode == ir.pnifox.core.model.PsiphonChainMode.STANDALONE_CDN && it.psiphonCdnSets.isBlank()) {

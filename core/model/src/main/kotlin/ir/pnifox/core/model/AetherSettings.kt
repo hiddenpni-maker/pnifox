@@ -101,7 +101,7 @@ object PsiphonCdnCatalog {
 @Serializable
 data class AetherSettings(
     val protocol: AetherProtocol = AetherProtocol.MASQUE,
-    val masqueTransport: MasqueTransport = MasqueTransport.HTTP2,
+    val masqueTransport: MasqueTransport = MasqueTransport.HTTP3,
     val endpointIp: String = "",
     val endpointPort: Int = 443,
     val lastScannedEndpointIp: String = "",
@@ -111,7 +111,7 @@ data class AetherSettings(
     val ipVersion: IpVersionMode = IpVersionMode.V4,
     val scanMode: AetherScanMode = AetherScanMode.TURBO,
     val scanForEndpoint: Boolean = true,
-    val noizeProfile: AetherNoizeProfile = AetherNoizeProfile.OFF,
+    val noizeProfile: AetherNoizeProfile = AetherNoizeProfile.FIREWALL,
     val tlsFingerprint: TlsFingerprint = TlsFingerprint.CHROME,
     val fragmentEnabled: Boolean = false,
     val fragmentSizeBytes: String = "8-16",
@@ -192,8 +192,8 @@ data class GamingSettings(
     val blockQuicUdp443: Boolean = false,
     val desyncChunkLen: Int = 6,
     val fakeSniHost: String = "www.cloudflare.com",
-    val udpMtu: Int = 1380,
-    val preferQuicV2H3: Boolean = false,
+    val udpMtu: Int = 1280,
+    val preferQuicV2H3: Boolean = true,
     val bypassIranGameTraffic: Boolean = true,
     val enableDnsSpyOptimizer: Boolean = true,
     val usePrivateDnsNoReg: Boolean = true,

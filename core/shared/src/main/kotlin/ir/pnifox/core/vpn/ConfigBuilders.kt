@@ -743,12 +743,39 @@ object ConfigBuilders {
         return assembleSingBoxJson(outbound, appSettings, socksPort, exposeLocalHttpProxy)
     }
 
+    private fun extractRawUriQueryParams(rawUri: String): Map<String, String> {
+        val withoutFragment = rawUri.substringBefore('#')
+        val qIdx = withoutFragment.indexOf('?')
+        if (qIdx < 0 || qIdx + 1 >= withoutFragment.length) return emptyMap()
+        return withoutFragment.substring(qIdx + 1)
+            .split('&')
+            .mapNotNull { part ->
+                val eq = part.indexOf('=')
+                if (eq <= 0) return@mapNotNull null
+                val k = part.substring(0, eq).trim().lowercase()
+                val rawV = part.substring(eq + 1).trim()
+                val v = runCatching { java.net.URLDecoder.decode(rawV, "UTF-8") }.getOrDefault(rawV)
+                k to v
+            }
+            .toMap()
+    }
+
+    private fun isQueryFlagTrue(params: Map<String, String>, vararg keys: String): Boolean {
+        for (k in keys) {
+            val v = params[k]?.trim()?.lowercase() ?: continue
+            if (v == "1" || v == "true" || v == "yes") return true
+        }
+        return false
+    }
+
     fun buildSingBoxConfig(
         profile: ProxyProfile,
         appSettings: AppSettings,
         socksPort: Int = 10820,
         exposeLocalHttpProxy: Boolean = false,
     ): String {
+        val uriParams = extractRawUriQueryParams(profile.rawUri)
+        val allowInsecure = isQueryFlagTrue(uriParams, "insecure", "allowinsecure", "allow_insecure")
         val outbound = when (profile.protocol) {
             ProxyProtocol.HYSTERIA2 -> buildJsonObject {
                 put("type", "hysteria2")
@@ -756,9 +783,18 @@ object ConfigBuilders {
                 put("server", profile.address)
                 put("server_port", profile.port)
                 put("password", profile.secret)
+                val obfsType = uriParams["obfs"]?.trim().orEmpty()
+                val obfsPass = uriParams["obfs-password"]?.trim().orEmpty()
+                if (obfsType.isNotBlank() && !obfsType.equals("none", ignoreCase = true) && obfsPass.isNotBlank()) {
+                    putJsonObject("obfs") {
+                        put("type", obfsType)
+                        put("password", obfsPass)
+                    }
+                }
                 putJsonObject("tls") {
                     put("enabled", true)
                     put("server_name", profile.sni.ifBlank { profile.address })
+                    if (allowInsecure) put("insecure", true)
                 }
             }
             ProxyProtocol.TUIC -> {
@@ -771,10 +807,11 @@ object ConfigBuilders {
                     put("server_port", profile.port)
                     put("uuid", uuid)
                     if (pwd.isNotEmpty()) put("password", pwd)
-                    put("congestion_control", "bbr")
+                    put("congestion_control", uriParams["congestion_control"]?.ifBlank { null } ?: "bbr")
                     putJsonObject("tls") {
                         put("enabled", true)
                         put("server_name", profile.sni.ifBlank { profile.address })
+                        if (allowInsecure) put("insecure", true)
                     }
                 }
             }
@@ -787,6 +824,7 @@ object ConfigBuilders {
                 putJsonObject("tls") {
                     put("enabled", true)
                     put("server_name", profile.sni.ifBlank { profile.address })
+                    if (allowInsecure) put("insecure", true)
                 }
             }
             ProxyProtocol.SHADOWSOCKS -> {
@@ -805,7 +843,16 @@ object ConfigBuilders {
                 put("type", "wireguard")
                 put("tag", "proxy")
                 put("system", false)
-                putJsonArray("address") { add(JsonPrimitive("172.16.0.2/32")) }
+                val wgAddrs = uriParams["address"]
+                    ?.split(',')
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotBlank() }
+                    ?.map { addr -> if (addr.contains('/')) addr else if (addr.contains(':')) "$addr/128" else "$addr/32" }
+                    ?.ifEmpty { null }
+                    ?: listOf("172.16.0.2/32")
+                putJsonArray("address") { wgAddrs.forEach { add(JsonPrimitive(it)) } }
+                val wgMtu = uriParams["mtu"]?.toIntOrNull()?.takeIf { it in 1280..1500 }
+                if (wgMtu != null) put("mtu", wgMtu)
                 put("private_key", profile.secret)
                 putJsonArray("peers") {
                     add(
@@ -903,7 +950,7 @@ object ConfigBuilders {
                     ParsedRuleKind.DOMAIN_EXACT -> exact += entry.value
                     ParsedRuleKind.DOMAIN_KEYWORD -> keywords += entry.value
                     ParsedRuleKind.DOMAIN_REGEX -> regexes += entry.value
-                    ParsedRuleKind.IP_OR_CIDR -> cidrs += if (entry.value.contains('/')) entry.value else "${entry.value}/32"
+                    ParsedRuleKind.IP_OR_CIDR -> cidrs += if (entry.value.contains('/')) entry.value else if (entry.value.contains(':')) "${entry.value}/128" else "${entry.value}/32"
                 }
             }
             if (suffixes.isNotEmpty() || exact.isNotEmpty() || keywords.isNotEmpty() || regexes.isNotEmpty() || cidrs.isNotEmpty()) {
@@ -941,7 +988,7 @@ object ConfigBuilders {
                     ParsedRuleKind.DOMAIN_EXACT -> exact += entry.value
                     ParsedRuleKind.DOMAIN_KEYWORD -> keywords += entry.value
                     ParsedRuleKind.DOMAIN_REGEX -> regexes += entry.value
-                    ParsedRuleKind.IP_OR_CIDR -> cidrs += if (entry.value.contains('/')) entry.value else "${entry.value}/32"
+                    ParsedRuleKind.IP_OR_CIDR -> cidrs += if (entry.value.contains('/')) entry.value else if (entry.value.contains(':')) "${entry.value}/128" else "${entry.value}/32"
                 }
             }
             if (suffixes.isNotEmpty() || exact.isNotEmpty() || keywords.isNotEmpty() || regexes.isNotEmpty() || cidrs.isNotEmpty()) {

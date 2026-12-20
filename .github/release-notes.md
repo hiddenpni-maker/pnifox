@@ -1,20 +1,24 @@
-## pnifox v3.2.2 — Proton Login via Active Tunnel/OpenRung & Complete Android Country Flags
+## pnifox v3.3.0 — Default HTTP/3 + Firewall Noise, MASQUE-in-MASQUE Voice Calls, Gaming QUIC v2 & IODA Radar Fix
 
-### تغییرات نسخه ۳.۲.۲ (فارسی)
+### تغییرات نسخه ۳.۳.۰ (فارسی)
 
-#### رفع کامل مشکل لاگین اکانت Proton در ایران (اندروید و دسکتاپ)
-- **استفاده خودکار از تونل فعال برای لاگین:** اگر به هر بخشی از PNIFOX (`OpenRung`، `Unblock`، `PNIFOX Core`، `Firefox VPN`، سرور شخصی یا `MHR`) متصل باشید، لاگین حساب پروتون به‌صورت خودکار از پورت SOCKS5 همان تونل فعال عبور می‌کند و دیگر به فیلتر شدن `vpn-api.proton.me` یا قطعی WARP نمی‌خورد.
-- **رله موقت OpenRung بدون نیاز به اتصال قبلی:** اگر هنوز به هیچ هسته‌ای وصل نشده باشید، هنگام لاگین به‌طور خودکار یک رله موقت OpenRung (و در صورت نیاز فالبک WARP) بالا می‌آید تا لاگین بدون خطا انجام شود.
+#### پیش‌فرض سراسری HTTP/3 + نویز Firewall (اندروید و دسکتاپ)
+- **اتصال سریع، رفع تحریم AI (ChatGPT و پرچم)، آی‌پی ثابت و تمام سناریوها:** پروتکل پیش‌فرض MASQUE در کل اپ از HTTP/2 به **HTTP/3 (QUIC)** و پروفایل نویز از خاموش به **Firewall** ارتقا یافت تا در شبکه ایران اتصال سریع‌تر و پایدارتر برقرار شود (کاربران همچنان می‌توانند هر زمان از تنظیمات پیشرفته آن را تغییر دهند).
+- **مایگریشن خودکار کاربران فعلی:** کاربرانی که از نسخه‌های قبلی آپدیت می‌کنند به‌صورت خودکار و یک‌باره روی `HTTP/3 + Firewall` منتقل می‌شوند بدون نیاز به پاک کردن دیتای اپ.
 
-#### تکمیل پرچم وکتور کشورها در اندروید
-- **چیپ‌های انتخاب کشور در تب Proton:** جایگزینی کدهای دوحرفی خالی (`NL`، `US`، `JP`، `SG`، `RO`، `NO`، `PL`، `CH`، `CA`، `MX`...) با **پرچم وکتور + نام فارسی/انگلیسی کشور**.
-- **لیست رله‌های OpenRung:** اضافه شدن پرچم وکتور کشور کنار هر رله در `Signed Relay Explorer`.
+#### تماس صوتی پایدار تلگرام و واتساپ (MASQUE-in-MASQUE)
+- دکمه تک‌کلیک **«تماس صوتی تلگرام (MASQUE-in-MASQUE)»** به‌جای WARP-in-WARP قدیمی (که به محدودیت ۱۰ ثانیه‌ای UDP وایرگارد می‌خورد)، اکنون روی دولایه تو در توی **`MASQUE-in-MASQUE (--mim)` + `HTTP/3` + نویز `Firewall` + `Fragment` + `MTU 1280`** (و Auto-TUN در دسکتاپ) اجرا می‌شود.
 
-*(شامل تمام قابلیت‌های نسخه ۳.۲.۱: پیش‌فرض `Stealth via OpenRung` و `MTU 1280`، رفع deadlock اندروید، بالانسر `leastPing + observatory` و کشورهای `JP/KR/AU/BG` در OpenRung، ارتقای DoH در WinTUN، پرچم سراسری و اصلاح نگه‌داشتن تایل نوتیفیکیشن‌بار اندروید.)*
+#### ارتقای بخش گیمینگ و رادار اینترنت ایران
+- **گیمینگ (`AETHER_UDP_QUIC`):** پیش‌فرض روی **`HTTP/3 (QUIC v2)` + نویز `Firewall` + `MTU 1280`** تنظیم شد و در صورت مسدود بودن UDP بعد از ۱۵ ثانیه به‌طور خودکار روی HTTP/2 سوییچ می‌کند.
+- **رادار اینترنت ایران (IODA):** رفع خطای گواهی SSL روی اندروید برای `api.ioda.inetintel.cc.gatech.edu` تا وضعیت BGP اپراتورهای ایران دوباره با دقت نمایش داده شود.
+- **خوانایی رابط کاربری:** افزایش ظرفیت خطوط کارت‌های صفحه اصلی (اندروید و دسکتاپ) برای جلوگیری از بریده شدن متن دکمه‌ها.
 
 ---
 
-### What's New in v3.2.2 (English)
-
-- **Proton Login via Active Tunnel / OpenRung (Desktop & Android):** `loginProtonAccount` now routes through any currently connected PNIFOX tunnel's local SOCKS5 proxy first (OpenRung, Unblock, PNIFOX Core, Firefox VPN, Servers, MHR), and automatically spins up a temporary OpenRung relay (with WARP fallback) when disconnected — eliminating Iran login blocks.
-- **Complete Android Vector Country Flags:** Replaced bare 2-letter country codes on Android Proton country chips with crisp vector flags + localized country names, and added vector country flags to every scanned relay row in OpenRung's Signed Relay Explorer.
+### What's New in v3.3.0 (English)
+- **Global HTTP/3 + Firewall Noise Default (Android & Desktop):** Switched default MASQUE transport from HTTP/2 to **HTTP/3** and default noise profile to **Firewall** across Fast Unblock, AI / Country Unblock, 2-hop IP, DNS auto-tunnel, and all scenarios, with automatic one-time migration for existing installs.
+- **Stable Telegram & WhatsApp Voice Calls:** Migrated the 1-tap Voice Call preset from WireGuard WARP-in-WARP to dual nested **MASQUE-in-MASQUE (`--mim`) over HTTP/3 + Firewall noise + Fragment + MTU 1280** (with automatic TUN mode on Desktop).
+- **Gaming Tunnel Upgrade:** Gaming WARP UDP/QUIC mode now defaults to **HTTP/3 (`quicV2Enabled = true`) + Firewall noise + `udpMtu = 1280`** with 15s automatic fallback to HTTP/2 when UDP is blocked.
+- **Iran Internet Radar (IODA) Fix:** Added scoped TLS trust fallback strictly for `api.ioda.inetintel.cc.gatech.edu` on Android to resolve `CertPathValidatorException` on older trust stores.
+- **UI Polish:** Expanded beginner goal tile line limits on Android and Desktop so titles and subtitles never clip or ellipsize.

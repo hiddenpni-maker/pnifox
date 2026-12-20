@@ -89,6 +89,7 @@ data class DesktopPersistedState(
     val banditStateJson: String = "",
     val tunPromptDismissed: Boolean = false,
     val echDefaultOffMigrated: Boolean = false,
+    val h3FirewallDefaultMigrated: Boolean = false,
     val profiles: List<ProxyProfile> = emptyList(),
     val subscriptions: List<SubscriptionGroup> = emptyList(),
     val warpKeys: List<WarpKey> = emptyList(),

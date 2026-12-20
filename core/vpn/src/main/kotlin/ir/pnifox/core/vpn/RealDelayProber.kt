@@ -87,7 +87,7 @@ class RealDelayProber @Inject constructor(
                 configBuilder = { port ->
                     ConfigBuilders.buildXrayConfig(
                         profile = profile,
-                        appSettings = appSettings.copy(bypassIranEnabled = false, blockAdsEnabled = false),
+                        appSettings = appSettings.copy(allowLan = false, bypassIranEnabled = false, blockAdsEnabled = false),
                         socksPort = port,
                         errorLogPath = null,
                         hasGeoAssets = false,
@@ -114,7 +114,7 @@ class RealDelayProber @Inject constructor(
             val freePort = findUnusedLocalPort() ?: 10835
             val cfg = ConfigBuilders.buildXrayConfig(
                 profile = profile,
-                appSettings = appSettings.copy(bypassIranEnabled = false, blockAdsEnabled = false),
+                appSettings = appSettings.copy(allowLan = false, bypassIranEnabled = false, blockAdsEnabled = false),
                 socksPort = freePort,
                 errorLogPath = null,
                 hasGeoAssets = false,
@@ -156,7 +156,7 @@ class RealDelayProber @Inject constructor(
             profile = profile,
             bin = sbBin,
             argsBuilder = { cfgPath -> listOf(sbBin.absolutePath, "--mode", "singbox", "--config", cfgPath) },
-            configBuilder = { port -> ConfigBuilders.buildSingBoxConfig(profile, appSettings, socksPort = port) },
+            configBuilder = { port -> ConfigBuilders.buildSingBoxConfig(profile, appSettings.copy(allowLan = false, bypassIranEnabled = false, blockAdsEnabled = false), socksPort = port) },
             label = "Sing-box",
             timeoutMs = minOf(timeoutMs, 4000),
         )

@@ -2,8 +2,15 @@ package ir.pnifox.app
 
 import android.app.Application
 import dagger.hilt.android.HiltAndroidApp
+import ir.pnifox.app.widget.PnifoxSectionWidgetProvider
 import ir.pnifox.core.vpn.AndroidInAppUpdater
+import ir.pnifox.core.vpn.VpnController
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.io.File
+import javax.inject.Inject
 import java.io.PrintWriter
 import java.io.StringWriter
 import java.util.Date
@@ -11,10 +18,18 @@ import java.util.Date
 @HiltAndroidApp
 class PnifoxApplication : Application() {
 
+    @Inject lateinit var vpnController: VpnController
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     override fun onCreate() {
         super.onCreate()
         installCrashRecorder()
         initGoSeqContext()
+        appScope.launch {
+            vpnController.tunnelState.collect { state ->
+                PnifoxSectionWidgetProvider.refreshAllWidgets(this@PnifoxApplication, state)
+            }
+        }
         Thread({
             AndroidInAppUpdater.cleanupStaleCaches(this, BuildConfig.VERSION_NAME)
         }, "pnifox-cache-trim").apply {

@@ -254,6 +254,7 @@ object MasqueSniScanner {
         timeoutMs: Int,
     ): MasqueSniProbeResult {
         val rawSocket = Socket()
+        val formattedEndpoint = if (endpointIp.contains(':')) "[$endpointIp]:$endpointPort" else "$endpointIp:$endpointPort"
         var tlsPassed = false
         var tlsRttMs: Int? = null
         return try {
@@ -292,7 +293,7 @@ object MasqueSniScanner {
                         sni = sni,
                         reachable = false,
                         latencyMs = tlsRttMs,
-                        endpointUsed = "$endpointIp:$endpointPort",
+                        endpointUsed = formattedEndpoint,
                         error = "ALPN=$negotiatedAlpn",
                         tlsOnlyReachable = true,
                         statusLabelEn = "TLS only (no h2)",
@@ -345,7 +346,7 @@ object MasqueSniScanner {
                                 sni = sni,
                                 reachable = false,
                                 latencyMs = tlsRttMs,
-                                endpointUsed = "$endpointIp:$endpointPort",
+                                endpointUsed = formattedEndpoint,
                                 error = "H2_GOAWAY",
                                 tlsOnlyReachable = true,
                                 statusLabelEn = "TLS only (H2 rejected)",
@@ -361,7 +362,7 @@ object MasqueSniScanner {
                         sni = sni,
                         reachable = false,
                         latencyMs = tlsRttMs,
-                        endpointUsed = "$endpointIp:$endpointPort",
+                        endpointUsed = formattedEndpoint,
                         error = "H2_INCOMPLETE",
                         tlsOnlyReachable = true,
                         supportsConnectProtocol = supportsConnectProtocol,
@@ -397,7 +398,7 @@ object MasqueSniScanner {
                         sni = sni,
                         reachable = false,
                         latencyMs = ping1Ms,
-                        endpointUsed = "$endpointIp:$endpointPort",
+                        endpointUsed = formattedEndpoint,
                         error = "DPI_POST_HANDSHAKE_DROP",
                         tlsOnlyReachable = true,
                         supportsConnectProtocol = supportsConnectProtocol,
@@ -412,7 +413,7 @@ object MasqueSniScanner {
                     sni = sni,
                     reachable = true,
                     latencyMs = avgH2Rtt,
-                    endpointUsed = "$endpointIp:$endpointPort",
+                    endpointUsed = formattedEndpoint,
                     tlsOnlyReachable = false,
                     supportsConnectProtocol = supportsConnectProtocol,
                     postHandshakeStable = true,
@@ -426,7 +427,7 @@ object MasqueSniScanner {
                 sni = sni,
                 reachable = false,
                 latencyMs = tlsRttMs,
-                endpointUsed = "$endpointIp:$endpointPort",
+                endpointUsed = formattedEndpoint,
                 error = t.javaClass.simpleName,
                 tlsOnlyReachable = tlsPassed,
                 statusLabelEn = if (tlsPassed) "TLS only (H2 dropped)" else "Blocked",

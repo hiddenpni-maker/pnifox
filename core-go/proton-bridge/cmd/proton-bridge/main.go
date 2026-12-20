@@ -101,6 +101,9 @@ func newAPIClient(proxyRaw string) (*apiClient, error) {
 				return nil, fmt.Errorf("socks proxy setup: %w", err)
 			}
 			tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+				if cd, ok := d.(proxy.ContextDialer); ok {
+					return cd.DialContext(ctx, network, addr)
+				}
 				return d.Dial(network, addr)
 			}
 		} else {
@@ -353,17 +356,29 @@ func (c *apiClient) fetchServers(ctx context.Context, maxTier int) ([]cachedServ
 }
 
 func buildSingBoxWireGuardConfig(srv cachedServer, privKey, peerAddr string, peerPort, socksPort, mtu int) ([]byte, error) {
+	return buildSingBoxWireGuardConfigWithSchema(srv, privKey, peerAddr, peerPort, socksPort, mtu, "v14")
+}
+
+func buildSingBoxWireGuardConfigWithSchema(srv cachedServer, privKey, peerAddr string, peerPort, socksPort, mtu int, schema string) ([]byte, error) {
+	var dnsServer map[string]any
+	if strings.EqualFold(strings.TrimSpace(schema), "v11") {
+		dnsServer = map[string]any{
+			"tag":     "proton-dns",
+			"address": "udp://10.2.0.1",
+			"detour":  "proton-wg",
+		}
+	} else {
+		dnsServer = map[string]any{
+			"tag":    "proton-dns",
+			"type":   "udp",
+			"server": "10.2.0.1",
+			"detour": "proton-wg",
+		}
+	}
 	cfg := map[string]any{
 		"log": map[string]any{"level": "warn"},
 		"dns": map[string]any{
-			"servers": []map[string]any{
-				{
-					"tag":    "proton-dns",
-					"type":   "udp",
-					"server": "10.2.0.1",
-					"detour": "proton-wg",
-				},
-			},
+			"servers": []map[string]any{dnsServer},
 			"strategy": "ipv4_only",
 			"final":    "proton-dns",
 		},
@@ -481,14 +496,24 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 	curConn, curW, curR := tc, fw, fr
 
 	reconnect := func() error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		connMu.Lock()
 		defer connMu.Unlock()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if curConn != nil {
 			_ = curConn.Close()
 		}
-		nc, nw, nr, err := dialTLS(context.Background())
+		nc, nw, nr, err := dialTLS(ctx)
 		if err != nil {
 			return err
+		}
+		if ctx.Err() != nil {
+			_ = nc.Close()
+			return ctx.Err()
 		}
 		curConn, curW, curR = nc, nw, nr
 		return nil
@@ -848,7 +873,7 @@ func main() {
 		}
 		if m == "wireguard" || m == "direct" {
 			picked := &candidates[0]
-			raw, err := buildSingBoxWireGuardConfig(*picked, cert.PrivateKeyBase64, picked.EntryIP, 51820, *socksPort, 1320)
+			raw, err := buildSingBoxWireGuardConfigWithSchema(*picked, cert.PrivateKeyBase64, picked.EntryIP, 51820, *socksPort, 1320, *sbSchema)
 			if err != nil {
 				emitErr(err.Error())
 			}
@@ -925,7 +950,7 @@ func main() {
 			emitErr(fmt.Sprintf("all %d stealth candidates failed: %v", len(candidates), lastErr))
 		}
 		defer winCancel()
-		raw, err := buildSingBoxWireGuardConfig(*picked, cert.PrivateKeyBase64, "127.0.0.1", localPort, *socksPort, 1320)
+		raw, err := buildSingBoxWireGuardConfigWithSchema(*picked, cert.PrivateKeyBase64, "127.0.0.1", localPort, *socksPort, 1320, *sbSchema)
 		if err != nil {
 			emitErr(err.Error())
 		}

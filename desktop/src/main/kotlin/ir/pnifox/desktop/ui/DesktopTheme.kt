@@ -34,6 +34,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -1106,7 +1110,7 @@ fun DesktopInfoPopupButton(
             onDismissRequest = { open = false },
             title = { Text(title, fontWeight = FontWeight.Bold) },
             text = {
-                Column(modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+                DesktopScrollableColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
                     Text(body, style = MaterialTheme.typography.bodySmall)
                 }
             },
@@ -1351,7 +1355,7 @@ fun DesktopLiveLogConsole(
                         )
                     }
                 } else {
-                    LazyColumn(
+                    DesktopScrollableLazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize().padding(8.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -1371,6 +1375,87 @@ fun DesktopLiveLogConsole(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Consistent, easy-to-grab scrollbar styling for Desktop screens & dialogs
+ * so users with a broken or missing mouse scroll wheel can drag or click the track.
+ */
+@Composable
+fun desktopScrollbarStyle(): androidx.compose.foundation.ScrollbarStyle =
+    androidx.compose.foundation.defaultScrollbarStyle().copy(
+        minimalHeight = 36.dp,
+        thickness = 8.dp,
+        shape = RoundedCornerShape(4.dp),
+        unhoverColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.40f),
+        hoverColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.90f),
+    )
+
+/**
+ * Drop-in [LazyColumn] wrapper with a visible, mouse-draggable [VerticalScrollbar]
+ * docked to the end edge (auto-adapting to RTL/LTR layout direction).
+ */
+@Composable
+fun DesktopScrollableLazyColumn(
+    modifier: Modifier = Modifier,
+    state: LazyListState = rememberLazyListState(),
+    contentPadding: PaddingValues = PaddingValues(end = 14.dp),
+    verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(12.dp),
+    content: LazyListScope.() -> Unit,
+) {
+    Box(modifier = modifier) {
+        LazyColumn(
+            state = state,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = contentPadding,
+            verticalArrangement = verticalArrangement,
+            content = content,
+        )
+        androidx.compose.foundation.VerticalScrollbar(
+            adapter = androidx.compose.foundation.rememberScrollbarAdapter(state),
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .padding(vertical = 2.dp),
+            style = desktopScrollbarStyle(),
+        )
+    }
+}
+
+/**
+ * Drop-in scrollable [Column] wrapper with a visible, mouse-draggable [VerticalScrollbar]
+ * docked to the end edge whenever the content overflows its viewport.
+ */
+@Composable
+fun DesktopScrollableColumn(
+    modifier: Modifier = Modifier,
+    scrollState: ScrollState = rememberScrollState(),
+    contentPadding: PaddingValues = PaddingValues(end = 14.dp),
+    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
+    horizontalAlignment: Alignment.Horizontal = Alignment.Start,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Box(modifier = modifier) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(scrollState)
+                .padding(contentPadding),
+            verticalArrangement = verticalArrangement,
+            horizontalAlignment = horizontalAlignment,
+            content = content,
+        )
+        if (scrollState.maxValue > 0) {
+            androidx.compose.foundation.VerticalScrollbar(
+                adapter = androidx.compose.foundation.rememberScrollbarAdapter(scrollState),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .padding(vertical = 2.dp),
+                style = desktopScrollbarStyle(),
+            )
         }
     }
 }

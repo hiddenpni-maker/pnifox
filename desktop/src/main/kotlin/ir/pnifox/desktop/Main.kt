@@ -97,6 +97,8 @@ import ir.pnifox.desktop.model.DesktopTab
 import ir.pnifox.desktop.model.WindowsTunnelMode
 import ir.pnifox.desktop.ui.DesktopBadgePill
 import ir.pnifox.desktop.ui.DesktopCard
+import ir.pnifox.desktop.ui.DesktopScrollableColumn
+import ir.pnifox.desktop.ui.DesktopScrollableLazyColumn
 import ir.pnifox.desktop.ui.DesktopLiveLogConsole
 import ir.pnifox.desktop.ui.DesktopStateHolder
 import ir.pnifox.desktop.ui.DesktopTelemetryBar
@@ -256,6 +258,7 @@ fun main(args: Array<String>) {
                 modifier = Modifier.fillMaxSize(),
                 color = MaterialTheme.colorScheme.background,
             ) {
+                Box(modifier = Modifier.fillMaxSize()) {
                 Row(modifier = Modifier.fillMaxSize()) {
                     // Futuristic Spatial Left Navigation Rail
                     Surface(
@@ -263,8 +266,9 @@ fun main(args: Array<String>) {
                         color = if (LocalDesktopDarkMode.current) DesktopSpatialTokens.RailBg else MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
                     ) {
-                        Column(
-                            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
+                        DesktopScrollableColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 14.dp, top = 14.dp, end = 16.dp, bottom = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 10.dp)) {
@@ -627,35 +631,74 @@ fun main(args: Array<String>) {
                                     DesktopTab.PROTON -> ProtonDesktopTab(state, holder)
                                     DesktopTab.DNS -> DnsDesktopTab(state, holder)
                                     DesktopTab.SCANNER -> ScannerDesktopTab(state, holder)
-                                    DesktopTab.STATS -> androidx.compose.foundation.lazy.LazyColumn(
-                                        modifier = Modifier.fillMaxSize(),
-                                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                                    ) {
-                                        item {
-                                            val speedReportCopiedMsg = dtr("Speed test report copied.", "گزارش تست سرعت کپی شد.")
-                                            ir.pnifox.desktop.ui.DesktopSpeedTestCard(
-                                                snap = state.speedTest,
-                                                history = state.speedTestHistory,
-                                                onSelectMode = holder::selectSpeedTestMode,
-                                                onSelectServer = holder::selectSpeedTestServer,
-                                                onSelectHistory = holder::viewSpeedTestHistorySnapshot,
-                                                onClearHistory = holder::clearSpeedTestHistory,
-                                                onCopyReport = { report ->
-                                                    clipboard.setText(AnnotatedString(report))
-                                                    holder.setBanner(speedReportCopiedMsg)
-                                                },
-                                                onToggleRun = holder::startOrStopSpeedTest,
-                                            )
+                                    DesktopTab.STATS -> {
+                                        var showIranRadar by remember { mutableStateOf(false) }
+                                        LaunchedEffect(showIranRadar) {
+                                            if (showIranRadar && state.iranRadar.lastUpdatedEpochMs == 0L && !state.iranRadar.isScanning) {
+                                                holder.refreshIranRadar()
+                                            }
                                         }
-                                        item {
-                                            DesktopCard {
-                                                Text(dtr("Session & Lifetime Traffic", "نمودار و آمار مصرف"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                                Spacer(Modifier.height(10.dp))
-                                                Text(dtr("Session Download: ", "دانلود نشست فعلی: ") + ir.pnifox.core.model.TrafficFormatters.formatBytes(state.sessionRxBytes))
-                                                Text(dtr("Session Upload: ", "آپلود نشست فعلی: ") + ir.pnifox.core.model.TrafficFormatters.formatBytes(state.sessionTxBytes))
-                                                Spacer(Modifier.height(8.dp))
-                                                Text(dtr("Total Download: ", "کل دانلود ثبت‌شده: ") + ir.pnifox.core.model.TrafficFormatters.formatBytes(state.persisted.totalRxBytes + state.sessionRxBytes))
-                                                Text(dtr("Total Upload: ", "کل آپلود ثبت‌شده: ") + ir.pnifox.core.model.TrafficFormatters.formatBytes(state.persisted.totalTxBytes + state.sessionTxBytes))
+                                        DesktopScrollableLazyColumn(
+                                            modifier = Modifier.fillMaxSize(),
+                                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            item {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    FilterChip(
+                                                        selected = !showIranRadar,
+                                                        onClick = { showIranRadar = false },
+                                                        label = { Text(dtr("Speed Test & Traffic", "تست سرعت و آمار"), maxLines = 1, softWrap = false) },
+                                                    )
+                                                    FilterChip(
+                                                        selected = showIranRadar,
+                                                        onClick = { showIranRadar = true },
+                                                        label = { Text(dtr("Iran Internet Radar", "رادار اینترنت ایران"), maxLines = 1, softWrap = false) },
+                                                    )
+                                                }
+                                            }
+                                            if (showIranRadar) {
+                                                item {
+                                                    val radarCopiedMsg = dtr("Iran Radar report copied.", "گزارش رادار اینترنت کپی شد.")
+                                                    ir.pnifox.desktop.ui.DesktopIranRadarPanel(
+                                                        snap = state.iranRadar,
+                                                        onRefresh = holder::refreshIranRadar,
+                                                        onCopyReport = { report ->
+                                                            clipboard.setText(AnnotatedString(report))
+                                                            holder.setBanner(radarCopiedMsg)
+                                                        },
+                                                    )
+                                                }
+                                            } else {
+                                                item {
+                                                    val speedReportCopiedMsg = dtr("Speed test report copied.", "گزارش تست سرعت کپی شد.")
+                                                    ir.pnifox.desktop.ui.DesktopSpeedTestCard(
+                                                        snap = state.speedTest,
+                                                        history = state.speedTestHistory,
+                                                        onSelectMode = holder::selectSpeedTestMode,
+                                                        onSelectServer = holder::selectSpeedTestServer,
+                                                        onSelectHistory = holder::viewSpeedTestHistorySnapshot,
+                                                        onClearHistory = holder::clearSpeedTestHistory,
+                                                        onCopyReport = { report ->
+                                                            clipboard.setText(AnnotatedString(report))
+                                                            holder.setBanner(speedReportCopiedMsg)
+                                                        },
+                                                        onToggleRun = holder::startOrStopSpeedTest,
+                                                    )
+                                                }
+                                                item {
+                                                    DesktopCard {
+                                                        Text(dtr("Session & Lifetime Traffic", "نمودار و آمار مصرف"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                                        Spacer(Modifier.height(10.dp))
+                                                        Text(dtr("Session Download: ", "دانلود نشست فعلی: ") + ir.pnifox.core.model.TrafficFormatters.formatBytes(state.sessionRxBytes))
+                                                        Text(dtr("Session Upload: ", "آپلود نشست فعلی: ") + ir.pnifox.core.model.TrafficFormatters.formatBytes(state.sessionTxBytes))
+                                                        Spacer(Modifier.height(8.dp))
+                                                        Text(dtr("Total Download: ", "کل دانلود ثبت‌شده: ") + ir.pnifox.core.model.TrafficFormatters.formatBytes(state.persisted.totalRxBytes + state.sessionRxBytes))
+                                                        Text(dtr("Total Upload: ", "کل آپلود ثبت‌شده: ") + ir.pnifox.core.model.TrafficFormatters.formatBytes(state.persisted.totalTxBytes + state.sessionTxBytes))
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -694,10 +737,10 @@ fun main(args: Array<String>) {
                                 onDismissRequest = { showUpdateChangelog = false },
                                 title = { Text(dtr("Update Available (${activeUpd.latestTag})", "نسخه جدید منتشر شد (${activeUpd.latestTag})")) },
                                 text = {
-                                    Column(
+                                    DesktopScrollableColumn(
                                         modifier = Modifier
-                                            .heightIn(max = 360.dp)
-                                            .verticalScroll(rememberScrollState()),
+                                            .fillMaxWidth()
+                                            .heightIn(max = 360.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         Text(
@@ -782,6 +825,9 @@ fun main(args: Array<String>) {
             } else if (false) {
                 Unit
             }
+        }
+        // Seasonal Shab-e Yalda snowfall overlay (active only Dec 20 18:00 - Dec 22 23:59 Tehran time)
+        ir.pnifox.desktop.ui.DesktopYaldaSnowfallOverlay()
         }
     }
     }

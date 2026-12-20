@@ -26,8 +26,11 @@ data class OpenRungConnectSnapshot(
     fun displayEndpointLabel(): String {
         if (relayId.isBlank()) return "OpenRung (VLESS Reality)"
         val loc = listOf(country, city).filter { it.isNotBlank() }.joinToString("/")
-        val ms = if (latencyMs > 0) " • ${latencyMs}ms" else ""
-        val tr = if (transport.isNotBlank()) " • ${transport.uppercase()}" else ""
-        return if (loc.isNotBlank()) "OpenRung • $relayId ($loc$ms$tr)" else "OpenRung • $relayId ($ms$tr)"
+        val meta = listOfNotNull(
+            loc.ifBlank { null },
+            if (latencyMs > 0) "${latencyMs}ms" else null,
+            transport.trim().uppercase().ifBlank { null },
+        ).joinToString(" • ")
+        return if (meta.isNotBlank()) "OpenRung • $relayId ($meta)" else "OpenRung • $relayId"
     }
 }

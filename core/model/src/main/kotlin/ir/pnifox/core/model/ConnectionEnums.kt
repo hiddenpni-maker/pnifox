@@ -66,10 +66,10 @@ enum class OneTapPreset(
     val isChain: Boolean = false,
 ) {
     WARP_FAST_MASQUE_H2(
-        titleEn = "Fast WARP (MASQUE H2)",
-        titleFa = "WARP سریع (Masque HTTP/2)",
-        subtitleEn = "Low latency HTTP/2 MASQUE over Cloudflare edge",
-        subtitleFa = "پینگ پایین • مناسب مرور و استریم",
+        titleEn = "Fast WARP (MASQUE H3)",
+        titleFa = "WARP سریع (Masque HTTP/3)",
+        subtitleEn = "Low latency HTTP/3 MASQUE + Firewall noise over Cloudflare edge",
+        subtitleFa = "پینگ پایین با HTTP/3 + نویز • مناسب مرور و استریم",
     ),
     WARP_TO_PSIPHON(
         titleEn = "WARP → Psiphon (Anti-Sanction)",
@@ -90,6 +90,13 @@ enum class OneTapPreset(
         titleFa = "WireGuard روی MASQUE",
         subtitleEn = "Dual-hop WireGuard carried inside MASQUE tunnel",
         subtitleFa = "تونل تو در تو با IP خروجی متفاوت",
+        isChain = true,
+    ),
+    WARP_IN_WARP_UDP(
+        titleEn = "Telegram Voice Call (MASQUE-in-MASQUE)",
+        titleFa = "تماس صوتی تلگرام (MASQUE-in-MASQUE)",
+        subtitleEn = "Dual nested MASQUE (--mim) over HTTP/3 (QUIC) + Firewall noise for stable Telegram & WhatsApp calls in Iran",
+        subtitleFa = "دولایه MASQUE تو در تو (--mim) روی HTTP/3 + نویز فایروال برای تماس صوتی پایدار تلگرام و واتساپ",
         isChain = true,
     ),
     MASQUE_IN_MASQUE(

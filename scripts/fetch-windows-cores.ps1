@@ -131,6 +131,7 @@ $env:CGO_ENABLED = "0"
 $env:GOOS = "windows"
 $env:GOARCH = "amd64"
 & $goBin build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o (Join-Path $OutDir "firefox-vpn-core.exe") ./cmd/arman-vpn-core
+if ($LASTEXITCODE -ne 0) { Pop-Location; throw "firefox-vpn-core.exe build failed (exit $LASTEXITCODE)" }
 Pop-Location
 
 Write-Host "Building opera-proxy.exe (Opera VPN clean-exit Go client)..."
@@ -144,6 +145,7 @@ $env:CGO_ENABLED = "0"
 $env:GOOS = "windows"
 $env:GOARCH = "amd64"
 & $goBin build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o (Join-Path $OutDir "opera-proxy.exe") .
+if ($LASTEXITCODE -ne 0) { Pop-Location; throw "opera-proxy.exe build failed (exit $LASTEXITCODE)" }
 Pop-Location
 
 Write-Host "Building pnifox-core.exe (pnifox-core proprietary Go engine)..."
@@ -156,6 +158,7 @@ if (Test-Path $pnifoxCoreDir) {
     & $goBin test -tags PSIPHON_DISABLE_QUIC ./...
     if ($LASTEXITCODE -ne 0) { Pop-Location; throw "pnifox-core Go tests failed" }
     & $goBin build -tags PSIPHON_DISABLE_QUIC -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o (Join-Path $OutDir "pnifox-core.exe") ./cmd/pnifox-core
+    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "pnifox-core.exe build failed (exit $LASTEXITCODE)" }
     Pop-Location
 }
 
@@ -169,6 +172,7 @@ if (Test-Path $openRungDir) {
     & $goBin test ./...
     if ($LASTEXITCODE -ne 0) { Pop-Location; throw "openrung-bridge Go tests failed" }
     & $goBin build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o (Join-Path $OutDir "openrung-bridge.exe") ./cmd/openrung-bridge
+    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "openrung-bridge.exe build failed (exit $LASTEXITCODE)" }
     Pop-Location
 }
 
@@ -182,6 +186,7 @@ if (Test-Path $protonDir) {
     & $goBin test ./...
     if ($LASTEXITCODE -ne 0) { Pop-Location; throw "proton-bridge Go tests failed" }
     & $goBin build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o (Join-Path $OutDir "proton-bridge.exe") ./cmd/proton-bridge
+    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "proton-bridge.exe build failed (exit $LASTEXITCODE)" }
     Pop-Location
 }
 

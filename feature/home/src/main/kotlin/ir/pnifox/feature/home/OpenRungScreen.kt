@@ -477,6 +477,14 @@ fun OpenRungRoute(viewModel: OpenRungViewModel = hiltViewModel()) {
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                     ) {
+                                        if (r.country.isNotBlank()) {
+                                            ir.pnifox.core.ui.PnifoxCountryFlag(
+                                                locationOrCode = r.country,
+                                                width = 22.dp,
+                                                height = 16.dp,
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                        }
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = "${r.id} (${r.country.ifBlank { "?" }})",

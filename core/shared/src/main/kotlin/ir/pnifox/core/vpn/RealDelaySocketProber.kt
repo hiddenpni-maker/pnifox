@@ -264,37 +264,46 @@ object RealDelaySocketProber {
         socksHost: String = "127.0.0.1",
         socksPort: Int,
         timeoutMs: Int = 4500,
-    ): Pair<String, String>? = runCatching {
-        val rawSocket = openSocks5TcpTunnel(socksHost, socksPort, "1.1.1.1", 443, timeoutMs)
-        val ssl = try {
-            val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
-            factory.createSocket(rawSocket, "cloudflare.com", 443, true) as SSLSocket
-        } catch (t: Throwable) {
-            runCatching { rawSocket.close() }
-            throw t
-        }
-        var ip = ""
-        var loc = ""
-        var colo = ""
-        ssl.use { tls ->
-            tls.soTimeout = timeoutMs
-            tls.startHandshake()
-            val httpReq = "GET /cdn-cgi/trace HTTP/1.1\r\nHost: 1.1.1.1\r\nConnection: close\r\n\r\n"
-            tls.outputStream.write(httpReq.toByteArray(Charsets.US_ASCII))
-            tls.outputStream.flush()
-            val body = tls.inputStream.bufferedReader().readText()
-            body.lineSequence().forEach { line ->
-                when {
-                    line.startsWith("ip=") -> ip = line.removePrefix("ip=").trim()
-                    line.startsWith("loc=") -> loc = line.removePrefix("loc=").trim()
-                    line.startsWith("colo=") -> colo = line.removePrefix("colo=").trim()
+    ): Pair<String, String>? {
+        // Try raw IP 1.1.1.1 first (fastest, zero DNS lookup), then fall back to domain cloudflare.com
+        // for domain-only relays (MHR, Firefox VPN, OpenRung, or strict custom servers).
+        val targets = listOf("1.1.1.1" to "1.1.1.1", "cloudflare.com" to "cloudflare.com")
+        for ((dialHost, httpHost) in targets) {
+            val res = runCatching {
+                val rawSocket = openSocks5TcpTunnel(socksHost, socksPort, dialHost, 443, timeoutMs)
+                val ssl = try {
+                    val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+                    factory.createSocket(rawSocket, "cloudflare.com", 443, true) as SSLSocket
+                } catch (t: Throwable) {
+                    runCatching { rawSocket.close() }
+                    throw t
                 }
-            }
+                var ip = ""
+                var loc = ""
+                var colo = ""
+                ssl.use { tls ->
+                    tls.soTimeout = timeoutMs
+                    tls.startHandshake()
+                    val httpReq = "GET /cdn-cgi/trace HTTP/1.1\r\nHost: $httpHost\r\nConnection: close\r\n\r\n"
+                    tls.outputStream.write(httpReq.toByteArray(Charsets.US_ASCII))
+                    tls.outputStream.flush()
+                    val body = tls.inputStream.bufferedReader().readText()
+                    body.lineSequence().forEach { line ->
+                        when {
+                            line.startsWith("ip=") -> ip = line.removePrefix("ip=").trim()
+                            line.startsWith("loc=") -> loc = line.removePrefix("loc=").trim()
+                            line.startsWith("colo=") -> colo = line.removePrefix("colo=").trim()
+                        }
+                    }
+                }
+                check(ip.isNotBlank())
+                val locLabel = listOf(loc, colo).filter { it.isNotBlank() }.joinToString(" / ")
+                ip to locLabel
+            }.getOrNull()
+            if (res != null) return res
         }
-        check(ip.isNotBlank())
-        val locLabel = listOf(loc, colo).filter { it.isNotBlank() }.joinToString(" / ")
-        ip to locLabel
-    }.getOrNull()
+        return null
+    }
 
     /**
      * Measures pure 1x HTTP RTT inside TLS over SOCKS5 (after SOCKS5 + TLS setup),

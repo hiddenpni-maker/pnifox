@@ -679,7 +679,15 @@ func main() {
 					}
 				}
 				if mt != nil {
-					conn, err := mt.DialContext(dctx, "tcp", addr)
+					masqueCtx := dctx
+					var masqueCancel context.CancelFunc
+					if fastPool != nil || directFallbackPtr.Load() != nil {
+						masqueCtx, masqueCancel = context.WithTimeout(dctx, 6*time.Second)
+					}
+					conn, err := mt.DialContext(masqueCtx, "tcp", addr)
+					if masqueCancel != nil {
+						masqueCancel()
+					}
 					if err == nil {
 						return conn, nil
 					}

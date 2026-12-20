@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tune
@@ -205,7 +206,7 @@ private fun HomeBeginnerGoalTile(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -300,10 +301,14 @@ fun HomeRoute(
                 (state.tunnelState as TunnelState.Connecting).section == ActiveSectionEngine.AETHER
             val masqueReady = state.identitiesState.hasMasqueToml || state.aetherSettings.masqueAccountRegistered
             val isGoalFastDaily = !isAkamaiStandalone && !state.aetherSettings.psiphonEnabled &&
-                !state.aetherSettings.torEnabled && state.aetherSettings.protocol != AetherProtocol.WIREGUARD_OVER_MASQUE
+                !state.aetherSettings.torEnabled &&
+                state.aetherSettings.protocol != AetherProtocol.WIREGUARD_OVER_MASQUE &&
+                state.aetherSettings.protocol != AetherProtocol.WARP_IN_WARP
             val isGoalCountryUnblock = !isAkamaiStandalone && state.aetherSettings.psiphonEnabled
             val isGoalDualHop = !isAkamaiStandalone && !state.aetherSettings.psiphonEnabled &&
                 !state.aetherSettings.torEnabled && state.aetherSettings.protocol == AetherProtocol.WIREGUARD_OVER_MASQUE
+            val isGoalVoiceCall = !isAkamaiStandalone && !state.aetherSettings.psiphonEnabled &&
+                !state.aetherSettings.torEnabled && state.aetherSettings.protocol == AetherProtocol.MASQUE_IN_MASQUE
 
             item {
                 val connectedExit = (state.tunnelState as? TunnelState.Connected)?.exitLocation.orEmpty()
@@ -581,7 +586,8 @@ fun HomeRoute(
                                     viewModel.updateAether {
                                         it.copy(
                                             protocol = AetherProtocol.MASQUE,
-                                            masqueTransport = MasqueTransport.HTTP2,
+                                            masqueTransport = MasqueTransport.HTTP3,
+                                            noizeProfile = AetherNoizeProfile.FIREWALL,
                                             psiphonEnabled = false,
                                             psiphonMode = PsiphonChainMode.WARP_TO_PSIPHON,
                                             torEnabled = false,
@@ -603,7 +609,8 @@ fun HomeRoute(
                                     viewModel.updateAether {
                                         it.copy(
                                             protocol = AetherProtocol.MASQUE,
-                                            masqueTransport = MasqueTransport.HTTP2,
+                                            masqueTransport = MasqueTransport.HTTP3,
+                                            noizeProfile = AetherNoizeProfile.FIREWALL,
                                             psiphonEnabled = true,
                                             psiphonMode = PsiphonChainMode.WARP_TO_PSIPHON,
                                             torEnabled = false,
@@ -632,7 +639,8 @@ fun HomeRoute(
                                     viewModel.updateAether {
                                         it.copy(
                                             protocol = AetherProtocol.WIREGUARD_OVER_MASQUE,
-                                            masqueTransport = MasqueTransport.HTTP2,
+                                            masqueTransport = MasqueTransport.HTTP3,
+                                            noizeProfile = AetherNoizeProfile.FIREWALL,
                                             psiphonEnabled = false,
                                             psiphonMode = PsiphonChainMode.WARP_TO_PSIPHON,
                                             torEnabled = false,
@@ -665,6 +673,36 @@ fun HomeRoute(
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
                             )
                         }
+                        HomeBeginnerGoalTile(
+                            title = tr("Telegram Voice Call (MASQUE x2)", "تماس صوتی تلگرام (MASQUE-in-MASQUE)"),
+                            subtitle = tr("MASQUE-in-MASQUE • HTTP/3 (QUIC) + Firewall", "دولایه MASQUE روی HTTP/3 • نویز فایروال"),
+                            accent = Color(0xFF06B6D4),
+                            selected = isGoalVoiceCall,
+                            onClick = {
+                                viewModel.updateApp {
+                                    it.copy(
+                                        activePreset = OneTapPreset.WARP_IN_WARP_UDP,
+                                        exitNode = ExitNode.DEFAULT,
+                                        mtu = it.mtu.coerceAtMost(1280),
+                                    )
+                                }
+                                viewModel.updateAether {
+                                    it.copy(
+                                        protocol = AetherProtocol.MASQUE_IN_MASQUE,
+                                        masqueTransport = MasqueTransport.HTTP3,
+                                        fragmentEnabled = true,
+                                        noizeProfile = AetherNoizeProfile.FIREWALL,
+                                        psiphonEnabled = false,
+                                        psiphonMode = PsiphonChainMode.WARP_TO_PSIPHON,
+                                        torEnabled = false,
+                                    )
+                                }
+                            },
+                            leading = {
+                                Icon(Icons.Rounded.Call, null, tint = Color(0xFF06B6D4), modifier = Modifier.size(18.dp))
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }
@@ -677,18 +715,39 @@ fun HomeRoute(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = tr("Exit Country", "انتخاب کشور خروجی"),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val aetherConn = state.tunnelState as? TunnelState.Connected
+                            val liveExitIp = aetherConn?.exitIp.orEmpty()
+                            val liveExitLoc = aetherConn?.exitLocation.orEmpty()
+                            if (aetherConnected && liveExitIp.isNotBlank()) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    PnifoxCountryFlag(locationOrCode = liveExitLoc.ifBlank { activeRegion.code }, width = 16.dp, height = 11.dp)
+                                    Text(
+                                        text = ir.pnifox.core.model.CountryFlagHelper.formatExitIpPlain(liveExitIp, liveExitLoc),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = PnifoxSpatialTokens.Success,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
                         Text(
-                            text = tr("Exit Country", "انتخاب کشور خروجی"),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = tr("All flags →", "همه کشورها ←"),
+                            text = tr("All ${PnifoxRegionsCatalog.regions.size - 1} flags →", "همه ${PnifoxRegionsCatalog.regions.size - 1} کشور ←"),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable { showRegionPicker = true }
@@ -858,7 +917,7 @@ fun HomeRoute(
                                 selected = !isAkamaiStandalone,
                                 onClick = {
                                     viewModel.updateApp { it.copy(activePreset = OneTapPreset.WARP_TO_PSIPHON, exitNode = ExitNode.PSIPHON) }
-                                    viewModel.updateAether { it.copy(protocol = AetherProtocol.MASQUE, masqueTransport = MasqueTransport.HTTP2, psiphonEnabled = true, psiphonMode = PsiphonChainMode.WARP_TO_PSIPHON, torEnabled = false) }
+                                    viewModel.updateAether { it.copy(protocol = AetherProtocol.MASQUE, masqueTransport = MasqueTransport.HTTP3, noizeProfile = AetherNoizeProfile.FIREWALL, psiphonEnabled = true, psiphonMode = PsiphonChainMode.WARP_TO_PSIPHON, torEnabled = false) }
                                 },
                                 leadingIcon = { ir.pnifox.core.ui.AnimatedProtocolBrandLogo(ir.pnifox.core.ui.BrandLogoKind.MASQUE, size = 18.dp) },
                                 label = { Text(tr("Unblock", "رفع فیلتر"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -982,6 +1041,7 @@ fun HomeRoute(
                                         viewModel.updateAether { it.copy(protocol = proto) }
                                         val nextPreset = when (proto) {
                                             AetherProtocol.WIREGUARD_OVER_MASQUE -> OneTapPreset.WG_OVER_MASQUE
+                                            AetherProtocol.WARP_IN_WARP -> OneTapPreset.WARP_IN_WARP_UDP
                                             AetherProtocol.MASQUE_IN_MASQUE -> OneTapPreset.MASQUE_IN_MASQUE
                                             else -> OneTapPreset.WARP_FAST_MASQUE_H2
                                         }

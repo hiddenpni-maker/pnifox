@@ -445,7 +445,13 @@ class FirefoxPanelClient(
                         mergedMap["dns"] = newDns
                     }
                 }
-                cfgFile.writeText(configJson.encodeToString(JsonObject.serializer(), JsonObject(mergedMap)), Charsets.UTF_8)
+                val serialized = configJson.encodeToString(JsonObject.serializer(), JsonObject(mergedMap))
+                val tmpFile = File(dataDir, "config.json.tmp")
+                tmpFile.writeText(serialized, Charsets.UTF_8)
+                if (!tmpFile.renameTo(cfgFile)) {
+                    cfgFile.writeText(serialized, Charsets.UTF_8)
+                    tmpFile.delete()
+                }
             }
         }
 

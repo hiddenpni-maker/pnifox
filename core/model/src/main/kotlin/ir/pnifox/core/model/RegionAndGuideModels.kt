@@ -50,10 +50,32 @@ object PnifoxRegionsCatalog {
         RegionOption("IN", "🇮🇳", "India (IN)", "هند (IN)"),
         RegionOption("ID", "🇮🇩", "Indonesia (ID)", "اندونزی (ID)"),
         RegionOption("RS", "🇷🇸", "Serbia (RS)", "صربستان (RS)"),
+        RegionOption("TR", "🇹🇷", "Turkey (TR)", "ترکیه (TR)"),
+        RegionOption("AE", "🇦🇪", "UAE (AE)", "امارات (AE)"),
+        RegionOption("HU", "🇭🇺", "Hungary (HU)", "مجارستان (HU)"),
+        RegionOption("SK", "🇸🇰", "Slovakia (SK)", "اسلواکی (SK)"),
+        RegionOption("LV", "🇱🇻", "Latvia (LV)", "لتونی (LV)"),
+        RegionOption("HR", "🇭🇷", "Croatia (HR)", "کرواسی (HR)"),
+        RegionOption("PT", "🇵🇹", "Portugal (PT)", "پرتغال (PT)"),
+        RegionOption("UA", "🇺🇦", "Ukraine (UA)", "اوکراین (UA)"),
+        RegionOption("MX", "🇲🇽", "Mexico (MX)", "مکزیک (MX)"),
+        RegionOption("KR", "🇰🇷", "South Korea (KR)", "کره جنوبی (KR)"),
+        RegionOption("HK", "🇭🇰", "Hong Kong (HK)", "هنگ‌کنگ (HK)"),
+        RegionOption("NZ", "🇳🇿", "New Zealand (NZ)", "نیوزیلند (NZ)"),
     )
 
     fun findByCode(code: String): RegionOption =
         regions.firstOrNull { it.code.equals(code.trim(), ignoreCase = true) } ?: regions.first()
+
+    fun displayLabel(code: String, isFa: Boolean): String {
+        val norm = code.trim().uppercase().let { if (it == "UK") "GB" else it }
+        val match = regions.firstOrNull { it.code.equals(norm, ignoreCase = true) }
+        return when {
+            match != null -> if (isFa) match.nameFa else match.nameEn
+            norm == "AUTO" -> if (isFa) "خودکار (سریع‌ترین)" else "Auto (Fastest)"
+            else -> norm
+        }
+    }
 }
 
 object PnifoxUsageGuideCatalog {

@@ -259,6 +259,9 @@ fun ServersRoute(
                 } else {
                     state.activeProfile?.lastPingMs
                 }
+                val srvConn = (state.tunnelState as? TunnelState.Connected)?.takeIf {
+                    it.section == ActiveSectionEngine.SERVER
+                }
                 TunnelTelemetryRow(
                     rxSpeedBps = if (srvConnected) state.rxSpeedBps else 0L,
                     txSpeedBps = if (srvConnected) state.txSpeedBps else 0L,
@@ -269,6 +272,9 @@ fun ServersRoute(
                     isConnectedForSection = srvConnected,
                     isTestingPing = state.isTestingActivePing,
                     onRetestPing = viewModel::testActiveRealPing,
+                    exitIp = if (srvConnected) srvConn?.exitIp.orEmpty() else "",
+                    exitLocation = if (srvConnected) srvConn?.exitLocation.orEmpty() else "",
+                    networkChangeSummary = if (srvConnected) srvConn?.networkChangeSummary.orEmpty() else "",
                 )
             }
 

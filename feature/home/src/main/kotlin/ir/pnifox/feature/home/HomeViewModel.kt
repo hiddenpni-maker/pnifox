@@ -10,6 +10,7 @@ import ir.pnifox.core.database.PnifoxDataRepository
 import ir.pnifox.core.database.PreferencesRepository
 import ir.pnifox.core.model.ActiveSectionEngine
 import ir.pnifox.core.model.AetherIdentityTarget
+import ir.pnifox.core.model.AetherNoizeProfile
 import ir.pnifox.core.model.AetherProtocol
 import ir.pnifox.core.model.AetherSettings
 import ir.pnifox.core.model.AppSettings
@@ -494,6 +495,11 @@ class HomeViewModel @Inject constructor(
                     activePreset = preset,
                     exitNode = ExitNode.TOR,
                 )
+                OneTapPreset.WARP_IN_WARP_UDP -> current.copy(
+                    activePreset = preset,
+                    exitNode = ExitNode.DEFAULT,
+                    mtu = current.mtu.coerceAtMost(1280),
+                )
                 else -> current.copy(activePreset = preset, exitNode = ExitNode.DEFAULT)
             }
         }
@@ -501,21 +507,24 @@ class HomeViewModel @Inject constructor(
             when (preset) {
                 OneTapPreset.WARP_FAST_MASQUE_H2 -> current.copy(
                     protocol = AetherProtocol.MASQUE,
-                    masqueTransport = MasqueTransport.HTTP2,
+                    masqueTransport = MasqueTransport.HTTP3,
+                    noizeProfile = AetherNoizeProfile.FIREWALL,
                     fragmentEnabled = false,
                     psiphonEnabled = false,
                     torEnabled = false,
                 )
                 OneTapPreset.WARP_TO_PSIPHON -> current.copy(
                     protocol = AetherProtocol.MASQUE,
-                    masqueTransport = MasqueTransport.HTTP2,
+                    masqueTransport = MasqueTransport.HTTP3,
+                    noizeProfile = AetherNoizeProfile.FIREWALL,
                     psiphonEnabled = true,
                     psiphonMode = if (current.psiphonMode.isStandalone) PsiphonChainMode.WARP_TO_PSIPHON else current.psiphonMode,
                     torEnabled = false,
                 )
                 OneTapPreset.PSIPHON_AKAMAI_CDN -> current.copy(
                     protocol = AetherProtocol.MASQUE,
-                    masqueTransport = MasqueTransport.HTTP2,
+                    masqueTransport = MasqueTransport.HTTP3,
+                    noizeProfile = AetherNoizeProfile.FIREWALL,
                     psiphonEnabled = true,
                     psiphonMode = PsiphonChainMode.STANDALONE_CDN,
                     psiphonCdnSets = current.psiphonCdnSets,
@@ -523,11 +532,23 @@ class HomeViewModel @Inject constructor(
                 )
                 OneTapPreset.WG_OVER_MASQUE -> current.copy(
                     protocol = AetherProtocol.WIREGUARD_OVER_MASQUE,
+                    masqueTransport = MasqueTransport.HTTP3,
+                    noizeProfile = AetherNoizeProfile.FIREWALL,
+                    psiphonEnabled = false,
+                    torEnabled = false,
+                )
+                OneTapPreset.WARP_IN_WARP_UDP -> current.copy(
+                    protocol = AetherProtocol.MASQUE_IN_MASQUE,
+                    masqueTransport = MasqueTransport.HTTP3,
+                    fragmentEnabled = true,
+                    noizeProfile = AetherNoizeProfile.FIREWALL,
                     psiphonEnabled = false,
                     torEnabled = false,
                 )
                 OneTapPreset.MASQUE_IN_MASQUE -> current.copy(
                     protocol = AetherProtocol.MASQUE_IN_MASQUE,
+                    masqueTransport = MasqueTransport.HTTP3,
+                    noizeProfile = AetherNoizeProfile.FIREWALL,
                     psiphonEnabled = false,
                     torEnabled = false,
                 )
@@ -610,6 +631,7 @@ class HomeViewModel @Inject constructor(
                 it.copy(
                     activeSection = profile.recommendedSection,
                     activePreset = profile.recommendedAetherPreset,
+                    mtu = if (profile.id == ScenarioGoalId.VOICE_CALL_UDP) it.mtu.coerceAtMost(1280) else it.mtu,
                     exitNode = when {
                         profile.recommendedTor -> ExitNode.TOR
                         profile.recommendedPsiphon -> ExitNode.PSIPHON
@@ -620,7 +642,7 @@ class HomeViewModel @Inject constructor(
             preferencesRepo.updateAetherSettings {
                 it.copy(
                     protocol = profile.recommendedAetherProtocol,
-                    masqueTransport = if (profile.recommendedQuicV2) MasqueTransport.HTTP3 else MasqueTransport.HTTP2,
+                    masqueTransport = MasqueTransport.HTTP3,
                     psiphonEnabled = profile.recommendedPsiphon,
                     psiphonMode = profile.recommendedPsiphonMode ?: it.psiphonMode,
                     psiphonCdnSets = if (profile.recommendedPsiphonMode == PsiphonChainMode.STANDALONE_CDN && it.psiphonCdnSets.isBlank()) {

@@ -1,6 +1,8 @@
 package ir.pnifox.desktop.storage
 
+import ir.pnifox.core.model.AetherNoizeProfile
 import ir.pnifox.core.model.AetherSettings
+import ir.pnifox.core.model.MasqueTransport
 import ir.pnifox.core.model.AppSettings
 import ir.pnifox.core.model.DnsTunnelSettings
 import ir.pnifox.core.model.GamingSettings
@@ -31,6 +33,7 @@ class WindowsStore(
 
     private val lock = Any()
     private val stateFile = File(dataDir, "pnifox-state.json")
+    private val backupFile = File(dataDir, "pnifox-state.json.bak")
 
     private val _stateFlow = MutableStateFlow(loadInitial())
     val stateFlow: StateFlow<DesktopPersistedState> = _stateFlow.asStateFlow()
@@ -42,24 +45,59 @@ class WindowsStore(
 
     private fun loadInitial(): DesktopPersistedState {
         dataDir.mkdirs()
-        if (!stateFile.exists()) return DesktopPersistedState(echDefaultOffMigrated = true)
-        val loaded = runCatching {
-            json.decodeFromString<DesktopPersistedState>(stateFile.readText(Charsets.UTF_8))
-        }.getOrNull() ?: return DesktopPersistedState(echDefaultOffMigrated = true)
-        if (!loaded.echDefaultOffMigrated) {
-            val migrated = loaded.copy(
+        if (!stateFile.exists() && !backupFile.exists()) {
+            return DesktopPersistedState(echDefaultOffMigrated = true, h3FirewallDefaultMigrated = true)
+        }
+        val primary = if (stateFile.exists()) {
+            runCatching {
+                json.decodeFromString<DesktopPersistedState>(stateFile.readText(Charsets.UTF_8))
+            }.getOrNull()
+        } else {
+            null
+        }
+        val loaded = primary ?: run {
+            if (stateFile.exists()) {
+                runCatching {
+                    val corruptFile = File(dataDir, "pnifox-state.json.corrupt")
+                    stateFile.copyTo(corruptFile, overwrite = true)
+                }
+            }
+            if (backupFile.exists()) {
+                runCatching {
+                    json.decodeFromString<DesktopPersistedState>(backupFile.readText(Charsets.UTF_8))
+                }.getOrNull()
+            } else {
+                null
+            }
+        } ?: return DesktopPersistedState(echDefaultOffMigrated = true, h3FirewallDefaultMigrated = true)
+        var migrated = loaded
+        var changed = false
+        if (!migrated.echDefaultOffMigrated) {
+            migrated = migrated.copy(
                 echDefaultOffMigrated = true,
-                aetherSettings = loaded.aetherSettings.copy(
+                aetherSettings = migrated.aetherSettings.copy(
                     echEnabled = false,
                     smartEchBootstrap = false,
                     warpApiUseEch = false,
                     echBase64Override = "",
                 ),
             )
-            writeStateAtomically(migrated)
-            return migrated
+            changed = true
         }
-        return loaded
+        if (!migrated.h3FirewallDefaultMigrated) {
+            migrated = migrated.copy(
+                h3FirewallDefaultMigrated = true,
+                aetherSettings = migrated.aetherSettings.copy(
+                    masqueTransport = MasqueTransport.HTTP3,
+                    noizeProfile = if (migrated.aetherSettings.noizeProfile == AetherNoizeProfile.OFF) AetherNoizeProfile.FIREWALL else migrated.aetherSettings.noizeProfile,
+                ),
+            )
+            changed = true
+        }
+        if (changed) {
+            writeStateAtomically(migrated)
+        }
+        return migrated
     }
 
     private fun writeStateAtomically(state: DesktopPersistedState) {
@@ -67,6 +105,15 @@ class WindowsStore(
             dataDir.mkdirs()
             val tmpFile = File(dataDir, "pnifox-state.json.tmp")
             tmpFile.writeText(json.encodeToString(state), Charsets.UTF_8)
+            if (stateFile.exists() && stateFile.length() > 2L) {
+                runCatching {
+                    Files.copy(
+                        stateFile.toPath(),
+                        backupFile.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING,
+                    )
+                }
+            }
             try {
                 Files.move(
                     tmpFile.toPath(),
@@ -201,6 +248,7 @@ class WindowsStore(
     fun resetDefaults() = update { cur ->
         DesktopPersistedState(
             echDefaultOffMigrated = true,
+            h3FirewallDefaultMigrated = true,
             profiles = cur.profiles,
             subscriptions = cur.subscriptions,
         )

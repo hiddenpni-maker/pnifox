@@ -575,6 +575,7 @@ object ShareLinkParser {
         if (host.isBlank() || port !in 1..65535) return null
 
         val params = parseQueryParams(rawQuery)
+        val paramsLower = params.entries.associate { it.key.lowercase() to it.value }
         val fragment = decodeUrl(rawFragment).trim()
         val displayName = fragment.ifBlank { "${protocol.displayName} • $host:$port" }
 
@@ -586,15 +587,18 @@ object ShareLinkParser {
             address = host,
             port = port,
             secret = userInfo,
-            sni = params["sni"].orEmpty().ifBlank { params["host"].orEmpty() },
-            transport = when (val t = params["type"].orEmpty().ifBlank { "tcp" }.lowercase()) {
+            sni = paramsLower["sni"].orEmpty().ifBlank { paramsLower["host"].orEmpty() },
+            transport = when (val t = paramsLower["type"].orEmpty().ifBlank { "tcp" }.lowercase()) {
                 "splithttp" -> "xhttp"
                 else -> t
             },
-            pathOrServiceName = params["path"].orEmpty().ifBlank { params["serviceName"].orEmpty() },
-            tlsFingerprint = params["fp"].orEmpty().ifBlank { "chrome" },
-            realityPublicKey = params["pbk"].orEmpty(),
-            realityShortId = params["sid"].orEmpty(),
+            pathOrServiceName = paramsLower["path"].orEmpty().ifBlank { paramsLower["servicename"].orEmpty() },
+            tlsFingerprint = paramsLower["fp"].orEmpty().ifBlank { "chrome" },
+            realityPublicKey = paramsLower["pbk"].orEmpty()
+                .ifBlank { paramsLower["publickey"].orEmpty() }
+                .ifBlank { paramsLower["public_key"].orEmpty() }
+                .ifBlank { paramsLower["peer_public_key"].orEmpty() },
+            realityShortId = paramsLower["sid"].orEmpty(),
             rawUri = raw,
             updatedAtEpochMs = now,
         )
@@ -890,14 +894,14 @@ object ShareLinkParser {
     data class AetherSharePayload(
         val v: Int = 1,
         val protocol: AetherProtocol = AetherProtocol.MASQUE,
-        val masqueTransport: MasqueTransport = MasqueTransport.HTTP2,
+        val masqueTransport: MasqueTransport = MasqueTransport.HTTP3,
         val endpointIp: String = "",
         val endpointPort: Int = 443,
         val sni: String = "",
         val ipVersion: IpVersionMode = IpVersionMode.V4,
         val scanMode: AetherScanMode = AetherScanMode.TURBO,
         val scanForEndpoint: Boolean = true,
-        val noizeProfile: AetherNoizeProfile = AetherNoizeProfile.OFF,
+        val noizeProfile: AetherNoizeProfile = AetherNoizeProfile.FIREWALL,
         val tlsFingerprint: TlsFingerprint = TlsFingerprint.CHROME,
         val fragmentEnabled: Boolean = false,
         val fragmentSizeBytes: String = "8-16",

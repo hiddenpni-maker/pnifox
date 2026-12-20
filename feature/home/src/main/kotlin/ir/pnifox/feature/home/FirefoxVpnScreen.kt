@@ -91,6 +91,8 @@ import ir.pnifox.core.network.FirefoxSignInState
 import ir.pnifox.core.network.FirefoxStatusSnapshot
 import ir.pnifox.core.ui.CoreLogsModalSheet
 import ir.pnifox.core.ui.FoxConnectionMascot
+import ir.pnifox.core.ui.FoxEyePrivacyToggle
+import ir.pnifox.core.ui.maskEmailForPrivacy
 import ir.pnifox.core.ui.LiveActivityLogPanel
 import ir.pnifox.core.ui.PnifoxBadgePill
 import ir.pnifox.core.ui.PnifoxCard
@@ -724,6 +726,7 @@ fun FirefoxVpnRoute(
     var showRulesetsSheet by remember { mutableStateOf(false) }
 
     var emailInput by remember { mutableStateOf("") }
+    var revealAccountEmails by remember { mutableStateOf(false) }
     var passwordInput by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     var challengeInput by remember { mutableStateOf("") }
@@ -992,8 +995,16 @@ fun FirefoxVpnRoute(
                                 fontWeight = FontWeight.Bold,
                             )
                         }
-                        IconButton(onClick = { viewModel.refreshAll() }) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", modifier = Modifier.size(20.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (state.accounts.isNotEmpty()) {
+                                FoxEyePrivacyToggle(
+                                    revealed = revealAccountEmails,
+                                    onToggle = { revealAccountEmails = !revealAccountEmails },
+                                )
+                            }
+                            IconButton(onClick = { viewModel.refreshAll() }) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", modifier = Modifier.size(20.dp))
+                            }
                         }
                     }
 
@@ -1015,7 +1026,7 @@ fun FirefoxVpnRoute(
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = acc.email.ifBlank { acc.id },
+                                                    text = maskEmailForPrivacy(acc.email.ifBlank { acc.id }, revealed = revealAccountEmails),
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     fontWeight = FontWeight.SemiBold,
                                                     maxLines = 1,

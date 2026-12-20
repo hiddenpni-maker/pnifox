@@ -5,7 +5,9 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import ir.pnifox.core.model.AetherNoizeProfile
 import ir.pnifox.core.model.AetherSettings
+import ir.pnifox.core.model.MasqueTransport
 import ir.pnifox.core.model.AppSettings
 import ir.pnifox.core.model.DnsTunnelSettings
 import ir.pnifox.core.model.GamingSettings
@@ -27,6 +29,7 @@ class PreferencesRepository @Inject constructor(
         encodeDefaults = true
     }
     private val echMigrationChecked = AtomicBoolean(false)
+    private val h3FirewallMigrationChecked = AtomicBoolean(false)
 
     private companion object {
         val KEY_APP_SETTINGS = stringPreferencesKey("app_settings_json")
@@ -37,6 +40,7 @@ class PreferencesRepository @Inject constructor(
         val KEY_BANDIT_SCORES = stringPreferencesKey("smart_bandit_scores_json")
         val KEY_SELECTED_SCENARIO = stringPreferencesKey("selected_scenario_id")
         val KEY_ECH_DEFAULT_OFF_MIGRATED = booleanPreferencesKey("ech_default_off_migrated")
+        val KEY_H3_FIREWALL_DEFAULT_MIGRATED = booleanPreferencesKey("h3_firewall_default_migrated")
     }
 
     private suspend fun migrateEchDefaultOffIfNeeded() {
@@ -67,8 +71,31 @@ class PreferencesRepository @Inject constructor(
         } ?: AppSettings()
     }
 
+    private suspend fun migrateH3FirewallDefaultIfNeeded() {
+        if (!h3FirewallMigrationChecked.compareAndSet(false, true)) return
+        dataStore.edit { prefs ->
+            if (prefs[KEY_H3_FIREWALL_DEFAULT_MIGRATED] != true) {
+                val cur = prefs[KEY_AETHER_SETTINGS]?.let { raw ->
+                    runCatching { json.decodeFromString<AetherSettings>(raw) }.getOrNull()
+                }
+                if (cur != null) {
+                    prefs[KEY_AETHER_SETTINGS] = json.encodeToString(
+                        cur.copy(
+                            masqueTransport = MasqueTransport.HTTP3,
+                            noizeProfile = if (cur.noizeProfile == AetherNoizeProfile.OFF) AetherNoizeProfile.FIREWALL else cur.noizeProfile,
+                        ),
+                    )
+                }
+                prefs[KEY_H3_FIREWALL_DEFAULT_MIGRATED] = true
+            }
+        }
+    }
+
     val aetherSettingsFlow: Flow<AetherSettings> = dataStore.data
-        .onStart { migrateEchDefaultOffIfNeeded() }
+        .onStart {
+            migrateEchDefaultOffIfNeeded()
+            migrateH3FirewallDefaultIfNeeded()
+        }
         .map { prefs ->
             prefs[KEY_AETHER_SETTINGS]?.let { raw ->
                 runCatching { json.decodeFromString<AetherSettings>(raw) }.getOrNull()

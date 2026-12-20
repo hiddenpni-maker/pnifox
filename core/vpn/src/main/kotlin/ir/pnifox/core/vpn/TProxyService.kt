@@ -68,8 +68,10 @@ class TProxyService(private val context: Context) {
             appendLine("  port: $socksPort")
             appendLine("  address: 127.0.0.1")
             if (!socksUser.isNullOrEmpty() && !socksPass.isNullOrEmpty()) {
-                appendLine("  username: '$socksUser'")
-                appendLine("  password: '$socksPass'")
+                val safeUser = socksUser.replace("\r", "").replace("\n", "").replace("'", "''")
+                val safePass = socksPass.replace("\r", "").replace("\n", "").replace("'", "''")
+                appendLine("  username: '$safeUser'")
+                appendLine("  password: '$safePass'")
             }
             // Use TCP encapsulation fallback when upstream SOCKS5 disables native UDP Associate.
             appendLine(if (enableUdp) "  udp: 'udp'" else "  udp: 'tcp'")
@@ -87,6 +89,13 @@ class TProxyService(private val context: Context) {
             appendLine("  log-level: warn")
         }
         val cfgFile = File(context.filesDir, "hev-socks5-tunnel.yaml").apply {
+            runCatching {
+                if (!exists()) createNewFile()
+                setReadable(false, false)
+                setReadable(true, true)
+                setWritable(false, false)
+                setWritable(true, true)
+            }
             writeText(yaml)
         }
         val started = TProxyStartService(cfgFile.absolutePath, vpnInterface.fd)

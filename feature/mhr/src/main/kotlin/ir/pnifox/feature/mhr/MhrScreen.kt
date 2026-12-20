@@ -289,19 +289,22 @@ fun MhrRoute(
 
             // 3. Shared Speed + Real Ping Telemetry Row
             item {
-                val activePing = (state.tunnelState as? TunnelState.Connected)?.takeIf {
+                val mhrConn = (state.tunnelState as? TunnelState.Connected)?.takeIf {
                     it.section == ActiveSectionEngine.MHR
-                }?.pingMs
+                }
                 TunnelTelemetryRow(
                     rxSpeedBps = state.rxSpeedBps,
                     txSpeedBps = state.txSpeedBps,
                     sessionRxBytes = state.sessionRxBytes,
                     sessionTxBytes = state.sessionTxBytes,
-                    pingMs = activePing,
+                    pingMs = mhrConn?.pingMs,
                     modeLabel = if (isFa) state.settings.mode.labelFa else state.settings.mode.labelEn,
                     isConnectedForSection = mhrConnected,
                     isTestingPing = state.isTestingPing,
                     onRetestPing = { viewModel.testActiveRealPing() },
+                    exitIp = if (mhrConnected) mhrConn?.exitIp.orEmpty() else "",
+                    exitLocation = if (mhrConnected) mhrConn?.exitLocation.orEmpty() else "",
+                    networkChangeSummary = if (mhrConnected) mhrConn?.networkChangeSummary.orEmpty() else "",
                 )
             }
 

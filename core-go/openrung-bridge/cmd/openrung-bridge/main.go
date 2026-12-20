@@ -13,6 +13,7 @@ import (
 	"flag"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -421,7 +422,7 @@ func runConnect(args []string) error {
 				lastAuthErr = accErr
 				continue
 			}
-			relays = filterRelays(accResp.Relays, *relayID, *country)
+			relays = filterRelays(accResp.Relays, *relayID, reqCountry)
 			if len(relays) == 0 && strings.TrimSpace(*country) != "" {
 				lastAuthErr = fmt.Errorf("no OpenRung relays currently available for country %s", strings.ToUpper(strings.TrimSpace(*country)))
 				continue
@@ -523,6 +524,9 @@ func runConnect(args []string) error {
 				transport = "wss"
 				targetHost = h
 				targetPort = p
+				if u, uErr := url.Parse(ticket.URL); uErr == nil && u.Hostname() != "" {
+					poolAddresses = resolveIPv4Strings(u.Hostname())
+				}
 				break
 			}
 			if wssClient != nil {

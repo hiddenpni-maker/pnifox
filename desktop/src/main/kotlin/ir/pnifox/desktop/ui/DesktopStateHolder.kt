@@ -159,6 +159,7 @@ data class DesktopUiState(
     val autoOptimizeNote: String? = null,
     val speedTest: ir.pnifox.core.vpn.SpeedTestSnapshot = ir.pnifox.core.vpn.SpeedTestSnapshot(),
     val speedTestHistory: List<ir.pnifox.core.vpn.SpeedTestSnapshot> = emptyList(),
+    val iranRadar: ir.pnifox.core.network.IranRadarSnapshot = ir.pnifox.core.network.IranRadarSnapshot(),
     val isTestingGamingPings: Boolean = false,
     val isFetchingEch: Boolean = false,
     val firefox: DesktopFirefoxState = DesktopFirefoxState(),
@@ -221,6 +222,7 @@ private data class RuntimeUiFlags(
     val autoOptimizeNote: String? = null,
     val speedTest: ir.pnifox.core.vpn.SpeedTestSnapshot = ir.pnifox.core.vpn.SpeedTestSnapshot(),
     val speedTestHistory: List<ir.pnifox.core.vpn.SpeedTestSnapshot> = emptyList(),
+    val iranRadar: ir.pnifox.core.network.IranRadarSnapshot = ir.pnifox.core.network.IranRadarSnapshot(),
     val isFetchingEch: Boolean = false,
     val firefox: DesktopFirefoxState = DesktopFirefoxState(),
     val pnifoxCoreDiagBusy: Boolean = false,
@@ -338,6 +340,7 @@ class DesktopStateHolder {
             autoOptimizeNote = f.autoOptimizeNote,
             speedTest = f.speedTest,
             speedTestHistory = f.speedTestHistory,
+            iranRadar = f.iranRadar,
             isTestingGamingPings = f.isTestingGamingPings,
             isFetchingEch = f.isFetchingEch,
             firefox = f.firefox,
@@ -430,7 +433,8 @@ class DesktopStateHolder {
                 store.updateAetherSettings {
                     it.copy(
                         protocol = ir.pnifox.core.model.AetherProtocol.MASQUE,
-                        masqueTransport = MasqueTransport.HTTP2,
+                        masqueTransport = MasqueTransport.HTTP3,
+                        noizeProfile = ir.pnifox.core.model.AetherNoizeProfile.FIREWALL,
                         psiphonEnabled = false,
                         torEnabled = false,
                     )
@@ -447,7 +451,8 @@ class DesktopStateHolder {
                 store.updateAetherSettings {
                     it.copy(
                         protocol = ir.pnifox.core.model.AetherProtocol.MASQUE,
-                        masqueTransport = MasqueTransport.HTTP2,
+                        masqueTransport = MasqueTransport.HTTP3,
+                        noizeProfile = ir.pnifox.core.model.AetherNoizeProfile.FIREWALL,
                         psiphonEnabled = true,
                         torEnabled = false,
                         psiphonMode = ir.pnifox.core.model.PsiphonChainMode.WARP_TO_PSIPHON,
@@ -524,6 +529,7 @@ class DesktopStateHolder {
             it.copy(
                 activeSection = profile.recommendedSection,
                 activePreset = profile.recommendedAetherPreset,
+                mtu = if (profile.id == ScenarioGoalId.VOICE_CALL_UDP) it.mtu.coerceAtMost(1280) else it.mtu,
                 exitNode = when {
                         profile.recommendedTor -> ExitNode.TOR
                         profile.recommendedPsiphon -> ExitNode.PSIPHON
@@ -534,7 +540,7 @@ class DesktopStateHolder {
         store.updateAetherSettings {
             it.copy(
                 protocol = profile.recommendedAetherProtocol,
-                masqueTransport = if (profile.recommendedQuicV2) MasqueTransport.HTTP3 else MasqueTransport.HTTP2,
+                masqueTransport = MasqueTransport.HTTP3,
                 psiphonEnabled = profile.recommendedPsiphon,
                 psiphonMode = profile.recommendedPsiphonMode ?: it.psiphonMode,
                 psiphonCdnSets = if (profile.recommendedPsiphonMode == PsiphonChainMode.STANDALONE_CDN && it.psiphonCdnSets.isBlank()) {
@@ -566,6 +572,9 @@ class DesktopStateHolder {
             ActiveSectionEngine.DNS -> DesktopTab.DNS
         }
         selectTab(targetTab)
+        if (profile.id == ScenarioGoalId.VOICE_CALL_UDP && store.stateFlow.value.windowsTunnelMode == WindowsTunnelMode.SYSTEM_PROXY) {
+            store.setWindowsTunnelMode(WindowsTunnelMode.TUN_WINTUN)
+        }
         val tunTip = if (profile.preferTunOnDesktop && store.stateFlow.value.windowsTunnelMode == WindowsTunnelMode.SYSTEM_PROXY) {
             " (Tip: Enable TUN Mode for PC games / non-proxy apps)"
         } else {
@@ -1285,6 +1294,30 @@ class DesktopStateHolder {
     fun viewSpeedTestHistorySnapshot(snapshot: ir.pnifox.core.vpn.SpeedTestSnapshot) {
         if (flags.value.speedTest.isRunning) return
         flags.update { it.copy(speedTest = snapshot) }
+    }
+
+    private var iranRadarJob: kotlinx.coroutines.Job? = null
+
+    fun refreshIranRadar() {
+        if (flags.value.iranRadar.isScanning) return
+        val connected = controller.tunnelState.value as? TunnelState.Connected
+        val socksPort = connected?.localSocksPort?.takeIf { it > 0 }
+        iranRadarJob?.cancel()
+        iranRadarJob = scope.launch {
+            try {
+                val result = ir.pnifox.core.network.IranInternetRadarEngine.runFullScan(
+                    activeSocksPort = socksPort,
+                    onPartialUpdate = { partial ->
+                        if (isActive) flags.update { it.copy(iranRadar = partial) }
+                    },
+                )
+                if (isActive) flags.update { it.copy(iranRadar = result) }
+            } finally {
+                flags.update {
+                    if (it.iranRadar.isScanning) it.copy(iranRadar = it.iranRadar.copy(isScanning = false)) else it
+                }
+            }
+        }
     }
 
     fun clearSpeedTestHistory() {

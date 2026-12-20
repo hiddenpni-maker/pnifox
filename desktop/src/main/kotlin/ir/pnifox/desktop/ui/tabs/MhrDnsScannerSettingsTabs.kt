@@ -120,6 +120,8 @@ import ir.pnifox.desktop.core.WindowsPrivilegeHelper
 import ir.pnifox.desktop.model.WindowsTunnelMode
 import ir.pnifox.desktop.ui.DesktopBadgePill
 import ir.pnifox.desktop.ui.DesktopCard
+import ir.pnifox.desktop.ui.DesktopScrollableLazyColumn
+import ir.pnifox.desktop.ui.DesktopScrollableColumn
 import ir.pnifox.desktop.ui.DesktopConnectButton
 import ir.pnifox.desktop.ui.DesktopDropdownButton
 import ir.pnifox.desktop.ui.DesktopFoxMascot
@@ -151,7 +153,7 @@ fun MhrDesktopTab(
     var customSni by remember { mutableStateOf("") }
     var showImportDialog by remember { mutableStateOf(false) }
 
-    LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    DesktopScrollableLazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             val showTunHint = state.persisted.windowsTunnelMode == WindowsTunnelMode.SYSTEM_PROXY &&
                 !mhr.proxyOnly &&
@@ -600,7 +602,7 @@ fun DnsDesktopTab(
     var showLanQrDialog by remember { mutableStateOf(false) }
     val showTunHint = state.persisted.windowsTunnelMode == WindowsTunnelMode.SYSTEM_PROXY && !state.persisted.tunPromptDismissed
 
-    LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    DesktopScrollableLazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             DesktopCard {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1358,7 +1360,7 @@ fun ScannerDesktopTab(
     val aether = state.persisted.aetherSettings
     val hasAppliedIp = aether.endpointIp.isNotBlank() || aether.psiphonCdnFrontingIps.isNotBlank()
 
-    LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    DesktopScrollableLazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             DesktopCard {
                 Text(dtr("Multi-CDN Clean IP Scanner", "اسکنر آی‌پی تمیز (وارپ / کلودفلر / اکامای)"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -1517,7 +1519,7 @@ fun SettingsDesktopTab(
     var backupJsonText by remember { mutableStateOf("") }
     var backupPasteInput by remember { mutableStateOf("") }
 
-    LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    DesktopScrollableLazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // 1. Desktop Connection Mode (System Proxy vs TUN)
         item {
             val isWin = WindowsPrivilegeHelper.isWindows()
@@ -1653,7 +1655,7 @@ fun SettingsDesktopTab(
                                 .map { it.info().command().orElse("") }
                                 .filter { it.isNotBlank() }
                                 .map { java.io.File(it).name }
-                                .filter { it.endsWith(".exe", ignoreCase = true) }
+                                .filter { if (WindowsPrivilegeHelper.isWindows()) it.endsWith(".exe", ignoreCase = true) else it.isNotBlank() }
                                 .distinct()
                                 .sorted()
                                 .toList()
@@ -1698,7 +1700,7 @@ fun SettingsDesktopTab(
                         )
                         Button(
                             onClick = {
-                                val clean = manualProc.trim()
+                                val clean = manualProc.trim().trim('"', '\'').trim()
                                 if (clean.isNotBlank()) {
                                     holder.updateApp { it.copy(perAppPackages = it.perAppPackages + clean) }
                                     manualProc = ""
@@ -2270,8 +2272,8 @@ fun SettingsDesktopTab(
             onDismissRequest = { showBackupDialog = false },
             title = { Text(dtr("pnifox Backup (QR & JSON)", "بکاپ همگام‌سازی pnifox"), fontWeight = FontWeight.Bold) },
             text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                DesktopScrollableColumn(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -2373,7 +2375,7 @@ fun FirefoxVpnDesktopTab(
         }
     }
 
-    LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    DesktopScrollableLazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // 1. Hero Connect Card
         item {
             DesktopCard {
@@ -2483,6 +2485,7 @@ fun FirefoxVpnDesktopTab(
 
         // 2. Native In-App Mozilla Accounts & Login Card
         item {
+            var revealAccountEmails by remember { mutableStateOf(false) }
             DesktopCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2497,8 +2500,16 @@ fun FirefoxVpnDesktopTab(
                             fontWeight = FontWeight.Bold,
                         )
                     }
-                    IconButton(onClick = { holder.refreshFirefoxPanel() }) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", modifier = Modifier.size(18.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (ff.accounts.isNotEmpty()) {
+                            ir.pnifox.desktop.ui.DesktopFoxEyePrivacyToggle(
+                                revealed = revealAccountEmails,
+                                onToggle = { revealAccountEmails = !revealAccountEmails },
+                            )
+                        }
+                        IconButton(onClick = { holder.refreshFirefoxPanel() }) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
 
@@ -2519,7 +2530,7 @@ fun FirefoxVpnDesktopTab(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = acc.email.ifBlank { acc.id },
+                                                text = ir.pnifox.desktop.ui.maskDesktopEmailForPrivacy(acc.email.ifBlank { acc.id }, revealed = revealAccountEmails),
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 fontWeight = FontWeight.SemiBold,
                                             )

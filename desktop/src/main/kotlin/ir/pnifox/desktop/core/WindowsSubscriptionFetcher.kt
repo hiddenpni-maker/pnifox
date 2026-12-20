@@ -67,15 +67,21 @@ class WindowsSubscriptionFetcher(
                 logs.append("Sub", LogLevel.WARN, "Direct OkHttp sub fetch failed (${lastErr?.message}), retrying via Windows TLS (Schannel)...")
             }
 
-            // 3. Windows native Schannel via built-in curl.exe (defeats Java JSSE TLS access_denied fingerprints while keeping strict cert check)
+            // 3. Native TLS via system curl (defeats Java JSSE TLS access_denied fingerprints while keeping strict cert check)
+            val curlLabelPrefix = if (WindowsPrivilegeHelper.isWindows()) "Windows TLS" else "Native TLS"
+            val curlProxyArg = when {
+                activeHttpPort != null -> "http://127.0.0.1:$activeHttpPort"
+                activeSocksPort != null -> "socks5h://127.0.0.1:$activeSocksPort"
+                else -> null
+            }
             val curlAttempts = listOf(
-                "Windows TLS (curl)" to listOf("--doh-url", "https://1.1.1.1/dns-query"),
-                "Windows TLS (curl system DNS)" to emptyList(),
+                "$curlLabelPrefix (curl)" to listOf("--doh-url", "https://1.1.1.1/dns-query"),
+                "$curlLabelPrefix (curl system DNS)" to emptyList(),
             )
             for ((label, extraArgs) in curlAttempts) {
                 val curlBodyRes = fetchViaWindowsCurl(
                     cleanUrl = cleanUrl,
-                    proxyArg = if (activeHttpPort != null) "http://127.0.0.1:$activeHttpPort" else null,
+                    proxyArg = curlProxyArg,
                     extraArgs = extraArgs,
                 )
                 if (curlBodyRes.isSuccess) {
@@ -149,9 +155,24 @@ class WindowsSubscriptionFetcher(
             add(cleanUrl)
         }
         val proc = ProcessBuilder(args).redirectErrorStream(true).start()
-        val output = proc.inputStream.bufferedReader(Charsets.UTF_8).readText()
-        val finished = proc.waitFor(22, TimeUnit.SECONDS)
-        if (!finished) {
+        val timedOut = java.util.concurrent.atomic.AtomicBoolean(false)
+        val watchdog = Thread {
+            try {
+                Thread.sleep(23_000L)
+                if (proc.isAlive) {
+                    timedOut.set(true)
+                    runCatching { proc.destroyForcibly() }
+                }
+            } catch (_: InterruptedException) {
+            }
+        }.apply { isDaemon = true; start() }
+        val output = try {
+            proc.inputStream.bufferedReader(Charsets.UTF_8).readText()
+        } finally {
+            watchdog.interrupt()
+        }
+        val finished = proc.waitFor(2, TimeUnit.SECONDS)
+        if (timedOut.get() || !finished) {
             proc.destroyForcibly()
             error("curl timed out")
         }

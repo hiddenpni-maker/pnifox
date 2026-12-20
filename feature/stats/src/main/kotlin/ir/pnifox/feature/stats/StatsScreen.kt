@@ -48,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -124,6 +125,13 @@ fun StatsRoute(
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     var confirmReset by remember { mutableStateOf(false) }
+    var showIranRadar by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showIranRadar) {
+        if (showIranRadar && state.iranRadar.lastUpdatedEpochMs == 0L && !state.iranRadar.isScanning) {
+            viewModel.refreshIranRadar()
+        }
+    }
 
     val (selectedRx, selectedTx) = when (state.timeframe) {
         TrafficTimeframe.SESSION -> state.summary.sessionRxBytes to state.summary.sessionTxBytes
@@ -145,67 +153,118 @@ fun StatsRoute(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = tr("Speed Test & Traffic", "تست سرعت و آمار مصرف"),
+                        text = if (showIranRadar) {
+                            tr("Iran Internet Radar", "رادار اینترنت ایران")
+                        } else {
+                            tr("Speed Test & Traffic", "تست سرعت و آمار")
+                        },
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
                     )
-                    OutlinedButton(onClick = { confirmReset = true }) { Text(tr("Reset", "بازنشانی")) }
+                    if (!showIranRadar) {
+                        OutlinedButton(onClick = { confirmReset = true }) {
+                            Text(tr("Reset", "بازنشانی"), maxLines = 1, softWrap = false)
+                        }
+                    }
                 }
             }
 
             item {
-                val copiedLabel = tr("Speed test report copied.", "گزارش تست سرعت کپی شد.")
-                OoklaStyleSpeedTestCard(
-                    snap = state.speedTest,
-                    history = state.speedTestHistory,
-                    isFa = isFa,
-                    onSelectMode = viewModel::selectSpeedTestMode,
-                    onSelectServer = viewModel::selectSpeedTestServer,
-                    onSelectHistory = viewModel::viewHistorySnapshot,
-                    onClearHistory = viewModel::clearSpeedTestHistory,
-                    onCopyReport = { report ->
-                        clipboard.setText(AnnotatedString(report))
-                        Toast.makeText(context, copiedLabel, Toast.LENGTH_SHORT).show()
-                    },
-                    onToggleRun = viewModel::startOrStopSpeedTest,
-                )
-            }
-
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(TrafficTimeframe.entries) { tf ->
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item {
                         FilterChip(
-                            selected = state.timeframe == tf,
-                            onClick = { viewModel.selectTimeframe(tf) },
-                            label = { Text(if (isFa) tf.labelFa else tf.labelEn) },
+                            selected = !showIranRadar,
+                            onClick = { showIranRadar = false },
+                            label = { Text(tr("Speed & Traffic", "تست سرعت و آمار"), maxLines = 1, softWrap = false) },
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = showIranRadar,
+                            onClick = { showIranRadar = true },
+                            label = { Text(tr("Iran Radar", "رادار اینترنت"), maxLines = 1, softWrap = false) },
                         )
                     }
                 }
             }
 
-            item {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val tfLabel = if (isFa) state.timeframe.labelFa else state.timeframe.labelEn
-                    PnifoxCard(modifier = Modifier.weight(1f), contentPadding = metrics.cardPadding) {
-                        Text(tr("Download ($tfLabel)", "دانلود ($tfLabel)"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Spacer(Modifier.height(6.dp))
-                        Text(formatBytes(selectedRx), style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold, color = SpeedGreen)
-                        Text("Rate: ${formatSpeedBps(state.summary.rxSpeedBps)}", style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    PnifoxCard(modifier = Modifier.weight(1f), contentPadding = metrics.cardPadding) {
-                        Text(tr("Upload ($tfLabel)", "آپلود ($tfLabel)"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Spacer(Modifier.height(6.dp))
-                        Text(formatBytes(selectedTx), style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold, color = SpeedCyan)
-                        Text("Rate: ${formatSpeedBps(state.summary.txSpeedBps)}", style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (showIranRadar) {
+                item {
+                    val radarCopiedLabel = tr("Iran Radar report copied.", "گزارش رادار اینترنت کپی شد.")
+                    IranRadarAndroidContent(
+                        snap = state.iranRadar,
+                        isFa = isFa,
+                        cardPadding = metrics.cardPadding,
+                        onRefresh = viewModel::refreshIranRadar,
+                        onCopyReport = { report ->
+                            clipboard.setText(AnnotatedString(report))
+                            Toast.makeText(context, radarCopiedLabel, Toast.LENGTH_SHORT).show()
+                        },
+                    )
+                }
+            } else {
+                item {
+                    val copiedLabel = tr("Speed test report copied.", "گزارش تست سرعت کپی شد.")
+                    OoklaStyleSpeedTestCard(
+                        snap = state.speedTest,
+                        history = state.speedTestHistory,
+                        isFa = isFa,
+                        onSelectMode = viewModel::selectSpeedTestMode,
+                        onSelectServer = viewModel::selectSpeedTestServer,
+                        onSelectHistory = viewModel::viewHistorySnapshot,
+                        onClearHistory = viewModel::clearSpeedTestHistory,
+                        onCopyReport = { report ->
+                            clipboard.setText(AnnotatedString(report))
+                            Toast.makeText(context, copiedLabel, Toast.LENGTH_SHORT).show()
+                        },
+                        onToggleRun = viewModel::startOrStopSpeedTest,
+                    )
+                }
+
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(TrafficTimeframe.entries) { tf ->
+                            FilterChip(
+                                selected = state.timeframe == tf,
+                                onClick = { viewModel.selectTimeframe(tf) },
+                                label = { Text(if (isFa) tf.labelFa else tf.labelEn) },
+                            )
+                        }
                     }
                 }
-            }
 
-            item {
-                PnifoxCard(contentPadding = metrics.cardPadding) {
-                    PnifoxSectionLabel(title = tr("7-Day Usage History", "نمودار مصرف ۷ روز گذشته"))
-                    Spacer(Modifier.height(12.dp))
-                    TrafficSevenDayChart(points = state.summary.chartPoints)
+                item {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val tfLabel = if (isFa) state.timeframe.labelFa else state.timeframe.labelEn
+                        PnifoxCard(modifier = Modifier.weight(1f), contentPadding = metrics.cardPadding) {
+                            Text(tr("Download ($tfLabel)", "دانلود ($tfLabel)"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.height(6.dp))
+                            Text(formatBytes(selectedRx), style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold, color = SpeedGreen)
+                            Text("Rate: ${formatSpeedBps(state.summary.rxSpeedBps)}", style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        PnifoxCard(modifier = Modifier.weight(1f), contentPadding = metrics.cardPadding) {
+                            Text(tr("Upload ($tfLabel)", "آپلود ($tfLabel)"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.height(6.dp))
+                            Text(formatBytes(selectedTx), style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold, color = SpeedCyan)
+                            Text("Rate: ${formatSpeedBps(state.summary.txSpeedBps)}", style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+
+                item {
+                    PnifoxCard(contentPadding = metrics.cardPadding) {
+                        PnifoxSectionLabel(title = tr("7-Day Usage History", "نمودار مصرف ۷ روز گذشته"))
+                        Spacer(Modifier.height(12.dp))
+                        TrafficSevenDayChart(points = state.summary.chartPoints)
+                    }
                 }
             }
         }

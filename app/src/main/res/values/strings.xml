@@ -1,3 +1,12 @@
 <resources>
     <string name="app_name">pnifox</string>
+    <string name="widget_label_aether">pnifox • Unblock (WARP/Psiphon)</string>
+    <string name="widget_label_firefox">pnifox • Firefox VPN</string>
+    <string name="widget_label_proton">pnifox • Proton VPN</string>
+    <string name="widget_label_servers">pnifox • Servers (VLESS/WG)</string>
+    <string name="widget_label_openrung">pnifox • OpenRung</string>
+    <string name="widget_label_pnifox_core">pnifox • MASQUE Core</string>
+    <string name="widget_label_gaming">pnifox • Gaming &amp; Anti-Sanction</string>
+    <string name="widget_label_mhr">pnifox • MHR Relay</string>
+    <string name="widget_label_dns">pnifox • DNS Tunnel</string>
 </resources>

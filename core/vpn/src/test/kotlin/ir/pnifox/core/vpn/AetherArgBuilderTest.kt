@@ -21,7 +21,7 @@ class AetherArgBuilderTest {
     private val builder = AetherArgBuilder()
 
     @Test
-    fun `default warp fast masque h2 binds to 10820 and passes --masque --h2`() {
+    fun `default warp fast masque binds to 10820 and passes --masque --h3 --noize firewall`() {
         val args = builder.buildRunArgs(
             appSettings = AppSettings(activePreset = OneTapPreset.WARP_FAST_MASQUE_H2),
             aether = AetherSettings(scanForEndpoint = true),
@@ -30,7 +30,9 @@ class AetherArgBuilderTest {
         )
         assertTrue(args.contains("127.0.0.1:10820"))
         assertTrue(args.contains("--masque"))
-        assertTrue(args.contains("--h2"))
+        assertTrue(args.contains("--h3"))
+        assertTrue(args.contains("--noize"))
+        assertEquals("firewall", args[args.indexOf("--noize") + 1])
         assertTrue(args.contains("--scan"))
     }
 

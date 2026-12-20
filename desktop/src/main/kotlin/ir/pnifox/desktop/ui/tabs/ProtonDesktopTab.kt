@@ -48,6 +48,7 @@ import ir.pnifox.core.model.TunnelState
 import ir.pnifox.desktop.model.WindowsTunnelMode
 import ir.pnifox.desktop.ui.DesktopBadgePill
 import ir.pnifox.desktop.ui.DesktopCard
+import ir.pnifox.desktop.ui.DesktopScrollableLazyColumn
 import ir.pnifox.desktop.ui.DesktopConnectButton
 import ir.pnifox.desktop.ui.DesktopFoxMascot
 import ir.pnifox.desktop.ui.DesktopStateHolder
@@ -78,6 +79,7 @@ fun ProtonDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
 
     var showGuide by remember { mutableStateOf(true) }
     var username by remember { mutableStateOf("") }
+    var revealAccountEmail by remember { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
     var totp by remember { mutableStateOf("") }
 
@@ -85,7 +87,7 @@ fun ProtonDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
         holder.refreshProtonStatus()
     }
 
-    LazyColumn(
+    DesktopScrollableLazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -199,17 +201,30 @@ fun ProtonDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
             DesktopCard {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Rounded.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text(
-                            text = dtr("Proton Free Account", "اکانت رایگان Proton"),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Text(
+                                text = dtr("Proton Free Account", "اکانت رایگان Proton"),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        if (state.protonStatus.loggedIn) {
+                            ir.pnifox.desktop.ui.DesktopFoxEyePrivacyToggle(
+                                revealed = revealAccountEmail,
+                                onToggle = { revealAccountEmail = !revealAccountEmail },
+                            )
+                        }
                     }
                     if (state.protonStatus.loggedIn) {
+                        val shownAccount = ir.pnifox.desktop.ui.maskDesktopEmailForPrivacy(state.protonStatus.username, revealed = revealAccountEmail)
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -217,8 +232,8 @@ fun ProtonDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                             Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                             Text(
                                 text = dtr(
-                                    "Signed in as ${state.protonStatus.username} • ${state.protonStatus.serverCount} free servers ready",
-                                    "واردشده با اکانت ${state.protonStatus.username} • ${state.protonStatus.serverCount} سرور رایگان آماده",
+                                    "Signed in as $shownAccount • ${state.protonStatus.serverCount} free servers ready",
+                                    "واردشده با اکانت $shownAccount • ${state.protonStatus.serverCount} سرور رایگان آماده",
                                 ),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
@@ -337,23 +352,7 @@ fun ProtonDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             countries.forEach { cc ->
-                                val countryLabel = when (cc.uppercase()) {
-                                    "AUTO" -> dtr("Auto", "خودکار")
-                                    "NL" -> dtr("Netherlands", "هلند")
-                                    "US" -> dtr("United States", "آمریکا")
-                                    "JP" -> dtr("Japan", "ژاپن")
-                                    "SG" -> dtr("Singapore", "سنگاپور")
-                                    "RO" -> dtr("Romania", "رومانی")
-                                    "NO" -> dtr("Norway", "نروژ")
-                                    "PL" -> dtr("Poland", "لهستان")
-                                    "CH" -> dtr("Switzerland", "سوئیس")
-                                    "CA" -> dtr("Canada", "کانادا")
-                                    "MX" -> dtr("Mexico", "مکزیک")
-                                    "DE" -> dtr("Germany", "آلمان")
-                                    "FR" -> dtr("France", "فرانسه")
-                                    "GB", "UK" -> dtr("UK", "انگلیس")
-                                    else -> cc.uppercase()
-                                }
+                                val countryLabel = ir.pnifox.core.model.PnifoxRegionsCatalog.displayLabel(cc, app.language == ir.pnifox.core.model.AppLanguage.PERSIAN)
                                 FilterChip(
                                     selected = app.protonCountry.equals(cc, ignoreCase = true),
                                     onClick = { holder.setProtonCountry(cc) },

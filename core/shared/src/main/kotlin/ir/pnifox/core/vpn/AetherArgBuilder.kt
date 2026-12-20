@@ -212,7 +212,7 @@ class AetherArgBuilder @Inject constructor() {
                 add("--psiphon-region")
                 add(aether.psiphonExitCountry.trim())
             }
-            if (psiphonStandalone || psiphonReverse) {
+            if (psiphonStandalone || psiphonReverse || effectivePsiphonMode == PsiphonChainMode.CDN_FRONTING) {
                 val cleanCdnIps = normalizeCliCsvTokens(aether.psiphonCdnFrontingIps)
                 if (cleanCdnIps.isNotBlank()) {
                     add("--psiphon-cdn-ips")
@@ -548,7 +548,14 @@ class AetherArgBuilder @Inject constructor() {
             }
             DnsTunnelMode.UDP, DnsTunnelMode.SUPER_DNS, DnsTunnelMode.FAST_DNS -> {
                 add("-udp")
-                add(if (addr.contains(':')) addr else "$addr:53")
+                val udpAddr = when {
+                    addr.startsWith("[") && addr.contains("]:") -> addr
+                    addr.startsWith("[") && addr.endsWith("]") -> "$addr:53"
+                    addr.count { it == ':' } > 1 -> "[$addr]:53"
+                    addr.contains(':') -> addr
+                    else -> "$addr:53"
+                }
+                add(udpAddr)
             }
         }
         if (dns.publicKeyHex.isNotBlank()) {

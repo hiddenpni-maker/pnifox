@@ -1,0 +1,209 @@
+package ir.pnifox.app.widget
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.widget.RemoteViews
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
+import ir.pnifox.app.MainActivity
+import ir.pnifox.app.R
+import ir.pnifox.core.database.PreferencesRepository
+import ir.pnifox.core.model.ActiveSectionEngine
+import ir.pnifox.core.model.AppLanguage
+import ir.pnifox.core.model.CountryFlagHelper
+import ir.pnifox.core.model.TunnelState
+import ir.pnifox.core.vpn.VpnController
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface PnifoxWidgetEntryPoint {
+    fun vpnController(): VpnController
+    fun preferencesRepository(): PreferencesRepository
+}
+
+/**
+ * Shared base [AppWidgetProvider] for dedicated per-section Android Home-Screen widgets.
+ * Each section subclass binds directly to one [ActiveSectionEngine] so tapping the widget
+ * connects, switches to, or disconnects that exact section in one tap.
+ */
+abstract class PnifoxSectionWidgetProvider(
+    private val section: ActiveSectionEngine,
+) : AppWidgetProvider() {
+
+    override fun onUpdate(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray,
+    ) {
+        val ep = runCatching {
+            EntryPointAccessors.fromApplication(context.applicationContext, PnifoxWidgetEntryPoint::class.java)
+        }.getOrNull()
+        val state = ep?.vpnController()?.tunnelState?.value ?: TunnelState.Disconnected
+        val isFa = isPersianLocale(context)
+        appWidgetIds.forEach { widgetId ->
+            appWidgetManager.updateAppWidget(widgetId, buildRemoteViews(context, section, state, isFa, this::class.java))
+        }
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        if (intent.action != ACTION_TOGGLE_SECTION) return
+        val targetName = intent.getStringExtra(EXTRA_SECTION) ?: section.name
+        val targetSection = runCatching { ActiveSectionEngine.valueOf(targetName) }.getOrDefault(section)
+        val ep = runCatching {
+            EntryPointAccessors.fromApplication(context.applicationContext, PnifoxWidgetEntryPoint::class.java)
+        }.getOrNull() ?: return
+        val controller = ep.vpnController()
+
+        // If Android VPN permission is not granted yet, open MainActivity so the system consent dialog can show.
+        val currentState = controller.tunnelState.value
+        if (currentState !is TunnelState.Connected &&
+            currentState !is TunnelState.Connecting &&
+            controller.prepareVpnPermissionIntent() != null
+        ) {
+            val launch = Intent(context, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            runCatching { context.startActivity(launch) }
+            return
+        }
+
+        val pendingResult = goAsync()
+        widgetScope.launch {
+            try {
+                controller.toggleOrSwitchSection(targetSection)
+                refreshAllWidgets(context.applicationContext, controller.tunnelState.value)
+            } finally {
+                runCatching { pendingResult.finish() }
+            }
+        }
+    }
+
+    companion object {
+        const val ACTION_TOGGLE_SECTION = "ir.pnifox.app.widget.ACTION_TOGGLE_SECTION"
+        const val EXTRA_SECTION = "extra_section"
+
+        private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        private val allProviders: List<Pair<Class<out PnifoxSectionWidgetProvider>, ActiveSectionEngine>> = listOf(
+            AetherSectionWidgetProvider::class.java to ActiveSectionEngine.AETHER,
+            FirefoxSectionWidgetProvider::class.java to ActiveSectionEngine.FIREFOX_VPN,
+            ProtonSectionWidgetProvider::class.java to ActiveSectionEngine.PROTON,
+            ServersSectionWidgetProvider::class.java to ActiveSectionEngine.SERVER,
+            OpenRungSectionWidgetProvider::class.java to ActiveSectionEngine.OPENRUNG,
+            PnifoxCoreSectionWidgetProvider::class.java to ActiveSectionEngine.PNIFOX_CORE,
+            GamingSectionWidgetProvider::class.java to ActiveSectionEngine.GAMING,
+            MhrSectionWidgetProvider::class.java to ActiveSectionEngine.MHR,
+            DnsSectionWidgetProvider::class.java to ActiveSectionEngine.DNS,
+        )
+
+        suspend fun refreshAllWidgets(context: Context, state: TunnelState) {
+            val manager = runCatching { AppWidgetManager.getInstance(context) }.getOrNull() ?: return
+            val isFa = runCatching {
+                val ep = EntryPointAccessors.fromApplication(context.applicationContext, PnifoxWidgetEntryPoint::class.java)
+                ep.preferencesRepository().appSettingsFlow.first().language == AppLanguage.PERSIAN
+            }.getOrElse { isPersianLocale(context) }
+
+            allProviders.forEach { (cls, sec) ->
+                val ids = runCatching { manager.getAppWidgetIds(ComponentName(context, cls)) }.getOrNull()
+                if (ids != null && ids.isNotEmpty()) {
+                    val views = buildRemoteViews(context, sec, state, isFa, cls)
+                    ids.forEach { id -> runCatching { manager.updateAppWidget(id, views) } }
+                }
+            }
+        }
+
+        private fun isPersianLocale(context: Context): Boolean {
+            val lang = context.resources.configuration.locales[0]?.language.orEmpty()
+            return lang.equals("fa", ignoreCase = true)
+        }
+
+        private fun sectionTitle(section: ActiveSectionEngine, isFa: Boolean): String = when (section) {
+            ActiveSectionEngine.AETHER -> if (isFa) "رفع فیلتر" else "Unblock"
+            ActiveSectionEngine.FIREFOX_VPN -> if (isFa) "فایرفاکس VPN" else "Firefox VPN"
+            ActiveSectionEngine.PROTON -> if (isFa) "پروتون VPN" else "Proton VPN"
+            ActiveSectionEngine.SERVER -> if (isFa) "سرورها" else "Servers"
+            ActiveSectionEngine.OPENRUNG -> if (isFa) "اوپن‌رانگ" else "OpenRung"
+            ActiveSectionEngine.PNIFOX_CORE -> if (isFa) "هسته MASQUE" else "MASQUE Core"
+            ActiveSectionEngine.GAMING -> if (isFa) "گیمینگ" else "Gaming"
+            ActiveSectionEngine.MHR -> if (isFa) "رله MHR" else "MHR Relay"
+            ActiveSectionEngine.DNS -> if (isFa) "تونل DNS" else "DNS Tunnel"
+        }
+
+        private fun buildRemoteViews(
+            context: Context,
+            section: ActiveSectionEngine,
+            state: TunnelState,
+            isFa: Boolean,
+            providerClass: Class<out PnifoxSectionWidgetProvider>,
+        ): RemoteViews {
+            val views = RemoteViews(context.packageName, R.layout.widget_pnifox_section)
+            val isThisConnected = state is TunnelState.Connected && state.section == section
+            val isThisConnecting = state is TunnelState.Connecting && state.section == section
+
+            views.setTextViewText(R.id.widget_title, sectionTitle(section, isFa))
+
+            val subtitle = when {
+                isThisConnected -> {
+                    val connected = state as TunnelState.Connected
+                    val ipText = CountryFlagHelper.formatExitIpPlain(connected.exitIp, connected.exitLocation)
+                    if (ipText.isNotBlank()) {
+                        if (isFa) "متصل • $ipText" else "Connected • $ipText"
+                    } else {
+                        if (isFa) "متصل • لمس برای قطع" else "Connected • Tap to stop"
+                    }
+                }
+                isThisConnecting -> if (isFa) "در حال اتصال..." else "Connecting..."
+                else -> if (isFa) "خاموش • اتصال" else "Off • Connect"
+            }
+            views.setTextViewText(R.id.widget_subtitle, subtitle)
+
+            val bgRes = when {
+                isThisConnected -> R.drawable.bg_widget_pnifox_on
+                isThisConnecting -> R.drawable.bg_widget_pnifox_connecting
+                else -> R.drawable.bg_widget_pnifox_off
+            }
+            val dotRes = when {
+                isThisConnected -> R.drawable.bg_widget_dot_on
+                isThisConnecting -> R.drawable.bg_widget_dot_connecting
+                else -> R.drawable.bg_widget_dot_off
+            }
+            views.setInt(R.id.widget_root, "setBackgroundResource", bgRes)
+            views.setImageViewResource(R.id.widget_status_dot, dotRes)
+
+            val toggleIntent = Intent(context, providerClass).apply {
+                action = ACTION_TOGGLE_SECTION
+                putExtra(EXTRA_SECTION, section.name)
+            }
+            val pending = PendingIntent.getBroadcast(
+                context,
+                section.ordinal + 700,
+                toggleIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            views.setOnClickPendingIntent(R.id.widget_root, pending)
+            return views
+        }
+    }
+}
+
+class AetherSectionWidgetProvider : PnifoxSectionWidgetProvider(ActiveSectionEngine.AETHER)
+class FirefoxSectionWidgetProvider : PnifoxSectionWidgetProvider(ActiveSectionEngine.FIREFOX_VPN)
+class ProtonSectionWidgetProvider : PnifoxSectionWidgetProvider(ActiveSectionEngine.PROTON)
+class ServersSectionWidgetProvider : PnifoxSectionWidgetProvider(ActiveSectionEngine.SERVER)
+class OpenRungSectionWidgetProvider : PnifoxSectionWidgetProvider(ActiveSectionEngine.OPENRUNG)
+class PnifoxCoreSectionWidgetProvider : PnifoxSectionWidgetProvider(ActiveSectionEngine.PNIFOX_CORE)
+class GamingSectionWidgetProvider : PnifoxSectionWidgetProvider(ActiveSectionEngine.GAMING)
+class MhrSectionWidgetProvider : PnifoxSectionWidgetProvider(ActiveSectionEngine.MHR)
+class DnsSectionWidgetProvider : PnifoxSectionWidgetProvider(ActiveSectionEngine.DNS)
