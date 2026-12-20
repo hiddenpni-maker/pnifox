@@ -11,6 +11,8 @@ import ir.pnifox.core.model.GamingMode
 import ir.pnifox.core.model.TrafficSummary
 import ir.pnifox.core.model.TrafficTimeframe
 import ir.pnifox.core.model.TunnelState
+import ir.pnifox.core.network.IranInternetRadarEngine
+import ir.pnifox.core.network.IranRadarSnapshot
 import ir.pnifox.core.vpn.RealSpeedTestEngine
 import ir.pnifox.core.vpn.SpeedTestMode
 import ir.pnifox.core.vpn.SpeedTestPhase
@@ -35,6 +37,7 @@ data class StatsUiState(
     val summary: TrafficSummary = TrafficSummary(),
     val speedTest: SpeedTestSnapshot = SpeedTestSnapshot(),
     val speedTestHistory: List<SpeedTestSnapshot> = emptyList(),
+    val iranRadar: IranRadarSnapshot = IranRadarSnapshot(),
 )
 
 @HiltViewModel
@@ -48,7 +51,9 @@ class StatsViewModel @Inject constructor(
     private val timeframe = MutableStateFlow(TrafficTimeframe.SESSION)
     private val speedTestFlow = MutableStateFlow(SpeedTestSnapshot())
     private val speedTestHistoryFlow = MutableStateFlow<List<SpeedTestSnapshot>>(emptyList())
+    private val iranRadarFlow = MutableStateFlow(IranRadarSnapshot())
     private var speedTestJob: Job? = null
+    private var radarJob: Job? = null
 
     val uiState: StateFlow<StatsUiState> = combine(
         timeframe,
@@ -59,6 +64,7 @@ class StatsViewModel @Inject constructor(
         vpnController.sessionTxBytes,
         speedTestFlow,
         speedTestHistoryFlow,
+        iranRadarFlow,
     ) { values ->
         val tf = values[0] as TrafficTimeframe
         val base = values[1] as TrafficSummary
@@ -69,6 +75,7 @@ class StatsViewModel @Inject constructor(
         val st = values[6] as SpeedTestSnapshot
         @Suppress("UNCHECKED_CAST")
         val hist = values[7] as List<SpeedTestSnapshot>
+        val radar = values[8] as IranRadarSnapshot
         StatsUiState(
             timeframe = tf,
             summary = base.copy(
@@ -79,6 +86,7 @@ class StatsViewModel @Inject constructor(
             ),
             speedTest = st,
             speedTestHistory = hist,
+            iranRadar = radar,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -155,6 +163,28 @@ class StatsViewModel @Inject constructor(
             } finally {
                 if (speedTestFlow.value.isRunning) {
                     speedTestFlow.value = speedTestFlow.value.copy(isRunning = false)
+                }
+            }
+        }
+    }
+
+    fun refreshIranRadar() {
+        if (iranRadarFlow.value.isScanning) return
+        val connected = stateHolder.tunnelState.value as? TunnelState.Connected
+        val socksPort = connected?.localSocksPort?.takeIf { it > 0 }
+        radarJob?.cancel()
+        radarJob = viewModelScope.launch {
+            try {
+                val finalSnap = IranInternetRadarEngine.runFullScan(
+                    activeSocksPort = socksPort,
+                    onPartialUpdate = { partial ->
+                        if (isActive) iranRadarFlow.value = partial
+                    },
+                )
+                if (isActive) iranRadarFlow.value = finalSnap
+            } finally {
+                if (iranRadarFlow.value.isScanning) {
+                    iranRadarFlow.value = iranRadarFlow.value.copy(isScanning = false)
                 }
             }
         }

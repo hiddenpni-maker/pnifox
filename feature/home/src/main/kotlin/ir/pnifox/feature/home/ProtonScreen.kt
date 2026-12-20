@@ -67,6 +67,8 @@ import ir.pnifox.core.model.ProtonServerInfo
 import ir.pnifox.core.model.TunnelState
 import ir.pnifox.core.ui.CoreLogsModalSheet
 import ir.pnifox.core.ui.FoxConnectionMascot
+import ir.pnifox.core.ui.FoxEyePrivacyToggle
+import ir.pnifox.core.ui.maskEmailForPrivacy
 import ir.pnifox.core.ui.LiveActivityLogPanel
 import ir.pnifox.core.ui.PnifoxBadgePill
 import ir.pnifox.core.ui.PnifoxCard
@@ -260,6 +262,7 @@ fun ProtonRoute(
     var showLogsSheet by remember { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(true) }
     var username by remember { mutableStateOf("") }
+    var revealAccountEmail by remember { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
     var totp by remember { mutableStateOf("") }
 
@@ -429,17 +432,30 @@ fun ProtonRoute(
                 PnifoxCard {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Rounded.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Text(
-                                text = tr("Proton Free Account", "اکانت رایگان Proton"),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Text(
+                                    text = tr("Proton Free Account", "اکانت رایگان Proton"),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            if (state.accountStatus.loggedIn) {
+                                FoxEyePrivacyToggle(
+                                    revealed = revealAccountEmail,
+                                    onToggle = { revealAccountEmail = !revealAccountEmail },
+                                )
+                            }
                         }
                         if (state.accountStatus.loggedIn) {
+                            val shownAccount = maskEmailForPrivacy(state.accountStatus.username, revealed = revealAccountEmail)
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -447,8 +463,8 @@ fun ProtonRoute(
                                 Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                                 Text(
                                     text = tr(
-                                        "Signed in as ${state.accountStatus.username} (${state.accountStatus.serverCount} free servers)",
-                                        "واردشده با اکانت ${state.accountStatus.username} (${state.accountStatus.serverCount} سرور رایگان)",
+                                        "Signed in as $shownAccount (${state.accountStatus.serverCount} free servers)",
+                                        "واردشده با اکانت $shownAccount (${state.accountStatus.serverCount} سرور رایگان)",
                                     ),
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
@@ -561,10 +577,18 @@ fun ProtonRoute(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 countries.forEach { cc ->
+                                    val labelText = ir.pnifox.core.model.PnifoxRegionsCatalog.displayLabel(cc, isFa)
                                     FilterChip(
                                         selected = app.protonCountry.equals(cc, ignoreCase = true),
                                         onClick = { viewModel.setCountry(cc) },
-                                        label = { Text(if (cc == "AUTO") tr("Auto", "خودکار") else cc) },
+                                        leadingIcon = {
+                                            ir.pnifox.core.ui.PnifoxCountryFlag(
+                                                locationOrCode = cc,
+                                                width = 18.dp,
+                                                height = 13.dp,
+                                            )
+                                        },
+                                        label = { Text(labelText, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     )
                                 }
                             }

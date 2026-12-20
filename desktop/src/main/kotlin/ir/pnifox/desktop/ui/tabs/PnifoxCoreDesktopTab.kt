@@ -48,6 +48,7 @@ import ir.pnifox.core.vpn.PnifoxCoreControlClient
 import ir.pnifox.desktop.model.WindowsTunnelMode
 import ir.pnifox.desktop.ui.DesktopBadgePill
 import ir.pnifox.desktop.ui.DesktopCard
+import ir.pnifox.desktop.ui.DesktopScrollableLazyColumn
 import ir.pnifox.desktop.ui.DesktopConnectButton
 import ir.pnifox.desktop.ui.DesktopFoxMascot
 import ir.pnifox.desktop.ui.DesktopStateHolder
@@ -74,7 +75,7 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
         }
     }
 
-    LazyColumn(
+    DesktopScrollableLazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

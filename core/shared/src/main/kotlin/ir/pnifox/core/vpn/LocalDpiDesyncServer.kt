@@ -316,18 +316,33 @@ class LocalDpiDesyncServer(
         val now = System.currentTimeMillis()
         if (cached != null && cached.expiresAtMs > now) return cached.address
 
-        // 1. Clean DoH JSON lookup
+        val cleanPreferred = preferCleanDns.substringBefore(':').trim()
+        val isCustomAntiSanctionDns = cleanPreferred.isNotBlank() &&
+            cleanPreferred !in setOf("1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4")
+
+        // 1. If user chose a custom Anti-Sanction / Gaming DNS (Radar, Electro, Shecan, 403), query it first
+        if (isCustomAntiSanctionDns) {
+            val preferredIp = resolveViaUdp53(key, cleanPreferred)
+            if (preferredIp != null && !isPoisonedIp(preferredIp.hostAddress.orEmpty())) {
+                putDnsCache(key, preferredIp, now + 60_000L, now)
+                return preferredIp
+            }
+        }
+
+        // 2. Clean DoH JSON lookup (anti-poisoning)
         val dohResolved = resolveViaDoh(key)
         if (dohResolved != null && !isPoisonedIp(dohResolved.hostAddress.orEmpty())) {
             putDnsCache(key, dohResolved, now + 60_000L, now)
             return dohResolved
         }
 
-        // 2. Clean direct UDP/53 wire lookup (bypasses system resolver)
-        val cleanIp = resolveViaUdp53(key, preferCleanDns)
-        if (cleanIp != null && !isPoisonedIp(cleanIp.hostAddress.orEmpty())) {
-            putDnsCache(key, cleanIp, now + 60_000L, now)
-            return cleanIp
+        // 3. Clean direct UDP/53 wire lookup fallback (bypasses system resolver)
+        if (!isCustomAntiSanctionDns) {
+            val cleanIp = resolveViaUdp53(key, preferCleanDns)
+            if (cleanIp != null && !isPoisonedIp(cleanIp.hostAddress.orEmpty())) {
+                putDnsCache(key, cleanIp, now + 60_000L, now)
+                return cleanIp
+            }
         }
 
         // 3. Last resort system lookup ONLY if not poisoned
@@ -398,7 +413,14 @@ class LocalDpiDesyncServer(
         private val dohJson = Json { ignoreUnknownKeys = true }
         private val POISONED_IPS = setOf("10.10.34.34", "10.10.34.35", "10.10.34.36")
 
-        fun isPoisonedIp(ip: String): Boolean = ip.trim() in POISONED_IPS
+        fun isPoisonedIp(ip: String): Boolean {
+            val t = ip.trim()
+            return t in POISONED_IPS ||
+                t == "0.0.0.0" ||
+                t.startsWith("10.10.34.") ||
+                t.startsWith("10.10.35.") ||
+                t.startsWith("10.10.36.")
+        }
 
         fun isTlsClientHello(packet: ByteArray): Boolean =
             packet.size > 9 &&

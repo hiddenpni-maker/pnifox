@@ -205,6 +205,10 @@ class MainActivity : ComponentActivity() {
         }
         requestNotificationPermissionIfNeeded()
 
+        val navPrefs = rememberNavPrefs()
+        val savedInitialTab = rememberSavedBottomTab(navPrefs)
+        val savedInitialHub = rememberSavedHubSubSection(navPrefs)
+
         setContent {
             val loadedSettings by preferencesRepo.appSettingsFlow.collectAsStateWithLifecycle(initialValue = null)
             val appSettings = loadedSettings ?: AppSettings()
@@ -290,6 +294,14 @@ class MainActivity : ComponentActivity() {
                 }
                 PnifoxRootScreen(
                     language = appSettings.language,
+                    initialTab = savedInitialTab,
+                    initialHubSection = savedInitialHub,
+                    onPersistNavigation = { tab, hub ->
+                        navPrefs.edit()
+                            .putString("last_bottom_tab", tab.name)
+                            .putString("last_hub_sub", hub.name)
+                            .apply()
+                    },
                     qsTileJumpNonce = qsTileJumpNonce,
                     qsTileTargetSection = qsTileTargetSection,
                     availableUpdate = availableUpdate,
@@ -378,6 +390,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun rememberNavPrefs() = getSharedPreferences("pnifox_nav_prefs", MODE_PRIVATE)
+
+    private fun rememberSavedBottomTab(prefs: android.content.SharedPreferences): BottomTab {
+        val raw = prefs.getString("last_bottom_tab", null) ?: return BottomTab.HUB
+        return BottomTab.entries.firstOrNull { it.name == raw } ?: BottomTab.HUB
+    }
+
+    private fun rememberSavedHubSubSection(prefs: android.content.SharedPreferences): HubSubSection {
+        val raw = prefs.getString("last_hub_sub", null) ?: return HubSubSection.UNBLOCK
+        return HubSubSection.entries.firstOrNull { it.name == raw } ?: HubSubSection.UNBLOCK
+    }
+
     private fun markTelegramPromptSeen() {
         lifecycleScope.launch {
             preferencesRepo.updateAppSettings { it.copy(hasPromptedTelegramJoin = true) }
@@ -439,6 +463,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun PnifoxRootScreen(
     language: AppLanguage,
+    initialTab: BottomTab,
+    initialHubSection: HubSubSection,
+    onPersistNavigation: (BottomTab, HubSubSection) -> Unit,
     qsTileJumpNonce: Int,
     qsTileTargetSection: ActiveSectionEngine?,
     availableUpdate: AppUpdateInfo?,
@@ -449,10 +476,15 @@ private fun PnifoxRootScreen(
     onCancelOrDismissUpdate: () -> Unit,
 ) {
     val tabs = BottomTab.entries
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { tabs.size })
+    val pagerState = rememberPagerState(initialPage = initialTab.ordinal, pageCount = { tabs.size })
     val uiScope = rememberCoroutineScope()
-    var activeHubSection by rememberSaveable { mutableStateOf(HubSubSection.UNBLOCK) }
+    var activeHubSection by rememberSaveable { mutableStateOf(initialHubSection) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(pagerState.currentPage, activeHubSection) {
+        val curTab = tabs.getOrElse(pagerState.currentPage) { BottomTab.HUB }
+        onPersistNavigation(curTab, activeHubSection)
+    }
 
     BackHandler(enabled = showSettings) {
         showSettings = false
@@ -687,6 +719,9 @@ private fun PnifoxRootScreen(
                 SettingsRoute(onBack = { showSettings = false })
             }
         }
+
+        // Seasonal Shab-e Yalda snowfall overlay (active only Dec 20 18:00 - Dec 22 23:59 Tehran time)
+        ir.pnifox.core.ui.YaldaSnowfallOverlay()
     }
 }
 

@@ -310,7 +310,9 @@ class PniProxyService : Service() {
                     pingMs = profile?.lastPingMs,
                     connectedAtEpochMs = notifConnectedAtMs,
                     exitIp = discoveredExitIp,
-                    exitLocation = discoveredExitLoc,
+                    exitLocation = discoveredExitLoc.ifBlank {
+                        ir.pnifox.core.model.CountryFlagHelper.extractCountryCode(endpoint).orEmpty()
+                    },
                     activeDnsSummary = dnsLabel,
                     networkChangeSummary = netSummary,
                 ),

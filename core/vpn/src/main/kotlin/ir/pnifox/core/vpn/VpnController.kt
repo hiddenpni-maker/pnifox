@@ -182,6 +182,37 @@ class VpnController @Inject constructor(
         }
     }
 
+    /**
+     * Dedicated handler for per-section Android Home-Screen widgets:
+     * - If already Connected or Connecting on [targetSection], disconnects it.
+     * - If Connected or Connecting on a different section, cleanly disconnects and switches to [targetSection].
+     * - If Disconnected or Error, saves [targetSection] as active and starts it immediately.
+     */
+    suspend fun toggleOrSwitchSection(targetSection: ActiveSectionEngine) {
+        val now = System.currentTimeMillis()
+        if (now - lastToggleTimestampMs < 400L) return
+        lastToggleTimestampMs = now
+
+        val current = stateHolder.tunnelState.value
+        val currentSection = when (current) {
+            is TunnelState.Connected -> current.section
+            is TunnelState.Connecting -> current.section
+            else -> null
+        }
+        if (currentSection == targetSection) {
+            disconnect()
+            return
+        }
+        if (currentSection != null) {
+            disconnect()
+            kotlinx.coroutines.delay(350L)
+        }
+        runCatching {
+            preferencesRepo.updateAppSettings { it.copy(activeSection = targetSection) }
+        }
+        startConnection(targetSection)
+    }
+
     suspend fun refreshActiveRealDelay(): Int? {
         val connected = stateHolder.tunnelState.value as? TunnelState.Connected ?: return null
         val dns = preferencesRepo.dnsSettingsFlow.first()

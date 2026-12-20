@@ -62,6 +62,8 @@ import ir.pnifox.desktop.core.WindowsPrivilegeHelper
 import ir.pnifox.desktop.model.WindowsTunnelMode
 import ir.pnifox.desktop.ui.DesktopBadgePill
 import ir.pnifox.desktop.ui.DesktopCard
+import ir.pnifox.desktop.ui.DesktopScrollableLazyColumn
+import ir.pnifox.desktop.ui.DesktopScrollableColumn
 import ir.pnifox.desktop.ui.DesktopConnectButton
 import ir.pnifox.desktop.ui.DesktopDropdownButton
 import ir.pnifox.desktop.ui.DesktopFoxMascot
@@ -100,7 +102,7 @@ fun GamingDesktopTab(
         }
     }
 
-    LazyColumn(
+    DesktopScrollableLazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -781,8 +783,8 @@ fun ScenarioPresetsDesktopCard(
                 )
             },
             text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                DesktopScrollableColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(

@@ -18,6 +18,9 @@ import (
 type ManagedTunnel struct {
 	cfg Config
 
+	baseCtx    context.Context
+	baseCancel context.CancelFunc
+
 	mu     sync.RWMutex
 	active        LiveTunnel
 	mode          string
@@ -33,8 +36,10 @@ func NewManagedTunnel(ctx context.Context, cfg Config) (*ManagedTunnel, error) {
 	if cfg.Logf == nil {
 		cfg.Logf = func(string, ...any) {}
 	}
-	m := &ManagedTunnel{cfg: cfg}
-	if err := m.connectBest(ctx); err != nil {
+	baseCtx, baseCancel := context.WithCancel(ctx)
+	m := &ManagedTunnel{cfg: cfg, baseCtx: baseCtx, baseCancel: baseCancel}
+	if err := m.connectBest(baseCtx); err != nil {
+		baseCancel()
 		return nil, err
 	}
 	m.mu.RLock()
@@ -45,7 +50,7 @@ func NewManagedTunnel(ctx context.Context, cfg Config) (*ManagedTunnel, error) {
 		_ = m.Close()
 		return nil, fmt.Errorf("masque: tunnel handshake succeeded but data-plane verification failed (identity may be revoked or UDP blocked)")
 	}
-	go m.watchLoop(ctx)
+	go m.watchLoop(baseCtx)
 	return m, nil
 }
 
@@ -156,8 +161,44 @@ func (m *ManagedTunnel) connectH3Best(ctx context.Context) error {
 	return fmt.Errorf("all scanned H3 candidates failed: %w", lastErr)
 }
 
+func normalizeH2Endpoint(ep string) string {
+	ep = strings.TrimSpace(ep)
+	if ep == "" {
+		return ""
+	}
+	host, port, err := net.SplitHostPort(ep)
+	if err != nil {
+		return ep
+	}
+	// If an H3 QUIC UDP port (2408/500/1701/4500) was carried over from H3 failover,
+	// rewrite it to TCP/443 so H2 fallback does not waste 10s dialing a UDP-only port.
+	switch port {
+	case "2408", "500", "1701", "4500", "854", "859", "864", "878", "880", "890", "891", "894", "903", "908", "928", "934", "939", "942", "943", "945", "946", "955", "968", "987", "988", "1002", "1010", "1014", "1018", "1070", "1074", "1180", "1387", "1843", "2371", "2506", "3138", "3476", "3581", "3854", "4177", "4198", "4233", "5279", "5956", "7103", "7152", "7156", "7281", "7559", "8319", "8742", "8854", "8886":
+		return net.JoinHostPort(host, "443")
+	default:
+		return ep
+	}
+}
+
 func (m *ManagedTunnel) connectH2Best(ctx context.Context) error {
 	cfg := m.cfg
+	cfg.Endpoint = normalizeH2Endpoint(cfg.Endpoint)
+	if cfg.CustomTCPDial == nil && strings.TrimSpace(cfg.Endpoint) == "" && strings.TrimSpace(cfg.GatewayCachePath) != "" {
+		if cached, ok := LoadGatewayCache(cfg.GatewayCachePath, DefaultGatewayCacheTTL); ok && cached.Transport == "h2" {
+			tryCfg := cfg
+			tryCfg.Endpoint = normalizeH2Endpoint(cached.Endpoint)
+			cfg.Logf("[masque/h2/cache] fast-connecting cached H2 gateway %s...", tryCfg.Endpoint)
+			cacheCtx, cacheCancel := context.WithTimeout(ctx, 4*time.Second)
+			t, err := ConnectH2(cacheCtx, tryCfg)
+			cacheCancel()
+			if err == nil {
+				m.cfg.Endpoint = tryCfg.Endpoint
+				m.setActive(t, "h2")
+				_ = SaveGatewayCache(cfg.GatewayCachePath, tryCfg.Endpoint, "h2")
+				return nil
+			}
+		}
+	}
 	// First try configured/enrolled endpoint on TCP/443 with TLS ClientHello fragmentation.
 	if t, err := ConnectH2(ctx, cfg); err == nil {
 		m.setActive(t, "h2")
@@ -297,7 +338,7 @@ func (m *ManagedTunnel) maybeProbeAndHeal(t LiveTunnel) {
 		return
 	}
 	// If we received any IP datagram recently, the tunnel is definitely alive.
-	if time.Since(t.LastRxTime()) < 12*time.Second {
+	if time.Since(t.LastRxTime()) < 10*time.Second {
 		return
 	}
 	now := time.Now().Unix()
@@ -310,10 +351,17 @@ func (m *ManagedTunnel) maybeProbeAndHeal(t LiveTunnel) {
 	m.lastProbeUnix.Store(now)
 	go func() {
 		defer m.probing.Store(false)
-		if !t.IsAlive() || time.Since(t.LastRxTime()) < 12*time.Second {
+		if !t.IsAlive() || time.Since(t.LastRxTime()) < 10*time.Second {
 			return
 		}
-		if !verifyTunnelDataPlane(context.Background(), t) {
+		probeCtx := m.baseCtx
+		if probeCtx == nil {
+			probeCtx = context.Background()
+		}
+		if probeCtx.Err() != nil {
+			return
+		}
+		if !verifyTunnelDataPlane(probeCtx, t) {
 			m.cfg.Logf("[masque] dual-target liveness probe (1.1.1.1 & 8.8.8.8) failed after idle rx; closing dead tunnel for reconnect...")
 			_ = t.Close()
 		}
@@ -341,15 +389,22 @@ func (m *ManagedTunnel) DialContext(ctx context.Context, network, addr string) (
 	}
 	if ctx.Err() != context.Canceled && !isUnroutableMapDNSFakeIP(addr) && isLikelyTunnelTimeout(err) {
 		if activeMode == "h3" && (strings.EqualFold(strings.TrimSpace(m.cfg.Transport), "auto") || strings.TrimSpace(m.cfg.Transport) == "") {
-			if hits := m.consecH3Timeouts.Add(1); hits >= 4 {
+			if hits := m.consecH3Timeouts.Add(1); hits >= 3 {
 				m.consecH3Timeouts.Store(0)
 				go func(cand LiveTunnel) {
-					if verifyTunnelDataPlane(context.Background(), cand) {
+					probeCtx := m.baseCtx
+					if probeCtx == nil {
+						probeCtx = context.Background()
+					}
+					if probeCtx.Err() != nil {
+						return
+					}
+					if verifyTunnelDataPlane(probeCtx, cand) {
 						// Tunnel itself is healthy (1.1.1.1/8.8.8.8 reachable); timeouts were unreachable target hosts.
 						return
 					}
 					m.h3DemoteUntilUnix.Store(time.Now().Add(2 * time.Minute).Unix())
-					m.cfg.Logf("[masque] H3 (UDP) data-plane verified dead after 4 timeouts; reconnecting...")
+					m.cfg.Logf("[masque] H3 (UDP) data-plane verified dead after 3 timeouts; reconnecting...")
 					_ = cand.Close()
 				}(t)
 				return nil, err
@@ -375,7 +430,11 @@ func (m *ManagedTunnel) Close() error {
 	m.closed = true
 	t := m.active
 	m.active = nil
+	cancel := m.baseCancel
 	m.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 	if t != nil {
 		return t.Close()
 	}

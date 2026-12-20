@@ -48,8 +48,8 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -118,6 +118,8 @@ import ir.pnifox.desktop.model.DesktopTab
 import ir.pnifox.desktop.model.WindowsTunnelMode
 import ir.pnifox.desktop.ui.DesktopBadgePill
 import ir.pnifox.desktop.ui.DesktopCard
+import ir.pnifox.desktop.ui.DesktopScrollableLazyColumn
+import ir.pnifox.desktop.ui.DesktopScrollableColumn
 import ir.pnifox.desktop.ui.DesktopConnectButton
 import ir.pnifox.desktop.ui.DesktopDropdownButton
 import ir.pnifox.desktop.ui.DesktopFoxMascot
@@ -165,12 +167,15 @@ fun AetherDesktopTab(
     var showAdvanced by remember { mutableStateOf(false) }
 
     val isGoalFastDaily = !isAkamaiStandalone && !aether.psiphonEnabled && !aether.torEnabled &&
-        aether.protocol != AetherProtocol.WIREGUARD_OVER_MASQUE
+        aether.protocol != AetherProtocol.WIREGUARD_OVER_MASQUE &&
+        aether.protocol != AetherProtocol.WARP_IN_WARP
     val isGoalCountryUnblock = !isAkamaiStandalone && aether.psiphonEnabled
     val isGoalDualHop = !isAkamaiStandalone && !aether.psiphonEnabled && !aether.torEnabled &&
         aether.protocol == AetherProtocol.WIREGUARD_OVER_MASQUE
+    val isGoalVoiceCall = !isAkamaiStandalone && !aether.psiphonEnabled && !aether.torEnabled &&
+        aether.protocol == AetherProtocol.WARP_IN_WARP
 
-    LazyColumn(
+    DesktopScrollableLazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -416,6 +421,37 @@ fun AetherDesktopTab(
                             modifier = Modifier.weight(1f),
                         )
                     }
+                    DesktopBeginnerGoalTile(
+                        title = dtr("Telegram & WhatsApp Voice Call (WARP-in-WARP UDP)", "تماس صوتی تلگرام و واتساپ (WARP-in-WARP UDP)"),
+                        subtitle = dtr("Full-UDP nested WireGuard + GFW anti-DPI noise • Auto-enables ${if (ir.pnifox.desktop.core.WindowsPrivilegeHelper.isWindows()) "WinTUN" else "Linux TUN"} for voice packets", "دولایه وایرگارد با UDP کامل و ضدDPI • فعال‌سازی خودکار حالت TUN برای عبور تماس صوتی"),
+                        accent = Color(0xFF06B6D4),
+                        selected = isGoalVoiceCall,
+                        onClick = {
+                            holder.updateApp {
+                                it.copy(
+                                    activePreset = OneTapPreset.WARP_IN_WARP_UDP,
+                                    exitNode = ExitNode.DEFAULT,
+                                    mtu = it.mtu.coerceAtMost(1280),
+                                )
+                            }
+                            holder.updateAether {
+                                it.copy(
+                                    protocol = AetherProtocol.WARP_IN_WARP,
+                                    noizeProfile = AetherNoizeProfile.GFW,
+                                    psiphonEnabled = false,
+                                    psiphonMode = PsiphonChainMode.WARP_TO_PSIPHON,
+                                    torEnabled = false,
+                                )
+                            }
+                            if (state.persisted.windowsTunnelMode == WindowsTunnelMode.SYSTEM_PROXY) {
+                                holder.setWindowsTunnelMode(WindowsTunnelMode.TUN)
+                            }
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Call, null, tint = Color(0xFF06B6D4), modifier = Modifier.size(20.dp))
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         }
@@ -428,17 +464,36 @@ fun AetherDesktopTab(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text(
-                        text = dtr("Exit Country (Tap any flag)", "انتخاب کشور خروجی (روی پرچم بزنید)"),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = dtr("Exit Country (All ${PnifoxRegionsCatalog.regions.size - 1} flags)", "انتخاب کشور خروجی (${PnifoxRegionsCatalog.regions.size - 1} کشور)"),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val liveExitIp = (state.tunnelState as? TunnelState.Connected)?.exitIp.orEmpty()
+                        val liveExitLoc = (state.tunnelState as? TunnelState.Connected)?.exitLocation.orEmpty()
+                        if (liveExitIp.isNotBlank()) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                DesktopCountryFlag(locationOrCode = liveExitLoc.ifBlank { activeRegion.code }, width = 16.dp, height = 11.dp)
+                                Text(
+                                    text = CountryFlagHelper.formatExitIpPlain(liveExitIp, liveExitLoc),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = DesktopSpatialTokens.Success,
+                                    fontFamily = FontFamily.Monospace,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
                     DesktopDropdownButton(
                         label = dtr("All Countries", "همه کشورها"),
                         selectedText = if (isFa) activeRegion.nameFa else activeRegion.nameEn,
-                        options = PnifoxRegionsCatalog.regions.take(18),
+                        options = PnifoxRegionsCatalog.regions,
                         selectedItem = activeRegion,
                         optionLabel = { r -> if (isFa) r.nameFa else r.nameEn },
                         onSelect = { reg ->
@@ -747,6 +802,7 @@ fun AetherDesktopTab(
                                     onSelect = { proto ->
                                         val nextPreset = when (proto) {
                                             AetherProtocol.WIREGUARD_OVER_MASQUE -> OneTapPreset.WG_OVER_MASQUE
+                                            AetherProtocol.WARP_IN_WARP -> OneTapPreset.WARP_IN_WARP_UDP
                                             AetherProtocol.MASQUE_IN_MASQUE -> OneTapPreset.MASQUE_IN_MASQUE
                                             else -> OneTapPreset.WARP_FAST_MASQUE_H2
                                         }
@@ -808,7 +864,7 @@ fun AetherDesktopTab(
                                     DesktopDropdownButton(
                                         label = dtr("Country", "کشور"),
                                         selectedText = if (isFa) activeRegion.nameFa else activeRegion.nameEn,
-                                        options = PnifoxRegionsCatalog.regions.take(18),
+                                        options = PnifoxRegionsCatalog.regions,
                                         selectedItem = activeRegion,
                                         optionLabel = { r -> if (isFa) r.nameFa else r.nameEn },
                                         onSelect = { reg ->
@@ -1093,7 +1149,7 @@ fun ServersDesktopTab(
     var backupJsonText by remember { mutableStateOf("") }
     var backupPasteInput by remember { mutableStateOf("") }
 
-    LazyColumn(
+    DesktopScrollableLazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -1361,8 +1417,8 @@ fun ServersDesktopTab(
             onDismissRequest = { showBackupDialog = false },
             title = { Text(dtr("Cross-Device Backup (QR / JSON)", "بکاپ و همگام‌سازی (QR / JSON)"), fontWeight = FontWeight.Bold) },
             text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                DesktopScrollableColumn(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -1475,8 +1531,8 @@ fun ServersDesktopTab(
             onDismissRequest = { sharingProfile = null },
             title = { Text(dtr("Share / Export: ${profile.name}", "اشتراک‌گذاری: ${profile.name}"), fontWeight = FontWeight.Bold) },
             text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                DesktopScrollableColumn(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -1563,7 +1619,7 @@ fun ServersDesktopTab(
             onDismissRequest = { editingProfile = null },
             title = { Text(dtr("Edit Server & SNI Config", "ویرایش کانفیگ و SNI"), fontWeight = FontWeight.Bold) },
             text = {
-                Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DesktopScrollableColumn(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (isJson) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(selected = !useRaw, onClick = { useRaw = false }, label = { Text(dtr("Quick Fields", "ویرایش سریع")) })

@@ -11,6 +11,18 @@ private data class ProxyBackupState(
     val previousEnable: Int = 0,
     val previousServer: String = "",
     val previousOverride: String = "",
+    val platform: String = "windows",
+    val linuxGnomeMode: String? = null,
+    val linuxGnomeHttpHost: String? = null,
+    val linuxGnomeHttpPort: String? = null,
+    val linuxGnomeHttpsHost: String? = null,
+    val linuxGnomeHttpsPort: String? = null,
+    val linuxGnomeIgnoreHosts: String? = null,
+    val linuxKdeTool: String? = null,
+    val linuxKdeProxyType: String? = null,
+    val linuxKdeHttpProxy: String? = null,
+    val linuxKdeHttpsProxy: String? = null,
+    val linuxKdeNoProxyFor: String? = null,
 )
 
 class WindowsSystemProxy(
@@ -23,23 +35,26 @@ class WindowsSystemProxy(
     var isApplied: Boolean = false
         private set
 
+    fun hasPendingBackup(): Boolean = backupFile.exists()
+
     fun restoreIfStaleOnStartup(): Boolean {
         if (!backupFile.exists()) return false
         return restore()
     }
 
     fun apply(httpPort: Int, bypassIran: Boolean): Result<Unit> = runCatching {
+        stateDir.mkdirs()
         if (!WindowsPrivilegeHelper.isWindows()) {
             applyLinuxProxy(httpPort, bypassIran)
             isApplied = true
             return@runCatching
         }
-        stateDir.mkdirs()
         if (!backupFile.exists()) {
             val backup = ProxyBackupState(
                 previousEnable = queryRegDword("ProxyEnable") ?: 0,
                 previousServer = queryRegString("ProxyServer").orEmpty(),
                 previousOverride = queryRegString("ProxyOverride").orEmpty(),
+                platform = "windows",
             )
             backupFile.writeText(json.encodeToString(backup), Charsets.UTF_8)
         }
@@ -51,18 +66,23 @@ class WindowsSystemProxy(
                 append(";*.ir")
             }
         }
-        runReg("add", REG_PATH, "/v", "ProxyEnable", "/t", "REG_DWORD", "/d", "1", "/f")
-        runReg("add", REG_PATH, "/v", "ProxyServer", "/t", "REG_SZ", "/d", "127.0.0.1:$httpPort", "/f")
-        runReg("add", REG_PATH, "/v", "ProxyOverride", "/t", "REG_SZ", "/d", overrideList, "/f")
-        notifyWinInetChanged()
-        isApplied = true
+        try {
+            runReg("add", REG_PATH, "/v", "ProxyEnable", "/t", "REG_DWORD", "/d", "1", "/f")
+            runReg("add", REG_PATH, "/v", "ProxyServer", "/t", "REG_SZ", "/d", "127.0.0.1:$httpPort", "/f")
+            runReg("add", REG_PATH, "/v", "ProxyOverride", "/t", "REG_SZ", "/d", overrideList, "/f")
+            notifyWinInetChanged()
+            isApplied = true
+        } catch (t: Throwable) {
+            runCatching { restore() }
+            throw t
+        }
     }
 
     fun restore(): Boolean {
         if (!WindowsPrivilegeHelper.isWindows()) {
-            restoreLinuxProxy()
+            val restored = restoreLinuxProxy()
             isApplied = false
-            return true
+            return restored
         }
         val hadBackup = backupFile.exists()
         val res = runCatching {
@@ -144,8 +164,27 @@ class WindowsSystemProxy(
         }
     }
 
+    private fun buildLinuxUserCmd(args: Array<out String>): List<String> {
+        val pkexecUid = System.getenv("PKEXEC_UID")?.trim().orEmpty()
+        val isRoot = System.getProperty("user.name").equals("root", ignoreCase = true)
+        if (isRoot && pkexecUid.isNotEmpty() && pkexecUid.all { it.isDigit() } && pkexecUid != "0") {
+            val dbusAddr = "unix:path=/run/user/$pkexecUid/bus"
+            return buildList {
+                add("runuser")
+                add("-u")
+                add("#$pkexecUid")
+                add("--")
+                add("env")
+                add("DBUS_SESSION_BUS_ADDRESS=$dbusAddr")
+                add("XDG_RUNTIME_DIR=/run/user/$pkexecUid")
+                addAll(args)
+            }
+        }
+        return args.toList()
+    }
+
     private fun runDesktopCmd(vararg args: String): Boolean = runCatching {
-        val proc = ProcessBuilder(*args).redirectErrorStream(true).start()
+        val proc = ProcessBuilder(buildLinuxUserCmd(args)).redirectErrorStream(true).start()
         val finished = proc.waitFor(3, TimeUnit.SECONDS)
         if (!finished) {
             proc.destroyForcibly()
@@ -155,12 +194,73 @@ class WindowsSystemProxy(
         }
     }.getOrDefault(false)
 
+    private fun queryDesktopCmd(vararg args: String): String? = runCatching {
+        val proc = ProcessBuilder(buildLinuxUserCmd(args)).redirectErrorStream(true).start()
+        val out = proc.inputStream.bufferedReader(Charsets.UTF_8).readText().trim()
+        val finished = proc.waitFor(3, TimeUnit.SECONDS)
+        if (!finished) {
+            proc.destroyForcibly()
+            null
+        } else if (proc.exitValue() == 0) {
+            out
+        } else {
+            null
+        }
+    }.getOrNull()
+
+    private fun unquoteGsettings(raw: String?): String? =
+        raw?.trim()?.removePrefix("'")?.removeSuffix("'")
+
+    private fun captureLinuxBackupIfNeeded() {
+        if (backupFile.exists()) return
+        val gnomeMode = unquoteGsettings(queryDesktopCmd("gsettings", "get", "org.gnome.system.proxy", "mode"))
+        val gnomeHttpHost = unquoteGsettings(queryDesktopCmd("gsettings", "get", "org.gnome.system.proxy.http", "host"))
+        val gnomeHttpPort = queryDesktopCmd("gsettings", "get", "org.gnome.system.proxy.http", "port")
+        val gnomeHttpsHost = unquoteGsettings(queryDesktopCmd("gsettings", "get", "org.gnome.system.proxy.https", "host"))
+        val gnomeHttpsPort = queryDesktopCmd("gsettings", "get", "org.gnome.system.proxy.https", "port")
+        val gnomeIgnore = queryDesktopCmd("gsettings", "get", "org.gnome.system.proxy", "ignore-hosts")
+
+        val kdeReadTool = listOf("kreadconfig6" to "kwriteconfig6", "kreadconfig5" to "kwriteconfig5")
+            .firstOrNull { (reader, _) -> queryDesktopCmd(reader, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "ProxyType") != null }
+        val kdeProxyType = kdeReadTool?.let { (reader, _) ->
+            queryDesktopCmd(reader, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "ProxyType")
+        }
+        val kdeHttpProxy = kdeReadTool?.let { (reader, _) ->
+            queryDesktopCmd(reader, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "httpProxy")
+        }
+        val kdeHttpsProxy = kdeReadTool?.let { (reader, _) ->
+            queryDesktopCmd(reader, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "httpsProxy")
+        }
+        val kdeNoProxy = kdeReadTool?.let { (reader, _) ->
+            queryDesktopCmd(reader, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "NoProxyFor")
+        }
+
+        val backup = ProxyBackupState(
+            platform = "linux",
+            linuxGnomeMode = gnomeMode,
+            linuxGnomeHttpHost = gnomeHttpHost,
+            linuxGnomeHttpPort = gnomeHttpPort,
+            linuxGnomeHttpsHost = gnomeHttpsHost,
+            linuxGnomeHttpsPort = gnomeHttpsPort,
+            linuxGnomeIgnoreHosts = gnomeIgnore,
+            linuxKdeTool = kdeReadTool?.second,
+            linuxKdeProxyType = kdeProxyType,
+            linuxKdeHttpProxy = kdeHttpProxy,
+            linuxKdeHttpsProxy = kdeHttpsProxy,
+            linuxKdeNoProxyFor = kdeNoProxy,
+        )
+        runCatching { backupFile.writeText(json.encodeToString(backup), Charsets.UTF_8) }
+    }
+
     private fun applyLinuxProxy(httpPort: Int, bypassIran: Boolean) {
+        captureLinuxBackupIfNeeded()
+
         val gnomeIgnore = buildList {
             add("'localhost'")
             add("'127.0.0.0/8'")
             add("'::1'")
             add("'10.0.0.0/8'")
+            add("'172.16.0.0/12'")
             add("'192.168.0.0/16'")
             if (bypassIran) add("'*.ir'")
         }.joinToString(", ", "[", "]")
@@ -179,6 +279,7 @@ class WindowsSystemProxy(
             add("127.0.0.0/8")
             add("::1")
             add("10.0.0.0/8")
+            add("172.16.0.0/12")
             add("192.168.0.0/16")
             if (bypassIran) add("*.ir")
         }.joinToString(",")
@@ -195,18 +296,45 @@ class WindowsSystemProxy(
             ok
         }
 
-        check(gnomeApplied || kdeApplied) {
-            "GNOME gsettings and KDE kwriteconfig unavailable or failed — set manual HTTP/HTTPS proxy 127.0.0.1:$httpPort in desktop settings or use SOCKS5 :${httpPort - 1}."
+        if (!gnomeApplied && !kdeApplied) {
+            runCatching { backupFile.delete() }
+            error(
+                "GNOME gsettings and KDE kwriteconfig unavailable or failed — set manual HTTP/HTTPS proxy 127.0.0.1:$httpPort in desktop settings or use SOCKS5 :${httpPort - 1}.",
+            )
         }
     }
 
-    private fun restoreLinuxProxy() {
-        runDesktopCmd("gsettings", "set", "org.gnome.system.proxy", "mode", "none")
-        listOf("kwriteconfig6", "kwriteconfig5").forEach { tool ->
-            if (runDesktopCmd(tool, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "ProxyType", "0")) {
+    private fun restoreLinuxProxy(): Boolean {
+        val backup = if (backupFile.exists()) {
+            runCatching { json.decodeFromString<ProxyBackupState>(backupFile.readText(Charsets.UTF_8)) }.getOrNull()
+        } else {
+            null
+        }
+
+        val prevGnomeMode = backup?.linuxGnomeMode?.takeIf { it.isNotBlank() } ?: "none"
+        runDesktopCmd("gsettings", "set", "org.gnome.system.proxy", "mode", prevGnomeMode)
+        if (prevGnomeMode == "manual") {
+            backup?.linuxGnomeHttpHost?.let { runDesktopCmd("gsettings", "set", "org.gnome.system.proxy.http", "host", it) }
+            backup?.linuxGnomeHttpPort?.takeIf { it.isNotBlank() }?.let { runDesktopCmd("gsettings", "set", "org.gnome.system.proxy.http", "port", it) }
+            backup?.linuxGnomeHttpsHost?.let { runDesktopCmd("gsettings", "set", "org.gnome.system.proxy.https", "host", it) }
+            backup?.linuxGnomeHttpsPort?.takeIf { it.isNotBlank() }?.let { runDesktopCmd("gsettings", "set", "org.gnome.system.proxy.https", "port", it) }
+            backup?.linuxGnomeIgnoreHosts?.takeIf { it.isNotBlank() }?.let { runDesktopCmd("gsettings", "set", "org.gnome.system.proxy", "ignore-hosts", it) }
+        }
+
+        val kdeTools = listOfNotNull(backup?.linuxKdeTool).ifEmpty { listOf("kwriteconfig6", "kwriteconfig5") }
+        val prevKdeType = backup?.linuxKdeProxyType?.takeIf { it.isNotBlank() } ?: "0"
+        kdeTools.forEach { tool ->
+            if (runDesktopCmd(tool, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "ProxyType", prevKdeType)) {
+                if (prevKdeType == "1") {
+                    backup?.linuxKdeHttpProxy?.let { runDesktopCmd(tool, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "httpProxy", it) }
+                    backup?.linuxKdeHttpsProxy?.let { runDesktopCmd(tool, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "httpsProxy", it) }
+                    backup?.linuxKdeNoProxyFor?.let { runDesktopCmd(tool, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "NoProxyFor", it) }
+                }
                 runDesktopCmd("dbus-send", "--type=signal", "/KIO/Scheduler", "org.kde.KIO.Scheduler.reparseSlaveConfiguration", "string:")
             }
         }
+        runCatching { backupFile.delete() }
+        return true
     }
 
     private companion object {

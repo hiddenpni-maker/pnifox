@@ -356,10 +356,13 @@ object JvmCdnScanner {
         } else {
             (((attempts - latencies.size).coerceAtLeast(0).toDouble()) / attempts.toDouble()) * 100.0
         }
+        val tlsFailedWhenRequested = testTls && tlsMs == null
         var score = (1000.0 / avg.toDouble()) * (1.0 - (lossPct / 100.0)) - (jitter * 0.15)
         if (tlsMs != null) score += 1.5
+        if (tlsFailedWhenRequested) score *= 0.25
         if (speedKbps >= 500) score += 2.0 else if (speedKbps >= 150) score += 1.0
         val grade = when {
+            tlsFailedWhenRequested -> "C"
             lossPct == 0.0 && avg <= 160 && (!testTls || tlsMs != null) -> "S+"
             lossPct <= 10.0 && avg <= 260 -> "A"
             lossPct <= 25.0 && avg <= 420 -> "B"

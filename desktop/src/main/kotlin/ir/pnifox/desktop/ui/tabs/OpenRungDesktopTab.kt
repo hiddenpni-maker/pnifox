@@ -36,6 +36,7 @@ import ir.pnifox.core.model.TunnelState
 import ir.pnifox.desktop.model.WindowsTunnelMode
 import ir.pnifox.desktop.ui.DesktopBadgePill
 import ir.pnifox.desktop.ui.DesktopCard
+import ir.pnifox.desktop.ui.DesktopScrollableLazyColumn
 import ir.pnifox.desktop.ui.DesktopConnectButton
 import ir.pnifox.desktop.ui.DesktopFoxMascot
 import ir.pnifox.desktop.ui.DesktopStateHolder
@@ -55,7 +56,7 @@ fun OpenRungDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
     val showTunHint = state.persisted.windowsTunnelMode == WindowsTunnelMode.SYSTEM_PROXY &&
         !state.persisted.tunPromptDismissed
 
-    LazyColumn(
+    DesktopScrollableLazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -284,6 +285,14 @@ fun OpenRungDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
+                                    if (r.country.isNotBlank()) {
+                                        ir.pnifox.desktop.ui.DesktopCountryFlag(
+                                            locationOrCode = r.country,
+                                            width = 22.dp,
+                                            height = 16.dp,
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                    }
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = "${r.id} (${r.country.ifBlank { "?" }})",

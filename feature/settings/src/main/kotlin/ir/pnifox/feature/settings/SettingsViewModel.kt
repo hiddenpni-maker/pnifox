@@ -234,9 +234,13 @@ class SettingsViewModel @Inject constructor(
         if (updateStateFlow.value is UpdateCheckState.Checking) return
         viewModelScope.launch {
             updateStateFlow.value = UpdateCheckState.Checking
+            val activeSocksPort = (vpnController.tunnelState.value as? TunnelState.Connected)
+                ?.localSocksPort
+                ?.takeIf { it > 0 }
             val res = updateChecker.checkLatestRelease(
                 currentVersionName = appVersion,
                 supportedAbis = android.os.Build.SUPPORTED_ABIS.toList(),
+                socksPort = activeSocksPort,
             )
             updateStateFlow.value = res
             when (res) {

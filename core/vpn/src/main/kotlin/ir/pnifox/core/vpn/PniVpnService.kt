@@ -475,6 +475,10 @@ class PniVpnService : VpnService() {
                 teardownAndStop(keepErrorState = true)
                 return@launch
             }
+            if (!isRunning || userRequestedStop) {
+                runCatching { pfd.close() }
+                return@launch
+            }
             tunInterface = pfd
 
             val enableUdp = !isTcpOnlyCore && !(
@@ -512,6 +516,11 @@ class PniVpnService : VpnService() {
                 teardownAndStop(keepErrorState = true)
                 return@launch
             }
+            if (!isRunning || userRequestedStop) {
+                runCatching { proxy.stop() }
+                runCatching { pfd.close() }
+                return@launch
+            }
             logs.append(
                 "TProxy",
                 LogLevel.INFO,
@@ -541,7 +550,7 @@ class PniVpnService : VpnService() {
                 }
                 ActiveSectionEngine.MHR -> "${mhrSettings.mode.labelEn} • ${mhrSettings.googleIp}"
                 ActiveSectionEngine.FIREFOX_VPN -> if (appSettings.firefoxIrancellBridgeEnabled) "Mozilla Fastly (Irancell Bridge)" else "Mozilla Fastly (HTTP/2-3)"
-                ActiveSectionEngine.PNIFOX_CORE -> if (appSettings.pnifoxCoreTurboDualExit) "PNIFOX Core v0.4.3 (Turbo 3-Lane)" else "PNIFOX Core v0.4.3 (Auto-Pilot)"
+                ActiveSectionEngine.PNIFOX_CORE -> if (appSettings.pnifoxCoreTurboDualExit) "PNIFOX Core v1.0.1 (Turbo 3-Lane)" else "PNIFOX Core v1.0.1 (Auto-Pilot)"
                 ActiveSectionEngine.OPENRUNG -> processManager.lastOpenRungSnapshot?.displayEndpointLabel() ?: "OpenRung (VLESS Reality)"
                 ActiveSectionEngine.PROTON -> processManager.lastProtonSnapshot?.displayEndpointLabel() ?: "Proton VPN (WARP UDP)"
             }
@@ -585,12 +594,14 @@ class PniVpnService : VpnService() {
                     pingMs = profile?.lastPingMs,
                     connectedAtEpochMs = notifConnectedAtMs,
                     exitIp = discoveredExitIp,
-                    exitLocation = discoveredExitLoc,
+                    exitLocation = discoveredExitLoc.ifBlank {
+                        ir.pnifox.core.model.CountryFlagHelper.extractCountryCode(endpointLabel).orEmpty()
+                    },
                     activeDnsSummary = activeDnsLabel,
                     networkChangeSummary = netChanges,
                 ),
             )
-            startStatsLoop(proxy, pauseOnScreenOff = appSettings.pauseTelemetryOnScreenOff)
+            startStatsLoop(proxy, pauseOnScreenOff = appSettings.pauseTelemetryOnScreenOff, isDnsOnly = isDnsChangerOnly)
 
             // Probe real end-to-end delay shortly after tunnel becomes active
             postConnectProbeJob?.cancel()
@@ -680,22 +691,64 @@ class PniVpnService : VpnService() {
             // Capture only DNS requests directed to virtual TUN DNS server
             builder.addRoute("10.233.233.2", 32)
         } else {
-            builder.addRoute("0.0.0.0", 0)
-            if (allowLan) {
+            if (allowLan && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                // Android 10-12 lack Builder.excludeRoute(); route exact complement of RFC1918 LAN subnets
+                // plus our virtual MapDNS subnet 10.233.233.0/30 so hotspot/Wi-Fi LAN clients reach this device.
                 runCatching { builder.allowBypass() }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    // Exclude RFC1918 LAN subnets so Wi-Fi proxy clients (phones/tablets) reach this device directly,
-                    // while keeping our virtual TUN subnet 10.233.233.0/30 routed into TUN for MapDNS.
-                    listOf(
-                        "192.168.0.0" to 16,
-                        "10.0.0.0" to 8,
-                        "172.16.0.0" to 12,
-                    ).forEach { (addr, prefix) ->
-                        runCatching {
-                            builder.excludeRoute(IpPrefix(InetAddress.getByName(addr), prefix))
+                listOf(
+                    "0.0.0.0" to 5,
+                    "8.0.0.0" to 7,
+                    "11.0.0.0" to 8,
+                    "12.0.0.0" to 6,
+                    "16.0.0.0" to 4,
+                    "32.0.0.0" to 3,
+                    "64.0.0.0" to 2,
+                    "128.0.0.0" to 3,
+                    "160.0.0.0" to 5,
+                    "168.0.0.0" to 6,
+                    "172.0.0.0" to 12,
+                    "172.32.0.0" to 11,
+                    "172.64.0.0" to 10,
+                    "172.128.0.0" to 9,
+                    "173.0.0.0" to 8,
+                    "174.0.0.0" to 7,
+                    "176.0.0.0" to 4,
+                    "192.0.0.0" to 9,
+                    "192.128.0.0" to 11,
+                    "192.160.0.0" to 13,
+                    "192.169.0.0" to 16,
+                    "192.170.0.0" to 15,
+                    "192.172.0.0" to 14,
+                    "192.176.0.0" to 12,
+                    "192.192.0.0" to 10,
+                    "193.0.0.0" to 8,
+                    "194.0.0.0" to 7,
+                    "196.0.0.0" to 6,
+                    "200.0.0.0" to 5,
+                    "208.0.0.0" to 4,
+                    "224.0.0.0" to 3,
+                    "10.233.233.0" to 30,
+                ).forEach { (addr, prefix) ->
+                    builder.addRoute(addr, prefix)
+                }
+            } else {
+                builder.addRoute("0.0.0.0", 0)
+                if (allowLan) {
+                    runCatching { builder.allowBypass() }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        // Exclude RFC1918 LAN subnets so Wi-Fi proxy clients (phones/tablets) reach this device directly,
+                        // while keeping our virtual TUN subnet 10.233.233.0/30 routed into TUN for MapDNS.
+                        listOf(
+                            "192.168.0.0" to 16,
+                            "10.0.0.0" to 8,
+                            "172.16.0.0" to 12,
+                        ).forEach { (addr, prefix) ->
+                            runCatching {
+                                builder.excludeRoute(IpPrefix(InetAddress.getByName(addr), prefix))
+                            }
                         }
+                        runCatching { builder.addRoute("10.233.233.0", 30) }
                     }
-                    runCatching { builder.addRoute("10.233.233.0", 30) }
                 }
             }
             if (ipv6Enabled) {
@@ -765,13 +818,14 @@ class PniVpnService : VpnService() {
         }
     }
 
-    private fun startStatsLoop(proxy: TProxyService, pauseOnScreenOff: Boolean) {
+    private fun startStatsLoop(proxy: TProxyService, pauseOnScreenOff: Boolean, isDnsOnly: Boolean = false) {
         statsJob?.cancel()
         var lastTx = 0L
         var lastRx = 0L
         val myUid = android.os.Process.myUid()
         var lastUidRx = android.net.TrafficStats.getUidRxBytes(myUid).coerceAtLeast(0L)
         var lastUidTx = android.net.TrafficStats.getUidTxBytes(myUid).coerceAtLeast(0L)
+        var uidRxAccumulated = 0L
         var ticks = 0
         var zeroRxWarned = false
         val batcher = TrafficTelemetryBatcher()
@@ -801,6 +855,7 @@ class PniVpnService : VpnService() {
                     val curUidTx = android.net.TrafficStats.getUidTxBytes(myUid).coerceAtLeast(0L)
                     val uidRxDelta = (curUidRx - lastUidRx).coerceAtLeast(0L)
                     val uidTxDelta = (curUidTx - lastUidTx).coerceAtLeast(0L)
+                    uidRxAccumulated += uidRxDelta
                     lastUidRx = curUidRx
                     lastUidTx = curUidTx
 
@@ -811,7 +866,7 @@ class PniVpnService : VpnService() {
                         val txTotal = raw[1]
                         val rxTotal = raw[3]
                         ticks++
-                        if (!zeroRxWarned && ticks >= 6 && txTotal > 6144L && rxTotal == 0L) {
+                        if (!isDnsOnly && !zeroRxWarned && ticks >= 6 && txTotal > 6144L && rxTotal == 0L && uidRxAccumulated == 0L) {
                             zeroRxWarned = true
                             logs.append(
                                 "TProxy",

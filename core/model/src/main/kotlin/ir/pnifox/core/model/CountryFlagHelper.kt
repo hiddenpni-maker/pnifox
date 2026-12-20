@@ -40,6 +40,13 @@ object CountryFlagHelper {
         "RUSSIA" to "RU", "MOSCOW" to "RU", "روسیه" to "RU",
         "KOREA" to "KR", "SEOUL" to "KR", "کره" to "KR",
         "HONG KONG" to "HK", "هنگ کنگ" to "HK",
+        "HUNGARY" to "HU", "BUDAPEST" to "HU", "مجارستان" to "HU",
+        "SLOVAKIA" to "SK", "BRATISLAVA" to "SK", "اسلواکی" to "SK",
+        "LATVIA" to "LV", "RIGA" to "LV", "لتونی" to "LV",
+        "CROATIA" to "HR", "ZAGREB" to "HR", "کرواسی" to "HR",
+        "PORTUGAL" to "PT", "LISBON" to "PT", "پرتغال" to "PT",
+        "MEXICO" to "MX", "مکزیک" to "MX",
+        "NEW ZEALAND" to "NZ", "AUCKLAND" to "NZ", "نیوزیلند" to "NZ",
         "IRAN" to "IR", "TEHRAN" to "IR", "ایران" to "IR",
         "AUTO" to "AUTO", "FASTEST" to "AUTO",
     )
@@ -47,7 +54,7 @@ object CountryFlagHelper {
     private val commonFlagCodes = setOf(
         "AUTO", "DE", "NL", "GB", "UK", "US", "FR", "AT", "CH", "FI", "SE", "NO", "DK", "BE",
         "CA", "AU", "JP", "SG", "IT", "ES", "PL", "CZ", "RO", "BG", "EE", "LT", "IE", "BR",
-        "IN", "ID", "RS", "TR", "IR", "AE", "UA", "RU", "KR", "HK",
+        "IN", "ID", "RS", "TR", "IR", "AE", "UA", "RU", "KR", "HK", "HU", "SK", "LV", "HR", "PT", "MX", "NZ",
     )
 
     fun extractCountryCode(location: String): String? {

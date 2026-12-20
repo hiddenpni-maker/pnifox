@@ -64,7 +64,7 @@ fun DesktopCountryFlag(
     val knownCodes = setOf(
         "DE", "NL", "GB", "US", "FR", "AT", "CH", "FI", "SE", "NO", "DK", "BE",
         "CA", "AU", "JP", "SG", "IT", "ES", "PL", "CZ", "RO", "BG", "EE", "LT", "MX",
-        "IE", "BR", "IN", "ID", "RS", "TR", "IR", "AE", "UA", "RU", "KR", "HK",
+        "IE", "BR", "IN", "ID", "RS", "TR", "IR", "AE", "UA", "RU", "KR", "HK", "HU", "SK", "LV", "HR", "PT", "NZ",
     )
     if (code !in knownCodes) {
         Box(
@@ -297,6 +297,40 @@ fun DesktopCountryFlag(
             "HK" -> {
                 drawRect(Color(0xFFDE2910), Offset.Zero, size)
                 drawCircle(Color.White, radius = h * 0.20f, center = Offset(w / 2f, h / 2f))
+            }
+            "HU" -> {
+                drawRect(Color(0xFFCD2A3E), Offset(0f, 0f), Size(w, h / 3f))
+                drawRect(Color.White, Offset(0f, h / 3f), Size(w, h / 3f))
+                drawRect(Color(0xFF436F4D), Offset(0f, h * 2f / 3f), Size(w, h / 3f))
+            }
+            "SK" -> {
+                drawRect(Color.White, Offset(0f, 0f), Size(w, h / 3f))
+                drawRect(Color(0xFF0B4EA2), Offset(0f, h / 3f), Size(w, h / 3f))
+                drawRect(Color(0xFFEE1C25), Offset(0f, h * 2f / 3f), Size(w, h / 3f))
+                drawCircle(Color(0xFFEE1C25), radius = h * 0.14f, center = Offset(w * 0.30f, h * 0.50f))
+            }
+            "LV" -> {
+                drawRect(Color(0xFF9E3039), Offset.Zero, size)
+                drawRect(Color.White, Offset(0f, h * 0.40f), Size(w, h * 0.20f))
+            }
+            "HR" -> {
+                drawRect(Color(0xFFFF0000), Offset(0f, 0f), Size(w, h / 3f))
+                drawRect(Color.White, Offset(0f, h / 3f), Size(w, h / 3f))
+                drawRect(Color(0xFF171796), Offset(0f, h * 2f / 3f), Size(w, h / 3f))
+                drawRect(Color(0xFFFF0000), Offset(w * 0.42f, h * 0.32f), Size(w * 0.16f, h * 0.36f))
+            }
+            "PT" -> {
+                drawRect(Color(0xFF006600), Offset(0f, 0f), Size(w * 0.40f, h))
+                drawRect(Color(0xFFFF0000), Offset(w * 0.40f, 0f), Size(w * 0.60f, h))
+                drawCircle(Color(0xFFFFDF00), radius = h * 0.18f, center = Offset(w * 0.40f, h * 0.50f))
+            }
+            "NZ" -> {
+                drawRect(Color(0xFF00247D), Offset.Zero, size)
+                drawRect(Color.White, Offset(w * 0.16f, 0f), Size(w * 0.08f, h * 0.45f))
+                drawRect(Color.White, Offset(0f, h * 0.18f), Size(w * 0.40f, h * 0.10f))
+                drawCircle(Color(0xFFCC142B), radius = h * 0.07f, center = Offset(w * 0.74f, h * 0.30f))
+                drawCircle(Color(0xFFCC142B), radius = h * 0.07f, center = Offset(w * 0.74f, h * 0.72f))
+                drawCircle(Color(0xFFCC142B), radius = h * 0.06f, center = Offset(w * 0.84f, h * 0.50f))
             }
         }
     }

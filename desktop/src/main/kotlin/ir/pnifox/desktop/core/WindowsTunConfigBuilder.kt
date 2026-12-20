@@ -58,8 +58,13 @@ object WindowsTunConfigBuilder {
             "162.159.199.0/24",
         )
         val ipv4Regex = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
-        bypassTargetIps.map { it.trim() }.filter { ipv4Regex.matches(it) }.forEach { ip ->
-            excludeCidrs += "$ip/32"
+        val ipv6Regex = Regex("""^[0-9a-fA-F:]+(%[^/\s]+)?$""")
+        bypassTargetIps.map { it.trim().removePrefix("[").removeSuffix("]") }.forEach { ip ->
+            when {
+                ipv4Regex.matches(ip) -> excludeCidrs += "$ip/32"
+                appSettings.ipv6Enabled && ip.contains(':') && ipv6Regex.matches(ip) ->
+                    excludeCidrs += "${ip.substringBefore('%')}/128"
+            }
         }
 
         val routeRules = buildRouteRules(appSettings, bypassTargetIps, isTunMode = true, rejectQuic = rejectQuic)
@@ -184,15 +189,19 @@ object WindowsTunConfigBuilder {
             detourTag = if (dnsChangerOnly) null else "socks-out",
         )
         val perAppProcs = if (isTunMode && !dnsChangerOnly && appSettings.perAppProxyEnabled) {
-            appSettings.perAppPackages.map { it.trim() }.filter { it.isNotBlank() }
+            appSettings.perAppPackages
+                .map { it.trim().trim('"', '\'').trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
         } else {
             emptyList()
         }
-        val perAppWhitelistActive = perAppProcs.isNotEmpty() && appSettings.perAppWhitelistMode
+        val perAppSplit = splitPerAppEntries(perAppProcs)
+        val perAppWhitelistActive = perAppSplit.isNotEmpty() && appSettings.perAppWhitelistMode
         val dnsRules = buildDnsRules(
             appSettings = appSettings,
             dnsChangerOnly = dnsChangerOnly,
-            perAppProcs = perAppProcs,
+            perAppSplit = perAppSplit,
             perAppWhitelistActive = perAppWhitelistActive,
         )
         val root = buildJsonObject {
@@ -256,13 +265,34 @@ object WindowsTunConfigBuilder {
                 put("default_domain_resolver", "dns-direct")
                 val finalRules = buildList {
                     addAll(routeRules)
-                    if (perAppProcs.isNotEmpty()) {
+                    val perAppOutbound = if (appSettings.perAppWhitelistMode) "socks-out" else "direct"
+                    if (perAppSplit.names.isNotEmpty()) {
                         add(
                             buildJsonObject {
                                 putJsonArray("process_name") {
-                                    perAppProcs.forEach { add(JsonPrimitive(it)) }
+                                    perAppSplit.names.forEach { add(JsonPrimitive(it)) }
                                 }
-                                put("outbound", if (appSettings.perAppWhitelistMode) "socks-out" else "direct")
+                                put("outbound", perAppOutbound)
+                            },
+                        )
+                    }
+                    if (perAppSplit.paths.isNotEmpty()) {
+                        add(
+                            buildJsonObject {
+                                putJsonArray("process_path") {
+                                    perAppSplit.paths.forEach { add(JsonPrimitive(it)) }
+                                }
+                                put("outbound", perAppOutbound)
+                            },
+                        )
+                    }
+                    if (perAppSplit.dirRegexes.isNotEmpty()) {
+                        add(
+                            buildJsonObject {
+                                putJsonArray("process_path_regex") {
+                                    perAppSplit.dirRegexes.forEach { add(JsonPrimitive(it)) }
+                                }
+                                put("outbound", perAppOutbound)
                             },
                         )
                     }
@@ -274,10 +304,50 @@ object WindowsTunConfigBuilder {
         return root.toString()
     }
 
+    private data class PerAppSplit(
+        val names: List<String>,
+        val paths: List<String>,
+        val dirRegexes: List<String>,
+    ) {
+        fun isNotEmpty(): Boolean = names.isNotEmpty() || paths.isNotEmpty() || dirRegexes.isNotEmpty()
+    }
+
+    private fun splitPerAppEntries(rawEntries: List<String>): PerAppSplit {
+        val names = linkedSetOf<String>()
+        val paths = linkedSetOf<String>()
+        val dirRegexes = linkedSetOf<String>()
+        val genericParentDirs = setOf(
+            "c:", "c:\\", "c:\\windows", "c:\\windows\\system32", "c:\\windows\\syswow64",
+            "c:\\program files", "c:\\program files (x86)", "c:\\users",
+            "/", "/bin", "/sbin", "/usr", "/usr/bin", "/usr/local/bin", "/opt",
+        )
+        for (raw in rawEntries) {
+            val clean = raw.trim().trim('"', '\'').trim()
+            if (clean.isBlank()) continue
+            val hasSep = clean.contains('\\') || clean.contains('/')
+            if (!hasSep) {
+                names += clean
+            } else {
+                paths += clean
+                val sepIdx = maxOf(clean.lastIndexOf('\\'), clean.lastIndexOf('/'))
+                if (sepIdx > 0) {
+                    val parent = clean.substring(0, sepIdx).trimEnd('\\', '/')
+                    val parentLower = parent.lowercase()
+                    val sep = if (clean.contains('\\')) '\\' else '/'
+                    if (parent.isNotBlank() && parentLower !in genericParentDirs && !parentLower.endsWith("\\appdata\\local\\programs")) {
+                        val escaped = (parent + sep).replace(Regex("""([\\.^$|?*+()\[\]{}])""")) { "\\${it.value}" }
+                        dirRegexes += "(?i)^$escaped.*"
+                    }
+                }
+            }
+        }
+        return PerAppSplit(names.toList(), paths.toList(), dirRegexes.toList())
+    }
+
     private fun buildDnsRules(
         appSettings: AppSettings,
         dnsChangerOnly: Boolean,
-        perAppProcs: List<String>,
+        perAppSplit: PerAppSplit,
         perAppWhitelistActive: Boolean,
     ): List<JsonObject> {
         if (dnsChangerOnly) return emptyList()
@@ -318,13 +388,47 @@ object WindowsTunConfigBuilder {
                 }
             }
         }
-        if (perAppProcs.isNotEmpty()) {
+        val perAppDnsServer = if (perAppWhitelistActive) "dns-remote" else "dns-direct"
+        if (perAppSplit.names.isNotEmpty()) {
             rules += buildJsonObject {
                 putJsonArray("process_name") {
-                    perAppProcs.forEach { add(JsonPrimitive(it)) }
+                    perAppSplit.names.forEach { add(JsonPrimitive(it)) }
                 }
                 put("action", "route")
-                put("server", if (perAppWhitelistActive) "dns-remote" else "dns-direct")
+                put("server", perAppDnsServer)
+            }
+        }
+        if (perAppSplit.paths.isNotEmpty()) {
+            rules += buildJsonObject {
+                putJsonArray("process_path") {
+                    perAppSplit.paths.forEach { add(JsonPrimitive(it)) }
+                }
+                put("action", "route")
+                put("server", perAppDnsServer)
+            }
+        }
+        if (perAppSplit.dirRegexes.isNotEmpty()) {
+            rules += buildJsonObject {
+                putJsonArray("process_path_regex") {
+                    perAppSplit.dirRegexes.forEach { add(JsonPrimitive(it)) }
+                }
+                put("action", "route")
+                put("server", perAppDnsServer)
+            }
+        }
+        // On Windows, app DNS queries go through Windows DNS Client (svchost.exe);
+        // on Linux, through systemd-resolved / dnsmasq.
+        // In Allow-Only mode, route their non-Iranian DNS queries to dns-remote
+        // so tunneled apps (Electron/IDEs/browsers) don't receive poisoned 10.10.34.x IPs.
+        if (perAppWhitelistActive) {
+            rules += buildJsonObject {
+                putJsonArray("process_name") {
+                    add(JsonPrimitive("svchost.exe"))
+                    add(JsonPrimitive("systemd-resolved"))
+                    add(JsonPrimitive("dnsmasq"))
+                }
+                put("action", "route")
+                put("server", "dns-remote")
             }
         }
         return rules
@@ -358,7 +462,13 @@ object WindowsTunConfigBuilder {
                 // OpenRung & many volunteer relays block outbound port 53 (both UDP & TCP).
                 // Auto-upgrade IP-literal DoH resolvers (1.1.1.1 / 8.8.8.8 / 9.9.9.9) to HTTPS/443
                 // when routed through socks-out so DNS never times out on port 53.
-                if (detourTag != null && rawPort == 53 && rawHost in setOf("1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9")) {
+                if (detourTag != null && rawPort == 53 && rawHost in setOf(
+                        "1.1.1.1", "1.0.0.1",
+                        "8.8.8.8", "8.8.4.4",
+                        "9.9.9.9", "149.112.112.112",
+                        "94.140.14.14", "94.140.15.15",
+                    )
+                ) {
                     dohPath = "/dns-query"
                     Triple("https", rawHost, 443)
                 } else {
@@ -460,11 +570,15 @@ object WindowsTunConfigBuilder {
         }
 
         val ipv4Regex = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
+        val ipv6Regex = Regex("""^[0-9a-fA-F:]+(%[^/\s]+)?$""")
         val directHosts = mutableListOf<String>()
         val directCidrs = mutableListOf<String>()
-        bypassTargetIps.map { it.trim() }.filter { it.isNotBlank() }.forEach { target ->
-            if (ipv4Regex.matches(target)) directCidrs += "$target/32"
-            else directHosts += target
+        bypassTargetIps.map { it.trim().removePrefix("[").removeSuffix("]") }.filter { it.isNotBlank() }.forEach { target ->
+            when {
+                ipv4Regex.matches(target) -> directCidrs += "$target/32"
+                target.contains(':') && ipv6Regex.matches(target) -> directCidrs += "${target.substringBefore('%')}/128"
+                else -> directHosts += target
+            }
         }
         if (directCidrs.isNotEmpty() || directHosts.isNotEmpty()) {
             rules += buildJsonObject {

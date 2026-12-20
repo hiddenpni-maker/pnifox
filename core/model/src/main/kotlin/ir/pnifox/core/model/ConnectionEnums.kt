@@ -92,6 +92,13 @@ enum class OneTapPreset(
         subtitleFa = "تونل تو در تو با IP خروجی متفاوت",
         isChain = true,
     ),
+    WARP_IN_WARP_UDP(
+        titleEn = "WARP-in-WARP (Telegram Voice Call / UDP)",
+        titleFa = "WARP-in-WARP (ویس‌کال تلگرام و UDP)",
+        subtitleEn = "Dual WireGuard UDP hops with GFW anti-DPI noise for Telegram & WhatsApp calls",
+        subtitleFa = "دولایه وایرگارد با UDP کامل و ضدDPI برای تماس صوتی تلگرام و واتساپ",
+        isChain = true,
+    ),
     MASQUE_IN_MASQUE(
         titleEn = "MASQUE-in-MASQUE (--mim)",
         titleFa = "MASQUE-in-MASQUE",

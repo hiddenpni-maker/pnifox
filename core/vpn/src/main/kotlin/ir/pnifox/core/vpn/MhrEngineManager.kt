@@ -152,7 +152,16 @@ class MhrEngineManager @Inject constructor(
         val resolved = runCatching {
             InetAddress.getAllByName(host)
                 .filterIsInstance<Inet4Address>()
-                .firstOrNull()
+                .firstOrNull { addr ->
+                    val ip = addr.hostAddress.orEmpty()
+                    !addr.isLoopbackAddress &&
+                        !addr.isAnyLocalAddress &&
+                        !addr.isLinkLocalAddress &&
+                        !addr.isSiteLocalAddress &&
+                        !ip.startsWith("10.10.34.") &&
+                        !ip.startsWith("10.10.35.") &&
+                        !ip.startsWith("10.10.36.")
+                }
                 ?.hostAddress
         }.getOrNull()
         if (resolved != null) {

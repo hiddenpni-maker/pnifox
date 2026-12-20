@@ -90,9 +90,12 @@ object WindowsPrivilegeHelper {
             }
             val proc = ProcessBuilder(envArgs).directory(File(workDir)).start()
             if (waitForUacDecision) {
-                val finished = proc.waitFor(60, TimeUnit.SECONDS)
-                if (!finished || proc.exitValue() != 0) {
-                    error("Polkit elevation prompt was declined or did not complete")
+                // Unlike Windows Start-Process -Verb RunAs, pkexec stays attached for the entire
+                // lifetime of the elevated GUI app. Wait briefly for an immediate failure/cancel
+                // (e.g. exit 126/127); if still running, the elevated process is starting or active.
+                val exitedEarly = proc.waitFor(2, TimeUnit.SECONDS)
+                if (exitedEarly && proc.exitValue() != 0) {
+                    error("Polkit elevation prompt was declined or failed (exit=${proc.exitValue()})")
                 }
             }
             return@runCatching Unit

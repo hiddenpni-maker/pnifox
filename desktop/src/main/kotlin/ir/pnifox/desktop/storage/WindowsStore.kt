@@ -31,6 +31,7 @@ class WindowsStore(
 
     private val lock = Any()
     private val stateFile = File(dataDir, "pnifox-state.json")
+    private val backupFile = File(dataDir, "pnifox-state.json.bak")
 
     private val _stateFlow = MutableStateFlow(loadInitial())
     val stateFlow: StateFlow<DesktopPersistedState> = _stateFlow.asStateFlow()
@@ -42,10 +43,31 @@ class WindowsStore(
 
     private fun loadInitial(): DesktopPersistedState {
         dataDir.mkdirs()
-        if (!stateFile.exists()) return DesktopPersistedState(echDefaultOffMigrated = true)
-        val loaded = runCatching {
-            json.decodeFromString<DesktopPersistedState>(stateFile.readText(Charsets.UTF_8))
-        }.getOrNull() ?: return DesktopPersistedState(echDefaultOffMigrated = true)
+        if (!stateFile.exists() && !backupFile.exists()) {
+            return DesktopPersistedState(echDefaultOffMigrated = true)
+        }
+        val primary = if (stateFile.exists()) {
+            runCatching {
+                json.decodeFromString<DesktopPersistedState>(stateFile.readText(Charsets.UTF_8))
+            }.getOrNull()
+        } else {
+            null
+        }
+        val loaded = primary ?: run {
+            if (stateFile.exists()) {
+                runCatching {
+                    val corruptFile = File(dataDir, "pnifox-state.json.corrupt")
+                    stateFile.copyTo(corruptFile, overwrite = true)
+                }
+            }
+            if (backupFile.exists()) {
+                runCatching {
+                    json.decodeFromString<DesktopPersistedState>(backupFile.readText(Charsets.UTF_8))
+                }.getOrNull()
+            } else {
+                null
+            }
+        } ?: return DesktopPersistedState(echDefaultOffMigrated = true)
         if (!loaded.echDefaultOffMigrated) {
             val migrated = loaded.copy(
                 echDefaultOffMigrated = true,
@@ -67,6 +89,15 @@ class WindowsStore(
             dataDir.mkdirs()
             val tmpFile = File(dataDir, "pnifox-state.json.tmp")
             tmpFile.writeText(json.encodeToString(state), Charsets.UTF_8)
+            if (stateFile.exists() && stateFile.length() > 2L) {
+                runCatching {
+                    Files.copy(
+                        stateFile.toPath(),
+                        backupFile.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING,
+                    )
+                }
+            }
             try {
                 Files.move(
                     tmpFile.toPath(),

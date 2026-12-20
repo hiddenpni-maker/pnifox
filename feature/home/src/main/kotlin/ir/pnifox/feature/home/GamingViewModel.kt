@@ -216,6 +216,7 @@ class GamingViewModel @Inject constructor(
                 it.copy(
                     activeSection = profile.recommendedSection,
                     activePreset = profile.recommendedAetherPreset,
+                    mtu = if (profile.id == ScenarioGoalId.VOICE_CALL_UDP) it.mtu.coerceAtMost(1280) else it.mtu,
                     exitNode = if (profile.recommendedPsiphon) ExitNode.PSIPHON else ExitNode.DEFAULT,
                 )
             }

@@ -494,6 +494,11 @@ class HomeViewModel @Inject constructor(
                     activePreset = preset,
                     exitNode = ExitNode.TOR,
                 )
+                OneTapPreset.WARP_IN_WARP_UDP -> current.copy(
+                    activePreset = preset,
+                    exitNode = ExitNode.DEFAULT,
+                    mtu = current.mtu.coerceAtMost(1280),
+                )
                 else -> current.copy(activePreset = preset, exitNode = ExitNode.DEFAULT)
             }
         }
@@ -523,6 +528,12 @@ class HomeViewModel @Inject constructor(
                 )
                 OneTapPreset.WG_OVER_MASQUE -> current.copy(
                     protocol = AetherProtocol.WIREGUARD_OVER_MASQUE,
+                    psiphonEnabled = false,
+                    torEnabled = false,
+                )
+                OneTapPreset.WARP_IN_WARP_UDP -> current.copy(
+                    protocol = AetherProtocol.WARP_IN_WARP,
+                    noizeProfile = AetherNoizeProfile.GFW,
                     psiphonEnabled = false,
                     torEnabled = false,
                 )
@@ -610,6 +621,7 @@ class HomeViewModel @Inject constructor(
                 it.copy(
                     activeSection = profile.recommendedSection,
                     activePreset = profile.recommendedAetherPreset,
+                    mtu = if (profile.id == ScenarioGoalId.VOICE_CALL_UDP) it.mtu.coerceAtMost(1280) else it.mtu,
                     exitNode = when {
                         profile.recommendedTor -> ExitNode.TOR
                         profile.recommendedPsiphon -> ExitNode.PSIPHON

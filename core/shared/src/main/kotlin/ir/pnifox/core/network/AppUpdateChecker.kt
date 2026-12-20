@@ -65,6 +65,7 @@ class AppUpdateChecker {
         currentVersionName: String,
         ownerRepo: String = DEFAULT_REPO,
         supportedAbis: List<String> = emptyList(),
+        socksPort: Int? = null,
     ): UpdateCheckState = withContext(Dispatchers.IO) {
         val req = Request.Builder()
             .url("https://api.github.com/repos/$ownerRepo/releases/latest")
@@ -72,26 +73,36 @@ class AppUpdateChecker {
             .header("User-Agent", "pnifox-android/$currentVersionName")
             .build()
 
-        runCatching {
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    return@withContext if (resp.code == 404) {
-                        UpdateCheckState.UpToDate(currentVersionName)
-                    } else {
-                        UpdateCheckState.Error("HTTP ${resp.code}: ${resp.message}")
-                    }
-                }
-                val body = resp.body?.string().orEmpty()
-                parseReleaseJson(
-                    body = body,
-                    currentVersionName = currentVersionName,
-                    ownerRepo = ownerRepo,
-                    supportedAbis = supportedAbis,
-                )
+        val clientsToTry = buildList {
+            if (socksPort != null && socksPort > 0) {
+                add(buildDownloadClient(socksPort, readTimeoutSec = 15L))
             }
-        }.getOrElse { err ->
-            UpdateCheckState.Error(err.message ?: err::class.java.simpleName)
+            add(client)
         }
+        var lastErr: Throwable? = null
+        for (httpClient in clientsToTry) {
+            val attempt = runCatching {
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        return@withContext if (resp.code == 404) {
+                            UpdateCheckState.UpToDate(currentVersionName)
+                        } else {
+                            UpdateCheckState.Error("HTTP ${resp.code}: ${resp.message}")
+                        }
+                    }
+                    val body = resp.body?.string().orEmpty()
+                    parseReleaseJson(
+                        body = body,
+                        currentVersionName = currentVersionName,
+                        ownerRepo = ownerRepo,
+                        supportedAbis = supportedAbis,
+                    )
+                }
+            }
+            if (attempt.isSuccess) return@withContext attempt.getOrThrow()
+            lastErr = attempt.exceptionOrNull()
+        }
+        UpdateCheckState.Error(lastErr?.message ?: lastErr?.javaClass?.simpleName ?: "Network error")
     }
 
     fun parseReleaseJson(

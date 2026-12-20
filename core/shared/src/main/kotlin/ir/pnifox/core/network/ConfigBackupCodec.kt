@@ -84,8 +84,19 @@ object ConfigBackupCodec {
                 val rem = b64Raw.length % 4
                 val padded = if (rem == 0) b64Raw else b64Raw + "=".repeat(4 - rem)
                 val compressed = Base64.UrlSafe.decode(padded)
-                GZIPInputStream(ByteArrayInputStream(compressed)).bufferedReader(Charsets.UTF_8).use {
-                    it.readText()
+                GZIPInputStream(ByteArrayInputStream(compressed)).use { gz ->
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(8192)
+                    var total = 0
+                    val maxBytes = 4 * 1024 * 1024
+                    while (true) {
+                        val n = gz.read(buf)
+                        if (n < 0) break
+                        total += n
+                        require(total <= maxBytes) { "Backup payload exceeds maximum allowed size" }
+                        out.write(buf, 0, n)
+                    }
+                    out.toString(Charsets.UTF_8.name())
                 }
             }
             cleaned.startsWith("[") -> {
