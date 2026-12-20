@@ -1,4 +1,4 @@
-package ir.pnifox.core.vpn
+﻿package ir.pnifox.core.vpn
 
 import android.content.Context
 import android.os.Build
@@ -2404,7 +2404,7 @@ class NativeProcessManager @Inject constructor(
                     }
                 }
                 val dl = System.currentTimeMillis() + 18_000L
-                while (System.currentTimeMillis() < dl && isProcessAlive(tempWarp)) {
+                while (System.currentTimeMillis() < dl && warpDrainRef != null && isProcessAlive(warpDrainRef)) {
                     if (runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", tempWarpPort), 300) }; true }.getOrDefault(false)) {
                         apiProxyArg = "socks5://127.0.0.1:$tempWarpPort"
                         delay(700L)
