@@ -1,4 +1,4 @@
-package ir.pnifox.feature.home
+﻿package ir.pnifox.feature.home
 
 import android.content.Context
 import android.content.Intent
@@ -533,7 +533,7 @@ class HomeViewModel @Inject constructor(
                 )
                 OneTapPreset.WARP_IN_WARP_UDP -> current.copy(
                     protocol = AetherProtocol.WARP_IN_WARP,
-                    noizeProfile = AetherNoizeProfile.GFW,
+                    noizeProfile = ir.pnifox.core.model.AetherNoizeProfile.GFW,
                     psiphonEnabled = false,
                     torEnabled = false,
                 )

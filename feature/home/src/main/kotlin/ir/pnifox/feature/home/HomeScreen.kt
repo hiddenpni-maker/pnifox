@@ -1,4 +1,4 @@
-package ir.pnifox.feature.home
+﻿package ir.pnifox.feature.home
 
 import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -720,8 +720,8 @@ fun HomeRoute(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            val liveExitIp = connectedState?.exitIp.orEmpty()
-                            val liveExitLoc = connectedState?.exitLocation.orEmpty()
+                            val aetherConn = state.tunnelState as? TunnelState.Connected; val liveExitIp = aetherConn?.exitIp.orEmpty()
+                            val liveExitLoc = aetherConn?.exitLocation.orEmpty()
                             if (aetherConnected && liveExitIp.isNotBlank()) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     PnifoxCountryFlag(locationOrCode = liveExitLoc.ifBlank { activeRegion.code }, width = 16.dp, height = 11.dp)

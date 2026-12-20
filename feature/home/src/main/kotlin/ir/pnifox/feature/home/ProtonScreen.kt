@@ -1,4 +1,4 @@
-package ir.pnifox.feature.home
+﻿package ir.pnifox.feature.home
 
 import android.app.Activity
 import android.content.Intent
@@ -577,7 +577,7 @@ fun ProtonRoute(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 countries.forEach { cc ->
-                                    val labelText = ir.pnifox.core.model.PnifoxRegionsCatalog.displayLabel(cc, isFa)
+                                    val labelText = ir.pnifox.core.model.PnifoxRegionsCatalog.displayLabel(cc, app.language == ir.pnifox.core.model.AppLanguage.PERSIAN)
                                     FilterChip(
                                         selected = app.protonCountry.equals(cc, ignoreCase = true),
                                         onClick = { viewModel.setCountry(cc) },
