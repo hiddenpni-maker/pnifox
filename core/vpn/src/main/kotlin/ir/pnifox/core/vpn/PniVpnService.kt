@@ -400,8 +400,14 @@ class PniVpnService : VpnService() {
                 )
             }
             if (coreErr != null) {
+                val isFatalAuthError = coreErr is ConnectionError.ProcessExited && (
+                    coreErr.lastLogLine.contains("auth_failed", ignoreCase = true) ||
+                        coreErr.lastLogLine.contains("authentication failed", ignoreCase = true) ||
+                        coreErr.reasonEn.contains("AUTH_FAILED", ignoreCase = true)
+                    )
                 val canAutoRetry = !userRequestedStop &&
                     autoReconnectEnabled &&
+                    !isFatalAuthError &&
                     coreErr !is ConnectionError.MissingBinary &&
                     coreErr !is ConnectionError.PermissionDenied &&
                     reconnectAttemptCount < MAX_AUTO_RECONNECT_ATTEMPTS
@@ -463,14 +469,12 @@ class PniVpnService : VpnService() {
                 else -> appSettings.effectiveDnsIpFor(section)
             }
             val effectiveMtu = when {
-                section == ActiveSectionEngine.GAMING && gamingSettings.mode == GamingMode.AETHER_UDP_QUIC -> gamingSettings.udpMtu
-                section == ActiveSectionEngine.PROTON -> if (appSettings.protonTransportMode.equals("warp-wg", ignoreCase = true)) {
-                    appSettings.mtu.coerceAtMost(1080)
-                } else {
-                    appSettings.mtu.coerceAtMost(1200)
-                }
-                section == ActiveSectionEngine.TUNNELBEAR -> appSettings.mtu.coerceAtMost(1280)
-                else -> appSettings.mtu
+                section == ActiveSectionEngine.GAMING && gamingSettings.mode == GamingMode.AETHER_UDP_QUIC -> gamingSettings.udpMtu.coerceAtLeast(1280)
+                // Android API 33+ VpnService.Builder.establish() rejects MTU < 1280 whenever IPv6 is attached;
+                // inner Proton WireGuard MTU (1080/1200) is enforced inside proton-bridge.
+                section == ActiveSectionEngine.PROTON -> 1280
+                section == ActiveSectionEngine.TUNNELBEAR -> 1280
+                else -> appSettings.mtu.coerceAtLeast(1280)
             }
             val pfd = buildTunInterface(
                 mtu = effectiveMtu,
@@ -768,7 +772,7 @@ class PniVpnService : VpnService() {
     ): ParcelFileDescriptor? = runCatching {
         val builder = Builder()
             .setSession("pnifox")
-            .setMtu(mtu.coerceIn(1200, 1500))
+            .setMtu(mtu.coerceIn(if (dnsOnlyMode) 1200 else 1280, 1500))
             .addAddress("10.233.233.1", 30)
             .addDnsServer(dnsServer)
 
@@ -878,6 +882,14 @@ class PniVpnService : VpnService() {
         }
 
         builder.establish()
+    }.onFailure { err ->
+        if (::logs.isInitialized) {
+            logs.append(
+                "VPN",
+                LogLevel.ERROR,
+                "buildTunInterface failed (mtu=$mtu, dnsOnly=$dnsOnlyMode): ${err.javaClass.simpleName}: ${err.message}",
+            )
+        }
     }.getOrNull()
 
     private fun resolveCaptivePortalPackages(): Set<String> {

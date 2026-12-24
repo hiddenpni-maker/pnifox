@@ -2502,8 +2502,8 @@ class NativeProcessManager @Inject constructor(
                 return@withContext ConnectionError.ProcessExited(
                     exitCode = -1,
                     lastLogLine = fatalLineRef.get().ifBlank { "AUTH_FAILED" },
-                    reasonEn = "TunnelBear rejected your email/password (AUTH_FAILED).",
-                    reasonFa = "ایمیل یا رمز اکانت TunnelBear رد شد (AUTH_FAILED). مطمئن شوید اکانت فعال و ایمیل تایید شده باشد.",
+                    reasonEn = "TunnelBear rejected your OpenVPN login (AUTH_FAILED). Check email/password, verify your email, and ensure your TunnelBear plan allows OpenVPN.",
+                    reasonFa = "ورود OpenVPN توسط سرور TunnelBear رد شد (AUTH_FAILED). ایمیل/رمز (غیر از ورود مستقیم گوگل)، تایید ایمیل و پشتیبانی پلن اکانت از OpenVPN را بررسی کنید.",
                 )
             }
             val httpOk = runCatching {
@@ -2528,6 +2528,16 @@ class NativeProcessManager @Inject constructor(
                 break
             }
             delay(750L)
+        }
+        if (authFailedRef.get()) {
+            runCatching { cfgFile.delete() }
+            stopAll()
+            return@withContext ConnectionError.ProcessExited(
+                exitCode = -1,
+                lastLogLine = fatalLineRef.get().ifBlank { "AUTH_FAILED" },
+                reasonEn = "TunnelBear rejected your OpenVPN login (AUTH_FAILED). Check email/password, verify your email, and ensure your TunnelBear plan allows OpenVPN.",
+                reasonFa = "ورود OpenVPN توسط سرور TunnelBear رد شد (AUTH_FAILED). ایمیل/رمز (غیر از ورود مستقیم گوگل)، تایید ایمیل و پشتیبانی پلن اکانت از OpenVPN را بررسی کنید.",
+            )
         }
         if (!ovpnLive) {
             val detail = fatalLineRef.get().ifBlank { "endpoint did not become ready within 35s" }
