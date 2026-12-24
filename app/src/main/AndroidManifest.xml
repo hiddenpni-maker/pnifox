@@ -73,7 +73,6 @@
             android:label="@string/widget_label_aether">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="ir.pnifox.app.widget.ACTION_TOGGLE_SECTION" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -85,7 +84,6 @@
             android:label="@string/widget_label_firefox">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="ir.pnifox.app.widget.ACTION_TOGGLE_SECTION" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -97,7 +95,6 @@
             android:label="@string/widget_label_proton">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="ir.pnifox.app.widget.ACTION_TOGGLE_SECTION" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -109,7 +106,6 @@
             android:label="@string/widget_label_servers">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="ir.pnifox.app.widget.ACTION_TOGGLE_SECTION" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -121,7 +117,6 @@
             android:label="@string/widget_label_openrung">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="ir.pnifox.app.widget.ACTION_TOGGLE_SECTION" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -133,7 +128,6 @@
             android:label="@string/widget_label_pnifox_core">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="ir.pnifox.app.widget.ACTION_TOGGLE_SECTION" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -145,7 +139,6 @@
             android:label="@string/widget_label_gaming">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="ir.pnifox.app.widget.ACTION_TOGGLE_SECTION" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -157,7 +150,6 @@
             android:label="@string/widget_label_mhr">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="ir.pnifox.app.widget.ACTION_TOGGLE_SECTION" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -169,7 +161,6 @@
             android:label="@string/widget_label_dns">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="ir.pnifox.app.widget.ACTION_TOGGLE_SECTION" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"

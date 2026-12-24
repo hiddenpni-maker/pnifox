@@ -123,14 +123,18 @@ class MhrEngineManager @Inject constructor(
     }
 
     fun stop() {
-        monitorJob?.cancel()
+        val old = monitorJob
         monitorJob = null
+        old?.cancel()
         val h = activeHandle
         activeHandle = 0L
         if (h > 0L) {
-            runCatching { Native.stopProxy(h) }
-            drainIntoLogs()
-            logs.append("MHR", LogLevel.INFO, "Stopped MasterHttpRelay engine.")
+            scope.launch {
+                runCatching { old?.join() }
+                runCatching { Native.stopProxy(h) }
+                drainIntoLogs()
+                logs.append("MHR", LogLevel.INFO, "Stopped MasterHttpRelay engine.")
+            }
         }
         _statsFlow.value = null
     }

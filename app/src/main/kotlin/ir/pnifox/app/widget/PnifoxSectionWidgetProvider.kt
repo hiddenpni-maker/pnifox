@@ -165,6 +165,7 @@ abstract class PnifoxSectionWidgetProvider(
                     }
                 }
                 isThisConnecting -> if (isFa) "در حال اتصال..." else "Connecting..."
+                state is TunnelState.Error && state.section == section -> if (isFa) "خطا • تلاش مجدد" else "Error • Retry"
                 else -> if (isFa) "خاموش • اتصال" else "Off • Connect"
             }
             views.setTextViewText(R.id.widget_subtitle, subtitle)

@@ -107,8 +107,24 @@ class NativeProcessManager @Inject constructor(
     fun isPrimaryDaemonAlive(): Boolean = when {
         officialPsiphonSessionActive -> officialPsiphonManager.isRunning()
         mhrSessionActive -> mhrEngineManager.isRunning
-        else -> activeProcess?.let { isProcessAlive(it) } ?: true
+        else -> {
+            val primaryOk = activeProcess?.let { isProcessAlive(it) } ?: false
+            val secondaryOk = secondaryProcess?.let { isProcessAlive(it) } ?: true
+            primaryOk && secondaryOk
+        }
     }
+
+    private fun waitForCompat(proc: Process, timeoutMs: Long): Boolean = runCatching {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            proc.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        } else {
+            val deadline = System.currentTimeMillis() + timeoutMs
+            while (System.currentTimeMillis() < deadline && isProcessAlive(proc)) {
+                Thread.sleep(50L)
+            }
+            !isProcessAlive(proc)
+        }
+    }.getOrDefault(!isProcessAlive(proc))
 
     fun inspectAetherIdentities(): AetherIdentityFilesState {
         val dir = aetherWorkDir
@@ -1974,11 +1990,15 @@ class NativeProcessManager @Inject constructor(
                 "--identity", warpIdentity.absolutePath,
                 "--control-bind", "127.0.0.1:$warpCtrlPort",
             )
+            val cToken = LocalSocksSessionAuth.activeControlToken ?: LocalSocksSessionAuth.generateControlToken()
             val warpProc = runCatching {
                 ProcessBuilder(warpCmd)
                     .directory(stateDir)
                     .redirectErrorStream(true)
-                    .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
+                    .apply {
+                        environment()["LD_LIBRARY_PATH"] = nativeDir
+                        environment()["PNIFOX_CONTROL_TOKEN"] = cToken
+                    }
                     .start()
             }.getOrElse { err ->
                 return@withContext ConnectionError.ProcessExited(-1, err.message ?: "Failed to start WARP MASQUE")
@@ -2043,20 +2063,28 @@ class NativeProcessManager @Inject constructor(
             var orReady = false
             var orWss = false
             val orDeadline = System.currentTimeMillis() + 30_000L
-            while (System.currentTimeMillis() < orDeadline) {
-                val ln = runCatching { orReader.readLine() }.getOrNull() ?: break
-                val t = ln.trim()
-                if (t.isEmpty()) continue
-                logs.append("Proton-OpenRung", LogLevel.INFO, t)
-                if (t.startsWith("{") && t.endsWith("}")) {
-                    if (t.contains("\"status\":\"ready\"") || t.contains("\"status\": \"ready\"")) {
-                        orReady = true
-                        orWss = t.contains("\"transport\":\"wss\"", ignoreCase = true)
-                        break
-                    } else if (t.contains("\"status\":\"error\"") || t.contains("\"status\": \"error\"")) {
-                        break
+            val orReadWatchdog = scope.launch {
+                delay(32_000L)
+                if (isProcessAlive(orProc)) destroyProcessSafely(orProc)
+            }
+            try {
+                while (System.currentTimeMillis() < orDeadline) {
+                    val ln = runCatching { orReader.readLine() }.getOrNull() ?: break
+                    val t = ln.trim()
+                    if (t.isEmpty()) continue
+                    logs.append("Proton-OpenRung", LogLevel.INFO, t)
+                    if (t.startsWith("{") && t.endsWith("}")) {
+                        if (t.contains("\"status\":\"ready\"") || t.contains("\"status\": \"ready\"")) {
+                            orReady = true
+                            orWss = t.contains("\"transport\":\"wss\"", ignoreCase = true)
+                            break
+                        } else if (t.contains("\"status\":\"error\"") || t.contains("\"status\": \"error\"")) {
+                            break
+                        }
                     }
                 }
+            } finally {
+                orReadWatchdog.cancel()
             }
             if (!orReady || !orCfgFile.exists()) {
                 terminateProcessGracefully(orProc)
@@ -2074,7 +2102,7 @@ class NativeProcessManager @Inject constructor(
                     }
                 }
             } else {
-                runCatching { orProc.waitFor(2_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+                waitForCompat(orProc, 2_000L)
                 if (isProcessAlive(orProc)) terminateProcessGracefully(orProc)
             }
             val orXrayProc = runCatching {
@@ -2155,18 +2183,26 @@ class NativeProcessManager @Inject constructor(
         val reader = bridgeProc.inputStream.bufferedReader()
         var jsonLine: String? = null
         val bDeadline = System.currentTimeMillis() + 30_000L
-        while (System.currentTimeMillis() < bDeadline) {
-            val ln = runCatching { reader.readLine() }.getOrNull() ?: break
-            val t = ln.trim()
-            if (t.isEmpty()) continue
-            logs.append("Proton", LogLevel.INFO, t)
-            if (t.startsWith("{") && t.endsWith("}")) {
-                jsonLine = t
-                if (t.contains("\"status\":\"ready\"") || t.contains("\"status\": \"ready\"") ||
-                    t.contains("\"status\":\"error\"") || t.contains("\"status\": \"error\"")) {
-                    break
+        val bridgeReadWatchdog = scope.launch {
+            delay(32_000L)
+            if (isProcessAlive(bridgeProc)) destroyProcessSafely(bridgeProc)
+        }
+        try {
+            while (System.currentTimeMillis() < bDeadline) {
+                val ln = runCatching { reader.readLine() }.getOrNull() ?: break
+                val t = ln.trim()
+                if (t.isEmpty()) continue
+                logs.append("Proton", LogLevel.INFO, t)
+                if (t.startsWith("{") && t.endsWith("}")) {
+                    jsonLine = t
+                    if (t.contains("\"status\":\"ready\"") || t.contains("\"status\": \"ready\"") ||
+                        t.contains("\"status\":\"error\"") || t.contains("\"status\": \"error\"")) {
+                        break
+                    }
                 }
             }
+        } finally {
+            bridgeReadWatchdog.cancel()
         }
         val obj = jsonLine?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
         if (obj == null || obj.optString("status") != "ready" || !cfgFile.exists()) {
@@ -2187,7 +2223,7 @@ class NativeProcessManager @Inject constructor(
                 }
             }
         } else {
-            runCatching { bridgeProc.waitFor(2_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+            waitForCompat(bridgeProc, 2_000L)
             if (isProcessAlive(bridgeProc)) terminateProcessGracefully(bridgeProc)
         }
 
@@ -2224,8 +2260,17 @@ class NativeProcessManager @Inject constructor(
                 .redirectErrorStream(true)
                 .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
                 .start()
-            val text = proc.inputStream.bufferedReader().readText()
-            proc.waitFor(8_000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+            val statusWatchdog = scope.launch {
+                delay(10_000L)
+                if (isProcessAlive(proc)) destroyProcessSafely(proc)
+            }
+            val text = try {
+                proc.inputStream.bufferedReader().readText()
+            } finally {
+                statusWatchdog.cancel()
+                waitForCompat(proc, 8_000L)
+                if (isProcessAlive(proc)) destroyProcessSafely(proc)
+            }
             val jsonLine = text.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("{") && it.endsWith("}") }
                 ?: return@runCatching ir.pnifox.core.model.ProtonAccountStatus()
             val o = org.json.JSONObject(jsonLine)
@@ -2320,7 +2365,7 @@ class NativeProcessManager @Inject constructor(
                     val orDeadline = System.currentTimeMillis() + 25_000L
                     val orWatchdog = scope.launch {
                         delay(27_000L)
-                        if (isProcessAlive(orProc)) runCatching { orProc.destroyForcibly() }
+                        if (isProcessAlive(orProc)) destroyProcessSafely(orProc)
                     }
                     try {
                         while (System.currentTimeMillis() < orDeadline) {
@@ -2349,7 +2394,7 @@ class NativeProcessManager @Inject constructor(
                                 }
                             }
                         } else {
-                            runCatching { orProc.waitFor(1_500L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+                            waitForCompat(orProc, 1_500L)
                             if (isProcessAlive(orProc)) terminateProcessGracefully(orProc)
                             tempOrBridge = null
                         }
@@ -2452,14 +2497,14 @@ class NativeProcessManager @Inject constructor(
                 .start()
             val loginWatchdog = scope.launch {
                 delay(50_000L)
-                if (isProcessAlive(proc)) runCatching { proc.destroyForcibly() }
+                if (isProcessAlive(proc)) destroyProcessSafely(proc)
             }
             val text = try {
                 proc.inputStream.bufferedReader().readText()
             } finally {
                 loginWatchdog.cancel()
-                runCatching { proc.waitFor(2_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
-                if (isProcessAlive(proc)) runCatching { proc.destroyForcibly() }
+                waitForCompat(proc, 2_000L)
+                if (isProcessAlive(proc)) destroyProcessSafely(proc)
             }
             val jsonLine = text.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("{") && it.endsWith("}") }
                 ?: return@withContext Result.failure(IllegalStateException("No response from Proton login"))
@@ -2468,12 +2513,14 @@ class NativeProcessManager @Inject constructor(
                 return@withContext Result.failure(IllegalStateException(o.optString("error").ifBlank { "Proton login failed" }))
             }
             Result.success(getProtonAccountStatus())
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (t: Throwable) {
             Result.failure(t)
         } finally {
-            runCatching { tempOrXray?.destroyForcibly() }
-            runCatching { tempOrBridge?.destroyForcibly() }
-            runCatching { tempWarp?.destroyForcibly() }
+            tempOrXray?.let { destroyProcessSafely(it) }
+            tempOrBridge?.let { destroyProcessSafely(it) }
+            tempWarp?.let { destroyProcessSafely(it) }
         }
     }
 
@@ -2496,8 +2543,17 @@ class NativeProcessManager @Inject constructor(
                 .redirectErrorStream(true)
                 .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
                 .start()
-            val text = proc.inputStream.bufferedReader().readText()
-            proc.waitFor(10_000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+            val srvWatchdog = scope.launch {
+                delay(12_000L)
+                if (isProcessAlive(proc)) destroyProcessSafely(proc)
+            }
+            val text = try {
+                proc.inputStream.bufferedReader().readText()
+            } finally {
+                srvWatchdog.cancel()
+                waitForCompat(proc, 10_000L)
+                if (isProcessAlive(proc)) destroyProcessSafely(proc)
+            }
             val jsonLine = text.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("{") && it.endsWith("}") }
                 ?: error("No JSON output from libprotonbridge.so")
             val o = org.json.JSONObject(jsonLine)
@@ -2533,7 +2589,17 @@ class NativeProcessManager @Inject constructor(
                     .redirectErrorStream(true)
                     .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
                     .start()
-                proc.waitFor(5_000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+                val loWatchdog = scope.launch {
+                    delay(6_000L)
+                    if (isProcessAlive(proc)) destroyProcessSafely(proc)
+                }
+                try {
+                    runCatching { proc.inputStream.bufferedReader().readText() }
+                    waitForCompat(proc, 5_000L)
+                } finally {
+                    loWatchdog.cancel()
+                    if (isProcessAlive(proc)) destroyProcessSafely(proc)
+                }
             } else {
                 File(stateDir, "session.json").delete()
                 File(stateDir, "wg_cert.json").delete()
@@ -2611,7 +2677,7 @@ class NativeProcessManager @Inject constructor(
         val deadline = System.currentTimeMillis() + 35_000L
         val readWatchdog = scope.launch {
             delay(37_000L)
-            if (isProcessAlive(proc)) runCatching { proc.destroyForcibly() }
+            if (isProcessAlive(proc)) destroyProcessSafely(proc)
         }
         try {
             while (System.currentTimeMillis() < deadline) {
@@ -2636,14 +2702,14 @@ class NativeProcessManager @Inject constructor(
         }
 
         if (readyJson == null) {
-            runCatching { proc.destroyForcibly() }
+            destroyProcessSafely(proc)
             val msg = errorMessage ?: "OpenRung broker discovery timed out or failed"
             logs.append("OpenRung", LogLevel.ERROR, msg)
             return@withContext ConnectionError.HandshakeTimeout(msg)
         }
 
         val snap = ir.pnifox.core.model.OpenRungConnectSnapshot(
-            relayId = readyJson.optString("relay_label").ifBlank { readyJson.optString("relay_id") },
+            relayId = readyJson.optString("relay_id").ifBlank { readyJson.optString("relay_label") },
             country = readyJson.optString("country_code").ifBlank { readyJson.optString("country") },
             region = readyJson.optString("region"),
             city = readyJson.optString("city"),
@@ -2666,14 +2732,14 @@ class NativeProcessManager @Inject constructor(
                 }
             }
         } else {
-            runCatching { proc.waitFor(2_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
-            if (isProcessAlive(proc)) runCatching { proc.destroyForcibly() }
+            waitForCompat(proc, 2_000L)
+            if (isProcessAlive(proc)) destroyProcessSafely(proc)
         }
 
         if (!xrayCfgFile.exists() || xrayCfgFile.length() < 32L) {
             if (secondaryProcess === proc) {
                 secondaryOutputPumpJob?.cancel()
-                runCatching { proc.destroyForcibly() }
+                destroyProcessSafely(proc)
                 secondaryProcess = null
             }
             return@withContext ConnectionError.ProcessExited(-1, "openrung-xray.json was not generated")
@@ -2719,14 +2785,14 @@ class NativeProcessManager @Inject constructor(
                 .start()
             val listWatchdog = scope.launch {
                 delay(26_000L)
-                if (isProcessAlive(proc)) runCatching { proc.destroyForcibly() }
+                if (isProcessAlive(proc)) destroyProcessSafely(proc)
             }
             val output = try {
                 proc.inputStream.bufferedReader().readText()
             } finally {
                 listWatchdog.cancel()
-                runCatching { proc.waitFor(2_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
-                if (isProcessAlive(proc)) runCatching { proc.destroyForcibly() }
+                waitForCompat(proc, 2_000L)
+                if (isProcessAlive(proc)) destroyProcessSafely(proc)
             }
             val startIdx = output.indexOf('{'); val endIdx = output.lastIndexOf('}'); val jsonLine = if (startIdx >= 0 && endIdx > startIdx) output.substring(startIdx, endIdx + 1) else null
                 ?: error("No JSON response from libopenrung.so list")
@@ -2740,7 +2806,7 @@ class NativeProcessManager @Inject constructor(
                 val item = arr.optJSONObject(i) ?: continue
                 list.add(
                     ir.pnifox.core.model.OpenRungRelayInfo(
-                        id = item.optString("label").ifBlank { item.optString("id") },
+                        id = item.optString("id").ifBlank { item.optString("label") },
                         country = item.optString("country_code").ifBlank { item.optString("country") },
                         region = item.optString("region"),
                         city = item.optString("city"),

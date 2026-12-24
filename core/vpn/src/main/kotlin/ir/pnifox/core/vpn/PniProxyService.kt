@@ -573,7 +573,7 @@ class PniProxyService : Service() {
             val pm = getSystemService(PowerManager::class.java) ?: return
             val wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pnifox:ProxyWakeLock").apply {
                 setReferenceCounted(false)
-                acquire()
+                acquire(6L * 60L * 60L * 1000L) // 6h safety timeout (re-acquired on reconnect/start)
             }
             proxyWakeLock = wl
         }

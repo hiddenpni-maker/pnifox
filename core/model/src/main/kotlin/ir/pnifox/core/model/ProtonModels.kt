@@ -31,8 +31,13 @@ data class ProtonConnectSnapshot(
     val transport: String = "warp-wg",
 ) {
     fun displayEndpointLabel(): String {
-        if (server.isBlank()) return "Proton VPN (WARP UDP → WG)"
+        val modeLabel = when (transport.lowercase()) {
+            "stealth-openrung" -> "Stealth • OpenRung"
+            "stealth" -> "Stealth TLS"
+            else -> "WARP UDP"
+        }
+        if (server.isBlank()) return "Proton VPN ($modeLabel)"
         val loc = listOf(country, city).filter { it.isNotBlank() }.joinToString("/")
-        return if (loc.isNotBlank()) "Proton • $server ($loc • WARP UDP)" else "Proton • $server (WARP UDP)"
+        return if (loc.isNotBlank()) "Proton • $server ($loc • $modeLabel)" else "Proton • $server ($modeLabel)"
     }
 }

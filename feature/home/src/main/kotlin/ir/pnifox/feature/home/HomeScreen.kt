@@ -303,7 +303,8 @@ fun HomeRoute(
             val isGoalFastDaily = !isAkamaiStandalone && !state.aetherSettings.psiphonEnabled &&
                 !state.aetherSettings.torEnabled &&
                 state.aetherSettings.protocol != AetherProtocol.WIREGUARD_OVER_MASQUE &&
-                state.aetherSettings.protocol != AetherProtocol.WARP_IN_WARP
+                state.aetherSettings.protocol != AetherProtocol.WARP_IN_WARP &&
+                state.aetherSettings.protocol != AetherProtocol.MASQUE_IN_MASQUE
             val isGoalCountryUnblock = !isAkamaiStandalone && state.aetherSettings.psiphonEnabled
             val isGoalDualHop = !isAkamaiStandalone && !state.aetherSettings.psiphonEnabled &&
                 !state.aetherSettings.torEnabled && state.aetherSettings.protocol == AetherProtocol.WIREGUARD_OVER_MASQUE

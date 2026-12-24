@@ -754,6 +754,17 @@ class PniVpnService : VpnService() {
             if (ipv6Enabled) {
                 builder.addAddress("fd00:233::1", 126)
                 builder.addRoute("::", 0)
+                if (allowLan) {
+                    listOf("fc00::" to 7, "fe80::" to 10).forEach { (addr, prefix) ->
+                        runCatching { builder.excludeRoute(IpPrefix(InetAddress.getByName(addr), prefix)) }
+                    }
+                }
+            } else {
+                // Capture IPv6 into TUN so dual-stack ISP networks cannot bypass the VPN and leak real IPv6.
+                runCatching {
+                    builder.addAddress("fd00:233::1", 126)
+                    builder.addRoute("::", 0)
+                }
             }
         }
 
@@ -1054,6 +1065,8 @@ class PniVpnService : VpnService() {
         runCatching { tcpOnlySanitizer?.stop() }
         tcpOnlySanitizer = null
         if (::processManager.isInitialized) {
+            processManager.activeSocketProtector = null
+            processManager.activeDatagramProtector = null
             runCatching { processManager.stopAll() }
         }
         runCatching { tunInterface?.close() }
@@ -1062,8 +1075,10 @@ class PniVpnService : VpnService() {
             vpnStateHolder.updateState(TunnelState.Disconnected)
         }
         val stopOnMain = {
-            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
-            runCatching { stopSelf() }
+            if (!isRunning) {
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+                runCatching { stopSelf() }
+            }
         }
         if (Looper.myLooper() == Looper.getMainLooper()) {
             stopOnMain()
@@ -1096,6 +1111,8 @@ class PniVpnService : VpnService() {
         runCatching { tcpOnlySanitizer?.stop() }
         tcpOnlySanitizer = null
         if (::processManager.isInitialized) {
+            processManager.activeSocketProtector = null
+            processManager.activeDatagramProtector = null
             runCatching { processManager.stopAll() }
         }
         runCatching { tunInterface?.close() }
