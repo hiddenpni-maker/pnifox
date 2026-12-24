@@ -70,11 +70,17 @@ func (ts *tunSafeState) wgToTunSafeData(wgPacket []byte) []byte {
 }
 
 func (ts *tunSafeState) onRecvPacket(t byte, wgPacket []byte) {
-	if t == tunSafeNormalType && len(wgPacket) >= wgDataHeaderSize && wgPacket[0] == wgDataPrefix {
-		copy(ts.recvPrefix, wgPacket[:wgDataPrefixSize])
-		_ = binary.Read(bytes.NewReader(wgPacket[wgDataPrefixSize:wgDataHeaderSize]), binary.LittleEndian, &ts.recvCount)
+	if t == tunSafeNormalType {
+		if len(wgPacket) >= wgDataHeaderSize && wgPacket[0] == wgDataPrefix {
+			copy(ts.recvPrefix, wgPacket[:wgDataPrefixSize])
+			_ = binary.Read(bytes.NewReader(wgPacket[wgDataPrefixSize:wgDataHeaderSize]), binary.LittleEndian, &ts.recvCount)
+			ts.recvCount++
+		}
+		return
 	}
-	ts.recvCount++
+	if t == tunSafeDataType {
+		ts.recvCount++
+	}
 }
 
 func (ts *tunSafeState) prepareWgPacket(t byte, payloadSize int) ([]byte, int, error) {
@@ -138,10 +144,10 @@ func (fr *FrameReader) ReadPacket(buf []byte) (int, error) {
 	if _, err := io.ReadFull(fr.r, wgPacket[offset:]); err != nil {
 		return 0, err
 	}
-	fr.tunsafe.onRecvPacket(t, wgPacket)
 	if len(wgPacket) > len(buf) {
 		return 0, fmt.Errorf("buffer too small: %d > %d", len(wgPacket), len(buf))
 	}
+	fr.tunsafe.onRecvPacket(t, wgPacket)
 	copy(buf, wgPacket)
 	return len(wgPacket), nil
 }

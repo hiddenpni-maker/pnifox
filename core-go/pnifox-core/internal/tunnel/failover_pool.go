@@ -379,6 +379,13 @@ func (p *EndpointPool) PriorityDialForHost(
 				// Isolate failing host to backup (sticky IP for this site for hostFallbackTTL).
 				nowFail := time.Now()
 				if hostKey != "" {
+					if len(p.hostFallbacks) > 512 {
+						for hk, exp := range p.hostFallbacks {
+							if nowFail.After(exp) {
+								delete(p.hostFallbacks, hk)
+							}
+						}
+					}
 					p.hostFallbacks[hostKey] = nowFail.Add(p.hostFallbackTTL)
 					p.primaryFailHosts[hostKey] = nowFail
 				}

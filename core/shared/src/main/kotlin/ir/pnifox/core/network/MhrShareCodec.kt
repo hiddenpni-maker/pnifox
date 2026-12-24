@@ -93,18 +93,28 @@ object MhrShareCodec {
         )
     }
 
+    private const val MAX_INFLATE_BYTES = 1_048_576 // 1 MiB cap to prevent zip/zlib bombs
+
     private fun inflateOrRaw(bytes: ByteArray): String = runCatching {
         val inflater = Inflater()
-        inflater.setInput(bytes)
-        val out = ByteArrayOutputStream()
-        val buf = ByteArray(1024)
-        while (!inflater.finished()) {
-            val count = inflater.inflate(buf)
-            if (count == 0) break
-            out.write(buf, 0, count)
+        try {
+            inflater.setInput(bytes)
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(1024)
+            var total = 0
+            while (!inflater.finished()) {
+                val count = inflater.inflate(buf)
+                if (count == 0) break
+                total += count
+                if (total > MAX_INFLATE_BYTES) {
+                    error("Compressed payload exceeds $MAX_INFLATE_BYTES bytes")
+                }
+                out.write(buf, 0, count)
+            }
+            out.toByteArray().toString(Charsets.UTF_8)
+        } finally {
+            inflater.end()
         }
-        inflater.end()
-        out.toByteArray().toString(Charsets.UTF_8)
     }.getOrElse {
         bytes.toString(Charsets.UTF_8)
     }

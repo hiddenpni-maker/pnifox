@@ -313,10 +313,9 @@ class AetherArgBuilder @Inject constructor() {
         }
         add(resolvedIpVersion)
         val rawCachedPort = aether.endpointPort
-        // Prevent 2-minute hangs when a WireGuard UDP port (2408/500/1701/4500) is passed to MASQUE HTTP/2 (TCP/443)
+        // Prevent hangs when a WireGuard UDP port (2408/500/1701/4500) is passed to MASQUE (H2 or H3)
         val cachedPort = when {
-            usesMasque && effectiveMasqueTransport == MasqueTransport.HTTP2 &&
-                (rawCachedPort in setOf(2408, 500, 1701, 4500) || rawCachedPort <= 0) -> 443
+            usesMasque && (rawCachedPort in setOf(2408, 500, 1701, 4500) || rawCachedPort <= 0) -> 443
             (effectiveProto == AetherProtocol.WIREGUARD || effectiveProto == AetherProtocol.WARP_IN_WARP) && (rawCachedPort == 443 || rawCachedPort <= 0) -> 2408
             else -> rawCachedPort.coerceIn(1, 65535)
         }
@@ -351,6 +350,10 @@ class AetherArgBuilder @Inject constructor() {
                 AetherProtocol.MASQUE_IN_MASQUE -> {
                     add("--mim-outer")
                     add(peerSpec)
+                    if (effectiveMasqueTransport == MasqueTransport.HTTP2) {
+                        add("--h2-peer")
+                        add(peerSpec)
+                    }
                     if (aether.innerEndpointPeer.isNotBlank()) {
                         add("--mim-inner")
                         add(aether.innerEndpointPeer.trim())
@@ -429,9 +432,11 @@ class AetherArgBuilder @Inject constructor() {
             }
         }
 
-        if (appSettings.localDns.isNotBlank()) {
+        val aetherDns = appSettings.effectiveDnsIpFor(ir.pnifox.core.model.ActiveSectionEngine.AETHER)
+        val hasAetherOverride = !appSettings.perEngineDnsOverrides[ir.pnifox.core.model.ActiveSectionEngine.AETHER.name].isNullOrBlank()
+        if ((appSettings.localDns.isNotBlank() || hasAetherOverride) && aetherDns.isNotBlank()) {
             add("--dns")
-            add(appSettings.effectiveDnsIpFor(ir.pnifox.core.model.ActiveSectionEngine.AETHER))
+            add(aetherDns)
         }
 
         if (routesFile != null && routesFile.exists()) {

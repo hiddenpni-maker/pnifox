@@ -45,6 +45,7 @@ object ConfigShareExporter {
      */
     fun exportUri(profile: ProxyProfile): String {
         val raw = profile.rawUri.trim()
+        if (raw.startsWith("{")) return ""
         if (raw.isNotBlank() && !raw.startsWith("{") && raw.contains("://")) {
             return raw
         }
@@ -118,8 +119,12 @@ object ConfigShareExporter {
             }
 
             ProxyProtocol.SHADOWSOCKS -> {
-                val method = profile.transport.ifBlank { "aes-256-gcm" }
-                val userInfo = Base64.UrlSafe.encode("$method:${profile.secret}".toByteArray(StandardCharsets.UTF_8))
+                val creds = if (':' in profile.secret) {
+                    profile.secret
+                } else {
+                    "aes-256-gcm:${profile.secret}"
+                }
+                val userInfo = Base64.UrlSafe.encode(creds.toByteArray(StandardCharsets.UTF_8))
                     .trimEnd('=')
                 "ss://$userInfo@$host:$port#$tag"
             }

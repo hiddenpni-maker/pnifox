@@ -755,9 +755,15 @@ func main() {
 		if err != nil {
 			emitErr(err.Error())
 		}
-		_ = writeJSONFile(filepath.Join(*stateDir, "session.json"), sess)
-		_ = writeJSONFile(filepath.Join(*stateDir, "wg_cert.json"), cert)
-		_ = writeJSONFile(filepath.Join(*stateDir, "servers.json"), serverCacheFile{UpdatedAt: time.Now().UTC(), Servers: servers})
+		if err := writeJSONFile(filepath.Join(*stateDir, "session.json"), sess); err != nil {
+			emitErr("failed saving session.json: " + err.Error())
+		}
+		if err := writeJSONFile(filepath.Join(*stateDir, "wg_cert.json"), cert); err != nil {
+			emitErr("failed saving wg_cert.json: " + err.Error())
+		}
+		if err := writeJSONFile(filepath.Join(*stateDir, "servers.json"), serverCacheFile{UpdatedAt: time.Now().UTC(), Servers: servers}); err != nil {
+			emitErr("failed saving servers.json: " + err.Error())
+		}
 		emit(map[string]any{
 			"status":          "ok",
 			"username":        sess.Username,
@@ -832,7 +838,7 @@ func main() {
 		serverName := fs.String("server", "", "specific server name (e.g. NL-FREE#1)")
 		mode := fs.String("mode", "warp-wg", "warp-wg, stealth, or wireguard")
 		warpSocksPort := fs.Int("warp-socks-port", 10850, "local WARP MASQUE SOCKS5 port for warp-wg mode")
-		sbSchema := fs.String("singbox-schema", "v14", "sing-box DNS schema: v14 (desktop) or v11 (android)")
+		sbSchema := fs.String("singbox-schema", "v14", "sing-box DNS schema: v14 (default) or v11 (legacy)")
 		sni := fs.String("sni", "", "optional TLS SNI for stealth")
 		dialProxy := fs.String("dial-proxy", "", "optional SOCKS5 upstream proxy for chaining")
 		_ = fs.Parse(os.Args[2:])
@@ -866,6 +872,12 @@ func main() {
 			}
 		}
 		if len(candidates) == 0 {
+			if wantSrv != "" {
+				emitErr("requested Proton server not found: " + wantSrv)
+			}
+			if wantCC != "" && wantCC != "AUTO" {
+				emitErr("no Proton servers available for requested country: " + wantCC)
+			}
 			candidates = append(candidates, sc.Servers[0])
 		}
 		m := strings.ToLower(strings.TrimSpace(*mode))

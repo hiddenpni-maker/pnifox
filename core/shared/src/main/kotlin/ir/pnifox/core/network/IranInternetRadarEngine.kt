@@ -355,7 +355,7 @@ object IranInternetRadarEngine {
         val req = Request.Builder()
             .url(url)
             .header("Accept", "application/json")
-            .header("User-Agent", "pnifox-radar/3.2")
+            .header("User-Agent", "pnifox-radar/3.3")
             .build()
         val attempts = buildList {
             if (proxyClient != null) add(proxyClient to true)

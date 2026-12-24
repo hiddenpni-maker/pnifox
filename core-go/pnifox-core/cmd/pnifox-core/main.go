@@ -1076,10 +1076,14 @@ func main() {
 				}()
 			}
 		}
+		socksUser := os.Getenv("PNIFOX_SOCKS_USER")
+		socksPass := os.Getenv("PNIFOX_SOCKS_PASS")
 		if hb := strings.TrimSpace(*httpBindAddr); hb != "" {
 			httpSrv := &socks.HTTPProxyServer{
 				BindAddr: hb,
 				Dial:     smartDial,
+				AuthUser: socksUser,
+				AuthPass: socksPass,
 			}
 			go func() {
 				if err := httpSrv.ListenAndServe(ctx, func(addr string) {
@@ -1090,16 +1094,14 @@ func main() {
 			}()
 		}
 
-		socksUser := os.Getenv("PNIFOX_SOCKS_USER")
-		socksPass := os.Getenv("PNIFOX_SOCKS_PASS")
 		if socksUser != "" || socksPass != "" {
-			log.Printf("[+] localhost SOCKS5 RFC 1929 auth enabled (env credentials)")
+			log.Printf("[+] localhost SOCKS5/HTTP auth enabled (env credentials)")
 		}
 		controlToken := os.Getenv("PNIFOX_CONTROL_TOKEN")
 		if controlToken == "" {
 			controlToken = socksPass
 		}
-		if cb := strings.TrimSpace(*controlBind); cb != "" && spEngine != nil {
+		if cb := strings.TrimSpace(*controlBind); cb != "" && spEngine != nil && controlToken != "" {
 			go func() {
 				if err := spEngine.ServeControl(ctx, cb, controlToken, func(addr string) {
 					log.Printf("[+] authenticated control API listening on http://%s (/status, /override)", addr)
@@ -1107,6 +1109,8 @@ func main() {
 					log.Printf("[!] control API error on %s: %v", cb, err)
 				}
 			}()
+		} else if cb := strings.TrimSpace(*controlBind); cb != "" && spEngine != nil && controlToken == "" {
+			log.Printf("[!] control API disabled on %s (missing PNIFOX_CONTROL_TOKEN / PNIFOX_SOCKS_PASS)", cb)
 		}
 
 		var tunEng *tun.Engine

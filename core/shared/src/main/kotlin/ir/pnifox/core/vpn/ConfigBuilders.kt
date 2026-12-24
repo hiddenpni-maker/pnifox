@@ -252,8 +252,9 @@ object ConfigBuilders {
             put("streamSettings", buildStreamSettings(profile, useFragment))
         }
         ProxyProtocol.SHADOWSOCKS -> {
-            val method = profile.secret.substringBefore(':', "aes-256-gcm")
-            val pwd = profile.secret.substringAfter(':', profile.secret)
+            val hasColon = ':' in profile.secret
+            val method = if (hasColon) profile.secret.substringBefore(':').ifBlank { "aes-256-gcm" } else "aes-256-gcm"
+            val pwd = if (hasColon) profile.secret.substringAfter(':') else profile.secret
             buildJsonObject {
                 put("tag", "proxy")
                 put("protocol", "shadowsocks")
@@ -376,10 +377,12 @@ object ConfigBuilders {
     }
 
     private fun buildXrayDnsObject(appSettings: AppSettings, hasGeoAssets: Boolean): JsonObject = buildJsonObject {
+        val primaryDns = appSettings.effectiveDnsFor(ir.pnifox.core.model.ActiveSectionEngine.SERVER)
         putJsonArray("servers") {
-            add(JsonPrimitive(appSettings.effectiveDnsFor(ir.pnifox.core.model.ActiveSectionEngine.SERVER)))
-            if (appSettings.antiSanctionDns.isNotBlank()) {
-                add(JsonPrimitive(appSettings.antiSanctionDns))
+            add(JsonPrimitive(primaryDns))
+            val anti = appSettings.antiSanctionDns.trim()
+            if (anti.isNotBlank() && !anti.equals(primaryDns.trim(), ignoreCase = true) && !primaryDns.startsWith("https://", ignoreCase = true)) {
+                add(JsonPrimitive(anti))
             }
         }
         if (appSettings.blockAdsEnabled || appSettings.customBlockRules.isNotBlank()) {
@@ -812,6 +815,7 @@ object ConfigBuilders {
                     putJsonObject("tls") {
                         put("enabled", true)
                         put("server_name", profile.sni.ifBlank { profile.address })
+                        putJsonArray("alpn") { add(JsonPrimitive("h3")) }
                         if (allowInsecure) put("insecure", true)
                     }
                 }
@@ -829,8 +833,9 @@ object ConfigBuilders {
                 }
             }
             ProxyProtocol.SHADOWSOCKS -> {
-                val method = profile.secret.substringBefore(':', "2022-blake3-aes-128-gcm")
-                val pwd = profile.secret.substringAfter(':', profile.secret)
+                val hasColon = ':' in profile.secret
+                val method = if (hasColon) profile.secret.substringBefore(':').ifBlank { "2022-blake3-aes-128-gcm" } else "2022-blake3-aes-128-gcm"
+                val pwd = if (hasColon) profile.secret.substringAfter(':') else profile.secret
                 buildJsonObject {
                     put("type", "shadowsocks")
                     put("tag", "proxy")
@@ -914,19 +919,46 @@ object ConfigBuilders {
                     add(outbound)
                 }
             }
+            val serverDnsIp = appSettings.effectiveDnsIpFor(ir.pnifox.core.model.ActiveSectionEngine.SERVER)
+                .ifBlank { "1.1.1.1" }
+            val antiDnsRaw = appSettings.antiSanctionDns.trim()
+            val directDnsIp = if (antiDnsRaw.matches(Regex("^(\\d{1,3}\\.){3}\\d{1,3}$")) && antiDnsRaw.split('.').all { (it.toIntOrNull() ?: 999) in 0..255 }) {
+                antiDnsRaw
+            } else {
+                "1.1.1.1"
+            }
+            putJsonObject("dns") {
+                putJsonArray("servers") {
+                    add(
+                        buildJsonObject {
+                            put("type", "udp")
+                            put("tag", "dns-remote")
+                            put("server", serverDnsIp)
+                            put("detour", "proxy")
+                        },
+                    )
+                    add(
+                        buildJsonObject {
+                            put("type", "udp")
+                            put("tag", "dns-direct")
+                            put("server", directDnsIp)
+                        },
+                    )
+                }
+                put("final", "dns-remote")
+            }
             putJsonArray("outbounds") {
                 if (!isEndpoint) {
                     add(outbound)
                 }
                 add(buildJsonObject { put("type", "direct"); put("tag", "direct") })
             }
-            if (rules.isNotEmpty() || isEndpoint) {
-                putJsonObject("route") {
-                    if (rules.isNotEmpty()) {
-                        put("rules", JsonArray(rules))
-                    }
-                    put("final", "proxy")
+            putJsonObject("route") {
+                if (rules.isNotEmpty()) {
+                    put("rules", JsonArray(rules))
                 }
+                put("default_domain_resolver", "dns-direct")
+                put("final", "proxy")
             }
         }
         return root.toString()

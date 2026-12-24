@@ -93,7 +93,7 @@ class PnifoxDataRepository @Inject constructor(
         val cal = Calendar.getInstance().apply { timeInMillis = now }
         val epochDay = startOfDayEpochMs(now)
         val hour = cal.get(Calendar.HOUR_OF_DAY)
-        val dayKey = dayFmt.format(Date(now))
+        val dayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(now))
         val key = "$dayKey-${hour.toString().padStart(2, '0')}"
         val existing = trafficStatsDao.getBucket(key)
         val updated = TrafficBucketEntity(
@@ -109,8 +109,8 @@ class PnifoxDataRepository @Inject constructor(
     fun observeTrafficBuckets30Days(): Flow<TrafficSummary> {
         val now = System.currentTimeMillis()
         val todayStart = startOfDayEpochMs(now)
-        val weekStart = todayStart - 6L * DAY_MS
-        val monthStart = todayStart - 29L * DAY_MS
+        val weekStart = shiftDaysStart(todayStart, -6)
+        val monthStart = shiftDaysStart(todayStart, -29)
 
         return trafficStatsDao.observeSinceDay(monthStart).map { rows ->
             val todayRows = rows.filter { it.epochDay >= todayStart }
@@ -123,10 +123,11 @@ class PnifoxDataRepository @Inject constructor(
             val monthRx = rows.sumOf { it.rxBytes }
             val monthTx = rows.sumOf { it.txBytes }
 
+            val labelFmt = SimpleDateFormat("MM/dd", Locale.US)
             val points = (0..6).map { offset ->
-                val dayEpoch = todayStart - (6 - offset) * DAY_MS
+                val dayEpoch = shiftDaysStart(todayStart, -(6 - offset))
                 val dayRows = rows.filter { it.epochDay == dayEpoch }
-                val label = shortDayFmt.format(Date(dayEpoch))
+                val label = labelFmt.format(Date(dayEpoch))
                 TrafficChartPoint(
                     label = label,
                     rxBytes = dayRows.sumOf { it.rxBytes },
@@ -161,9 +162,19 @@ class PnifoxDataRepository @Inject constructor(
         return cal.timeInMillis
     }
 
+    private fun shiftDaysStart(dayStartMs: Long, deltaDays: Int): Long {
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = dayStartMs
+            add(Calendar.DAY_OF_YEAR, deltaDays)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        return cal.timeInMillis
+    }
+
     private companion object {
         const val DAY_MS = 86_400_000L
-        val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        val shortDayFmt = SimpleDateFormat("MM/dd", Locale.US)
     }
 }

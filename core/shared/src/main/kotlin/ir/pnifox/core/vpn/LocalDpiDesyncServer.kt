@@ -108,10 +108,17 @@ class LocalDpiDesyncServer(
         if (running.getAndSet(true)) return
         val jobScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope = jobScope
-        val bindAddr = InetAddress.getByName(bindHost)
-        val srv = ServerSocket().apply {
-            reuseAddress = true
-            bind(InetSocketAddress(bindAddr, listenPort), 256)
+        val srv = try {
+            val bindAddr = InetAddress.getByName(bindHost)
+            ServerSocket().apply {
+                reuseAddress = true
+                bind(InetSocketAddress(bindAddr, listenPort), 256)
+            }
+        } catch (t: Throwable) {
+            running.set(false)
+            runCatching { jobScope.cancel() }
+            scope = null
+            throw t
         }
         serverSocket = srv
         onLog("Local DPI Desync active on $bindHost:${srv.localPort} (TLS Record+SNI Split + DoH Anti-Poison)")
@@ -133,6 +140,7 @@ class LocalDpiDesyncServer(
         runCatching {
             dohClient.dispatcher.cancelAll()
             dohClient.connectionPool.evictAll()
+            dohClient.dispatcher.executorService.shutdown()
         }
         dnsCache.clear()
         onLog("Local DPI Desync stopped.")
@@ -203,11 +211,11 @@ class LocalDpiDesyncServer(
             }
 
             val remote = Socket()
+            upstream = remote
             protectTcpSocket?.invoke(remote)
             remote.tcpNoDelay = true
             remote.soTimeout = 30_000
             remote.connect(InetSocketAddress(resolvedAddr, targetPort), 6_000)
-            upstream = remote
 
             output.write(buildSocksReply(0x00))
             output.flush()
@@ -338,7 +346,9 @@ class LocalDpiDesyncServer(
         val now = System.currentTimeMillis()
         if (cached != null && cached.expiresAtMs > now) return cached.address
 
-        val cleanPreferred = preferCleanDns.substringBefore(':').trim()
+        val rawPreferred = preferCleanDns.trim()
+        val preferredIsDoh = rawPreferred.startsWith("https://", ignoreCase = true)
+        val cleanPreferred = if (preferredIsDoh) "" else rawPreferred.substringBefore(':').trim()
         val isCustomAntiSanctionDns = cleanPreferred.isNotBlank() &&
             cleanPreferred !in setOf("1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4")
 

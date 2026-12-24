@@ -345,14 +345,14 @@ object ConnectionErrorAdvisor {
                 appendLine("Failed At Stage: $stage")
             }
             appendLine("Error Type: ${error.titleEn} (${error.titleFa})")
-            appendLine("Diagnosis (FA): ${error.reasonFa}")
-            appendLine("Diagnosis (EN): ${error.reasonEn}")
+            appendLine("Diagnosis (FA): ${DiagnosticReportBuilder.sanitizeText(error.reasonFa)}")
+            appendLine("Diagnosis (EN): ${DiagnosticReportBuilder.sanitizeText(error.reasonEn)}")
             appendLine()
             appendLine("--- Connection Process Logs (Last ${recentLogs.size} lines) ---")
             if (recentLogs.isEmpty()) {
                 appendLine("(No log lines captured)")
             } else {
-                recentLogs.forEach { appendLine(it) }
+                recentLogs.forEach { appendLine(DiagnosticReportBuilder.sanitizeText(it)) }
             }
             append("=== End of Report ===")
         }

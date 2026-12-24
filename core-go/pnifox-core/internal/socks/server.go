@@ -476,6 +476,13 @@ func (b *bufferedConn) Read(p []byte) (int, error) {
 	return b.br.Read(p)
 }
 
+func (b *bufferedConn) CloseWrite() error {
+	if cw, ok := b.Conn.(closeWriter); ok {
+		return cw.CloseWrite()
+	}
+	return nil
+}
+
 // DialViaUpstream dials targetAddr through either an HTTP CONNECT proxy ("http://host:port")
 // or a SOCKS5 proxy ("socks5://host:port" or bare "host:port").
 func DialViaUpstream(ctx context.Context, proxyAddr, targetAddr string) (net.Conn, error) {

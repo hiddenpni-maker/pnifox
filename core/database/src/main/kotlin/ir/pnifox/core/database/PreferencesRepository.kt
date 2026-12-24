@@ -14,9 +14,10 @@ import ir.pnifox.core.model.GamingSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -28,8 +29,9 @@ class PreferencesRepository @Inject constructor(
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
-    private val echMigrationChecked = AtomicBoolean(false)
-    private val h3FirewallMigrationChecked = AtomicBoolean(false)
+    private val migrationMutex = Mutex()
+    @Volatile private var echMigrationDone = false
+    @Volatile private var h3FirewallMigrationDone = false
 
     private companion object {
         val KEY_APP_SETTINGS = stringPreferencesKey("app_settings_json")
@@ -44,24 +46,28 @@ class PreferencesRepository @Inject constructor(
     }
 
     private suspend fun migrateEchDefaultOffIfNeeded() {
-        if (!echMigrationChecked.compareAndSet(false, true)) return
-        dataStore.edit { prefs ->
-            if (prefs[KEY_ECH_DEFAULT_OFF_MIGRATED] != true) {
-                val cur = prefs[KEY_AETHER_SETTINGS]?.let { raw ->
-                    runCatching { json.decodeFromString<AetherSettings>(raw) }.getOrNull()
+        if (echMigrationDone) return
+        migrationMutex.withLock {
+            if (echMigrationDone) return
+            dataStore.edit { prefs ->
+                if (prefs[KEY_ECH_DEFAULT_OFF_MIGRATED] != true) {
+                    val cur = prefs[KEY_AETHER_SETTINGS]?.let { raw ->
+                        runCatching { json.decodeFromString<AetherSettings>(raw) }.getOrNull()
+                    }
+                    if (cur != null) {
+                        prefs[KEY_AETHER_SETTINGS] = json.encodeToString(
+                            cur.copy(
+                                echEnabled = false,
+                                smartEchBootstrap = false,
+                                warpApiUseEch = false,
+                                echBase64Override = "",
+                            ),
+                        )
+                    }
+                    prefs[KEY_ECH_DEFAULT_OFF_MIGRATED] = true
                 }
-                if (cur != null) {
-                    prefs[KEY_AETHER_SETTINGS] = json.encodeToString(
-                        cur.copy(
-                            echEnabled = false,
-                            smartEchBootstrap = false,
-                            warpApiUseEch = false,
-                            echBase64Override = "",
-                        ),
-                    )
-                }
-                prefs[KEY_ECH_DEFAULT_OFF_MIGRATED] = true
             }
+            echMigrationDone = true
         }
     }
 
@@ -72,22 +78,17 @@ class PreferencesRepository @Inject constructor(
     }
 
     private suspend fun migrateH3FirewallDefaultIfNeeded() {
-        if (!h3FirewallMigrationChecked.compareAndSet(false, true)) return
-        dataStore.edit { prefs ->
-            if (prefs[KEY_H3_FIREWALL_DEFAULT_MIGRATED] != true) {
-                val cur = prefs[KEY_AETHER_SETTINGS]?.let { raw ->
-                    runCatching { json.decodeFromString<AetherSettings>(raw) }.getOrNull()
+        if (h3FirewallMigrationDone) return
+        migrationMutex.withLock {
+            if (h3FirewallMigrationDone) return
+            // Non-forced policy: preserve existing users' explicit transport (e.g. HTTP/2) and noize choices;
+            // adaptive runtime fallback automatically selects the best reachable path on Iran networks.
+            dataStore.edit { prefs ->
+                if (prefs[KEY_H3_FIREWALL_DEFAULT_MIGRATED] != true) {
+                    prefs[KEY_H3_FIREWALL_DEFAULT_MIGRATED] = true
                 }
-                if (cur != null) {
-                    prefs[KEY_AETHER_SETTINGS] = json.encodeToString(
-                        cur.copy(
-                            masqueTransport = MasqueTransport.HTTP3,
-                            noizeProfile = if (cur.noizeProfile == AetherNoizeProfile.OFF) AetherNoizeProfile.FIREWALL else cur.noizeProfile,
-                        ),
-                    )
-                }
-                prefs[KEY_H3_FIREWALL_DEFAULT_MIGRATED] = true
             }
+            h3FirewallMigrationDone = true
         }
     }
 
@@ -196,6 +197,7 @@ class PreferencesRepository @Inject constructor(
             prefs[KEY_MHR_SETTINGS] = json.encodeToString(ir.pnifox.core.model.MhrSettings())
             prefs[KEY_GAMING_SETTINGS] = json.encodeToString(GamingSettings())
             prefs[KEY_ECH_DEFAULT_OFF_MIGRATED] = true
+            prefs[KEY_H3_FIREWALL_DEFAULT_MIGRATED] = true
             prefs.remove(KEY_BANDIT_SCORES)
             prefs.remove(KEY_SELECTED_SCENARIO)
         }

@@ -95,8 +95,8 @@ func (f *FragmentConn) Write(p []byte) (int, error) {
 	}
 	delay := time.Duration(f.cfg.DelayMs) * time.Millisecond
 
-	// When payload is a TLS Handshake record (0x16 0x03 ...), emit valid split TLS records
-	if len(p) > 5 && p[0] == 0x16 && p[1] == 0x03 {
+	// When payload is a single complete TLS Handshake record (0x16 0x03 ...), emit valid split TLS records
+	if len(p) > 5 && p[0] == 0x16 && p[1] == 0x03 && 5+int(binary.BigEndian.Uint16(p[3:5])) == len(p) {
 		payload := p[5:]
 		verMajor, verMinor := p[1], p[2]
 		offset := 0

@@ -192,8 +192,8 @@ func StartWithDevice(ctx context.Context, dev tun.Device, cfg Config) (*Engine, 
 		}
 		dstIP := r.ID().LocalAddress.String()
 		dstPort := r.ID().LocalPort
-		// Drop loopback, own TUN subnet, and broadcast/multicast noise inside TUN.
-		if ip := net.ParseIP(dstIP); ip == nil || ip.IsLoopback() || ip.IsMulticast() || ip.Equal(net.IPv4bcast) || strings.HasPrefix(dstIP, "198.18.") {
+		// Drop loopback, unspecified, own TUN subnet, and broadcast/multicast noise inside TUN.
+		if ip := net.ParseIP(dstIP); ip == nil || ip.IsLoopback() || ip.IsUnspecified() || ip.IsMulticast() || ip.Equal(net.IPv4bcast) || strings.HasPrefix(dstIP, "198.18.") || strings.HasPrefix(dstIP, "198.19.") {
 			return
 		}
 		var wq waiter.Queue
