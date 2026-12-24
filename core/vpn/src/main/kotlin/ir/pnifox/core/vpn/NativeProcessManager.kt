@@ -1656,6 +1656,7 @@ class NativeProcessManager @Inject constructor(
             enableBridge = appSettings.firefoxIrancellBridgeEnabled,
             bridgeSocksAddr = "127.0.0.1:$bridgePort",
             ensureResilientDns = true,
+            preferredDns = appSettings.effectiveDnsFor(ActiveSectionEngine.FIREFOX_VPN),
         )
 
         onStageUpdate(

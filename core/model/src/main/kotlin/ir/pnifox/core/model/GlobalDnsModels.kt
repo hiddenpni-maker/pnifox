@@ -29,6 +29,11 @@ object GlobalDnsCatalog {
         GlobalDnsPreset("begzar", "Begzar (185.55.226.26)", "بگذر (185.55.226.26)", "185.55.226.26", "185.55.226.26", isDomestic = true),
     )
 
+    /**
+     * Engines shown in per-engine DNS settings. Direct DNS configuration is consumed by AETHER
+     * (`--dns`), SERVER (Xray/sing-box `dns`), and FIREFOX_VPN (`config.json` `dns.servers`);
+     * other engines inherit system/tunnel-level DNS (`VpnService` / `MapDNS` / internal tunnel DNS).
+     */
     val configurableEngines: List<ActiveSectionEngine> = listOf(
         ActiveSectionEngine.AETHER,
         ActiveSectionEngine.PNIFOX_CORE,

@@ -91,7 +91,7 @@ func TestPriorityDialPerHostIsolationAndBackgroundRecovery(t *testing.T) {
 	// Step 1: One failing host ("blocked.example:443") must fall back to backup ONLY for that host,
 	//    while "healthy.example:443" continues using primary.
 	c1, w1, err := pool.PriorityDialForHost(
-		context.Background(), bgCtx, "blocked.example:443", time.Second, 20*time.Millisecond, isRefused,
+		context.Background(), bgCtx, "blocked.example:443", time.Second, time.Second, 20*time.Millisecond, isRefused,
 		func(dctx context.Context, addr string) (net.Conn, error) {
 			if addr == primary {
 				return nil, errors.New("upstream http connect rejected: HTTP/1.1 403 Forbidden")
@@ -105,7 +105,7 @@ func TestPriorityDialPerHostIsolationAndBackgroundRecovery(t *testing.T) {
 	_ = c1.Close()
 
 	c2, w2, err := pool.PriorityDialForHost(
-		context.Background(), bgCtx, "healthy.example:443", time.Second, 20*time.Millisecond, isRefused,
+		context.Background(), bgCtx, "healthy.example:443", time.Second, time.Second, 20*time.Millisecond, isRefused,
 		dialFn, nil, nil,
 	)
 	if err != nil || w2 != primary {
@@ -118,7 +118,7 @@ func TestPriorityDialPerHostIsolationAndBackgroundRecovery(t *testing.T) {
 	recovered := make(chan string, 1)
 	probeOK := make(chan struct{})
 	c3, w3, err := pool.PriorityDialForHost(
-		context.Background(), bgCtx, "startup.example:443", time.Second, 25*time.Millisecond, isRefused,
+		context.Background(), bgCtx, "startup.example:443", time.Second, time.Second, 25*time.Millisecond, isRefused,
 		dialFn,
 		func(pctx context.Context, pAddr string) error {
 			<-probeOK
@@ -143,7 +143,7 @@ func TestPriorityDialPerHostIsolationAndBackgroundRecovery(t *testing.T) {
 	}
 
 	c4, w4, err := pool.PriorityDialForHost(
-		context.Background(), bgCtx, "after-recover.example:443", time.Second, 25*time.Millisecond, isRefused,
+		context.Background(), bgCtx, "after-recover.example:443", time.Second, time.Second, 25*time.Millisecond, isRefused,
 		dialFn, nil, nil,
 	)
 	if err != nil || w4 != primary {
@@ -197,7 +197,7 @@ func TestPriorityDialHungPrimaryFallsBackWithinTimeout(t *testing.T) {
 	defer cancel()
 
 	conn, winner, err := pool.PriorityDialForHost(
-		ctx, bgCtx, "hung.example:443", 250*time.Millisecond, 20*time.Millisecond, nil,
+		ctx, bgCtx, "hung.example:443", 250*time.Millisecond, 500*time.Millisecond, 20*time.Millisecond, nil,
 		func(dctx context.Context, addr string) (net.Conn, error) {
 			var d net.Dialer
 			c, err := d.DialContext(dctx, "tcp", addr)
@@ -265,7 +265,7 @@ func TestPriorityDialSkipsPrimaryForRawIPTargets(t *testing.T) {
 
 	// Raw IP target (Telegram DC) must bypass Opera HTTP CONNECT primary and go directly to backup.
 	c1, w1, err := pool.PriorityDialForHost(
-		context.Background(), bgCtx, "149.154.167.91:443", time.Second, 20*time.Millisecond, nil,
+		context.Background(), bgCtx, "149.154.167.91:443", time.Second, time.Second, 20*time.Millisecond, nil,
 		dialFn, nil, nil,
 	)
 	if err != nil || w1 != backup {
@@ -278,11 +278,46 @@ func TestPriorityDialSkipsPrimaryForRawIPTargets(t *testing.T) {
 
 	// Domain target must still use primary.
 	c2, w2, err := pool.PriorityDialForHost(
-		context.Background(), bgCtx, "speed.cloudflare.com:443", time.Second, 20*time.Millisecond, nil,
+		context.Background(), bgCtx, "speed.cloudflare.com:443", time.Second, time.Second, 20*time.Millisecond, nil,
 		dialFn, nil, nil,
 	)
 	if err != nil || w2 != primary {
 		t.Fatalf("expected primary for domain target, got winner=%s err=%v", w2, err)
 	}
 	_ = c2.Close()
+}
+
+func TestPriorityDialUsesSeparateFallbackTimeout(t *testing.T) {
+	pool := NewEndpointPool([]string{"primary:1", "backup:2"}, 30*time.Second)
+	bgCtx, bgCancel := context.WithCancel(context.Background())
+	defer bgCancel()
+
+	var primaryBudget, backupBudget time.Duration
+	c, w, err := pool.PriorityDialForHost(
+		context.Background(), bgCtx, "example.com:443",
+		120*time.Millisecond, 600*time.Millisecond, 3*time.Second, nil,
+		func(dctx context.Context, addr string) (net.Conn, error) {
+			dl, _ := dctx.Deadline()
+			rem := time.Until(dl)
+			if addr == "primary:1" {
+				primaryBudget = rem
+				return nil, errors.New("primary failed")
+			}
+			backupBudget = rem
+			c1, c2 := net.Pipe()
+			_ = c2.Close()
+			return c1, nil
+		},
+		nil, nil,
+	)
+	if err != nil || w != "backup:2" {
+		t.Fatalf("expected backup:2, got winner=%s err=%v", w, err)
+	}
+	_ = c.Close()
+	if primaryBudget > 250*time.Millisecond {
+		t.Fatalf("primaryBudget too large: %v", primaryBudget)
+	}
+	if backupBudget < 350*time.Millisecond {
+		t.Fatalf("expected backupBudget >= 350ms (from fallbackAttemptTimeout), got %v", backupBudget)
+	}
 }

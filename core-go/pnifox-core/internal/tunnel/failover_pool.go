@@ -291,6 +291,7 @@ func (p *EndpointPool) PriorityDialForHost(
 	bgCtx context.Context,
 	targetAddr string,
 	perAttemptTimeout time.Duration,
+	fallbackAttemptTimeout time.Duration,
 	warmupRetryDelay time.Duration,
 	isFastFail func(error) bool,
 	dialOne func(ctx context.Context, addr string) (net.Conn, error),
@@ -338,8 +339,12 @@ func (p *EndpointPool) PriorityDialForHost(
 	for _, ep := range tryList {
 		attemptCtx := ctx
 		var cancel context.CancelFunc
-		if perAttemptTimeout > 0 {
-			attemptCtx, cancel = context.WithTimeout(ctx, perAttemptTimeout)
+		attemptTimeout := perAttemptTimeout
+		if ep != primary && fallbackAttemptTimeout > 0 {
+			attemptTimeout = fallbackAttemptTimeout
+		}
+		if attemptTimeout > 0 {
+			attemptCtx, cancel = context.WithTimeout(ctx, attemptTimeout)
 		}
 		conn, err := dialOne(attemptCtx, ep)
 		if cancel != nil {

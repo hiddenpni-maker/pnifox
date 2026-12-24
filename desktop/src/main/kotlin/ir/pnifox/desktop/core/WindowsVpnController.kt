@@ -2266,6 +2266,7 @@ class WindowsVpnController(
             dataDir = dataDir,
             enableBridge = false,
             ensureResilientDns = true,
+            preferredDns = store.stateFlow.value.appSettings.effectiveDnsFor(ActiveSectionEngine.FIREFOX_VPN),
         )
         val proc = runCatching {
             ProcessBuilder(bin.absolutePath, "-plain", "-data-dir", dataDir.absolutePath)
@@ -2368,6 +2369,7 @@ class WindowsVpnController(
             enableBridge = app.firefoxIrancellBridgeEnabled,
             bridgeSocksAddr = "127.0.0.1:$bridgePort",
             ensureResilientDns = true,
+            preferredDns = app.effectiveDnsFor(ActiveSectionEngine.FIREFOX_VPN),
         )
 
         val proc = runCatching {

@@ -274,7 +274,7 @@ object ConfigBuilders {
         }
         else -> buildJsonObject {
             put("tag", "proxy")
-            put("protocol", "freedom")
+            put("protocol", "blackhole")
         }
     }
 
@@ -845,7 +845,7 @@ object ConfigBuilders {
                     put("password", pwd)
                 }
             }
-            else -> buildJsonObject {
+            ProxyProtocol.WIREGUARD -> buildJsonObject {
                 put("type", "wireguard")
                 put("tag", "proxy")
                 put("system", false)
@@ -873,6 +873,10 @@ object ConfigBuilders {
                         },
                     )
                 }
+            }
+            else -> buildJsonObject {
+                put("type", "block")
+                put("tag", "proxy")
             }
         }
         return assembleSingBoxJson(

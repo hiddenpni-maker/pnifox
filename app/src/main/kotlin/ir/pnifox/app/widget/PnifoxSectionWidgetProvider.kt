@@ -16,6 +16,7 @@ import ir.pnifox.app.R
 import ir.pnifox.core.database.PreferencesRepository
 import ir.pnifox.core.model.ActiveSectionEngine
 import ir.pnifox.core.model.AppLanguage
+import ir.pnifox.core.model.ConnectionMode
 import ir.pnifox.core.model.CountryFlagHelper
 import ir.pnifox.core.model.TunnelState
 import ir.pnifox.core.vpn.VpnController
@@ -66,22 +67,25 @@ abstract class PnifoxSectionWidgetProvider(
         }.getOrNull() ?: return
         val controller = ep.vpnController()
 
-        // If Android VPN permission is not granted yet, open MainActivity so the system consent dialog can show.
-        val currentState = controller.tunnelState.value
-        if (currentState !is TunnelState.Connected &&
-            currentState !is TunnelState.Connecting &&
-            controller.prepareVpnPermissionIntent() != null
-        ) {
-            val launch = Intent(context, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            }
-            runCatching { context.startActivity(launch) }
-            return
-        }
-
         val pendingResult = goAsync()
         widgetScope.launch {
             try {
+                // Only request Android VPN consent when VPN mode is active; Proxy-only mode needs no VpnService consent.
+                val currentState = controller.tunnelState.value
+                val needsVpnPermission = runCatching {
+                    ep.preferencesRepository().appSettingsFlow.first().connectionMode == ConnectionMode.VPN
+                }.getOrDefault(true)
+                if (needsVpnPermission &&
+                    currentState !is TunnelState.Connected &&
+                    currentState !is TunnelState.Connecting &&
+                    controller.prepareVpnPermissionIntent() != null
+                ) {
+                    val launch = Intent(context, MainActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    }
+                    runCatching { context.startActivity(launch) }
+                    return@launch
+                }
                 controller.toggleOrSwitchSection(targetSection)
                 refreshAllWidgets(context.applicationContext, controller.tunnelState.value)
             } finally {

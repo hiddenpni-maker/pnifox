@@ -198,4 +198,44 @@ class ShareLinkParserTest {
         assertEquals("DE", decoded.psiphonExitCountry)
         assertTrue(decoded.fragmentEnabled)
     }
+
+    @Test
+    fun `parses sing-box 1_14 endpoints and strips inline yaml comments outside quotes`() {
+        val sbEndpoints = """
+            {
+              "endpoints": [
+                {
+                  "type": "wireguard",
+                  "tag": "WG-114",
+                  "private_key": "PRIV_KEY",
+                  "peers": [{ "address": "162.159.192.1", "port": 2408, "public_key": "PUB_KEY" }]
+                }
+              ],
+              "outbounds": [{ "type": "direct", "tag": "direct" }]
+            }
+        """.trimIndent()
+        val wgProfiles = ShareLinkParser.parseBatch(sbEndpoints)
+        assertEquals(1, wgProfiles.size)
+        assertEquals(ProxyProtocol.WIREGUARD, wgProfiles[0].protocol)
+        assertEquals("WG-114", wgProfiles[0].name)
+        assertEquals("162.159.192.1", wgProfiles[0].address)
+        assertEquals(2408, wgProfiles[0].port)
+        assertEquals("PUB_KEY", wgProfiles[0].realityPublicKey)
+
+        val commentedYaml = """
+            proxies:
+              - name: "Hash # Inside Quotes" # trailing comment
+                type: vless
+                server: edge.yaml.example # server note
+                port: 443 # tls port
+                uuid: 44444444-4444-4444-4444-444444444444
+                servername: sni.yaml.example # sni note
+        """.trimIndent()
+        val parsedYaml = ShareLinkParser.parseBatch(commentedYaml)
+        assertEquals(1, parsedYaml.size)
+        assertEquals("Hash # Inside Quotes", parsedYaml[0].name)
+        assertEquals("edge.yaml.example", parsedYaml[0].address)
+        assertEquals(443, parsedYaml[0].port)
+        assertEquals("sni.yaml.example", parsedYaml[0].sni)
+    }
 }

@@ -194,6 +194,14 @@ object CloudflareWorkerDeployer {
 
             val workerName = sanitizeWorkerName(req.workerName)
             val uuid = req.uuid.trim().ifBlank { UUID.randomUUID().toString() }
+            if (!uuid.replace("-", "").matches(Regex("^[0-9a-fA-F]{32}$"))) {
+                return@withContext WorkerDeployResult(
+                    success = false,
+                    accountId = accountId,
+                    messageEn = "Invalid UUID format. Expected a standard 32-hex UUID.",
+                    messageFa = "فرمت UUID نامعتبر است. یک UUID استاندارد ۳۲ کاراکتری وارد کنید.",
+                )
+            }
             val wsPath = req.wsPath.trim().ifBlank { generateRandomWsPath() }.let {
                 if (it.startsWith("/")) it else "/$it"
             }
@@ -339,6 +347,23 @@ object CloudflareWorkerDeployer {
     private fun urlEncode(value: String): String =
         URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")
 
+    private fun jsStringLiteral(value: String): String = buildString(value.length + 2) {
+        append('"')
+        for (ch in value) {
+            when (ch) {
+                '\\' -> append("\\\\")
+                '"' -> append("\\\"")
+                '\r' -> append("\\r")
+                '\n' -> append("\\n")
+                '\t' -> append("\\t")
+                '\u2028' -> append("\\u2028")
+                '\u2029' -> append("\\u2029")
+                else -> append(ch)
+            }
+        }
+        append('"')
+    }
+
     /**
      * Generates a clean, zero-dependency Cloudflare Workers ES Module (`worker.mjs`)
      * implementing standard VLESS-over-WebSocket with dynamic Proxy IP fallback and safe error handling.
@@ -349,14 +374,20 @@ object CloudflareWorkerDeployer {
         defaultProxyIp: String = "",
     ): String {
         val hexId = uuid.replace("-", "").lowercase()
+        require(hexId.matches(Regex("^[0-9a-f]{32}$"))) { "Invalid UUID for Cloudflare Worker: must contain 32 hex digits." }
         val safePath = wsPath.trim().ifBlank { "/ws-edge" }.let { if (it.startsWith("/")) it else "/$it" }
+            .substringBefore('?')
+            .substringBefore('#')
         val safeProxy = defaultProxyIp.trim()
+        val nodeIdLit = jsStringLiteral(hexId)
+        val wsPathLit = jsStringLiteral(safePath)
+        val proxyLit = jsStringLiteral(safeProxy)
         return """
 import { connect } from 'cloudflare:sockets';
 
-const NODE_ID = "$hexId";
-const DEFAULT_WS_PATH = "$safePath";
-const DEFAULT_RELAY = "$safeProxy";
+const NODE_ID = $nodeIdLit;
+const DEFAULT_WS_PATH = $wsPathLit;
+const DEFAULT_RELAY = $proxyLit;
 const DOH_URL = "https://dns.google/dns-query";
 const ALLOWED_PORTS = new Set([
   53, 80, 123, 443, 465, 587, 853, 993, 995,
@@ -376,6 +407,9 @@ export default {
           status: 200,
           headers: { 'content-type': 'text/html; charset=utf-8' },
         });
+      }
+      if (DEFAULT_WS_PATH && DEFAULT_WS_PATH !== '/' && url.pathname !== DEFAULT_WS_PATH) {
+        return new Response('Not Found', { status: 404 });
       }
       const relay = (url.searchParams.get('proxyip') || DEFAULT_RELAY).trim();
       return handleWs(request, relay);
@@ -405,7 +439,7 @@ function handleWs(request, relayAddr) {
         } else if (d instanceof ArrayBuffer || (d && typeof d.byteLength === 'number')) {
           ctrl.enqueue(new Uint8Array(d));
         } else if (d && typeof d.arrayBuffer === 'function') {
-          d.arrayBuffer().then((ab) => ctrl.enqueue(new Uint8Array(ab))).catch(() => {});
+          d.arrayBuffer().then((ab) => { try { ctrl.enqueue(new Uint8Array(ab)); } catch (_) {} }).catch(() => {});
         }
       });
       server.addEventListener('close', () => { try { ctrl.close(); } catch (_) {} });
@@ -484,12 +518,12 @@ async function dial(host, port, initial, ws, resp, relay, register) {
     const [rh, rp] = splitHP(relay, 443);
     try {
       const s2 = await openAndSend(rh, rp);
-      pumpOut(s2, ws, resp, null);
+      pumpOut(s2, ws, resp, null).catch(() => safeClose(ws));
     } catch (_) { safeClose(ws); }
   }
   try {
     const sock = await openAndSend(host, port);
-    pumpOut(sock, ws, resp, retryViaRelay);
+    pumpOut(sock, ws, resp, retryViaRelay).catch(() => safeClose(ws));
   } catch (_) {
     await retryViaRelay();
   }
@@ -535,6 +569,7 @@ function makeDns(ws, resp) {
     m.set(buf, 0); m.set(a, buf.length); buf = m;
     while (buf.length >= 2) {
       const len = (buf[0] << 8) | buf[1];
+      if (len === 0) { buf = buf.slice(2); continue; }
       if (buf.length < 2 + len) break;
       const q = buf.slice(2, 2 + len);
       buf = buf.slice(2 + len);
@@ -543,6 +578,8 @@ function makeDns(ws, resp) {
         headers: { 'content-type': 'application/dns-message', 'accept': 'application/dns-message' },
         body: q,
       });
+      if (!r.ok) continue;
+      if (ws.readyState !== 1 && ws.readyState !== 2) return;
       const ans = new Uint8Array(await r.arrayBuffer());
       const pfx = new Uint8Array([(ans.length >> 8) & 0xff, ans.length & 0xff]);
       const head = sent ? new Uint8Array(0) : resp;
@@ -556,12 +593,25 @@ function makeDns(ws, resp) {
 
 function safeClose(ws) { try { if (ws.readyState <= 1) ws.close(); } catch (_) {} }
 function splitHP(s, d) {
-  const i = s.lastIndexOf(':');
-  if (i > 0 && s.indexOf(':') === i) {
-    const p = parseInt(s.slice(i + 1), 10);
-    return [s.slice(0, i), Number.isFinite(p) ? p : d];
+  const t = s.trim();
+  if (t.startsWith('[')) {
+    const end = t.indexOf(']');
+    if (end > 1) {
+      const host = t.slice(1, end);
+      const rest = t.slice(end + 1);
+      if (rest.startsWith(':')) {
+        const p = parseInt(rest.slice(1), 10);
+        return [host, Number.isFinite(p) && p > 0 && p <= 65535 ? p : d];
+      }
+      return [host, d];
+    }
   }
-  return [s, d];
+  const i = t.lastIndexOf(':');
+  if (i > 0 && t.indexOf(':') === i) {
+    const p = parseInt(t.slice(i + 1), 10);
+    return [t.slice(0, i), Number.isFinite(p) && p > 0 && p <= 65535 ? p : d];
+  }
+  return [t, d];
 }
 function decodeB64Url(s) {
   let b = s.trim().replace(/-/g, '+').replace(/_/g, '/');
@@ -585,14 +635,16 @@ function parseVless(chunk, expectedHex) {
   const pi = 19 + optLen;
   if (pi + 3 > b.byteLength) return { ok: false };
   const port = (b[pi] << 8) | b[pi + 1];
+  if (port <= 0) return { ok: false };
   const at = b[pi + 2];
   let i = pi + 3, host = '';
   if (at === 1) {
     if (i + 4 > b.byteLength) return { ok: false };
     host = b.slice(i, i + 4).join('.'); i += 4;
   } else if (at === 2) {
+    if (i >= b.byteLength) return { ok: false };
     const l = b[i++];
-    if (i + l > b.byteLength) return { ok: false };
+    if (l === 0 || i + l > b.byteLength) return { ok: false };
     host = new TextDecoder().decode(b.slice(i, i + l)); i += l;
   } else if (at === 3) {
     if (i + 16 > b.byteLength) return { ok: false };

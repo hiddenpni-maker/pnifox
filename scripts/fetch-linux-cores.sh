@@ -11,10 +11,50 @@ mkdir -p "$OUT_DIR" "$ASSETS_OUT" "$TMP_DIR"
 download_if_missing() {
   local url="$1"
   local dest="$2"
+  local expected_sha256="${3:-}"
   if [ ! -f "$dest" ]; then
     echo "Downloading $url ..."
-    curl -fsSL -A "pnifox-build" "$url" -o "$dest"
+    local tmp="${dest}.part"
+    rm -f "$tmp"
+    curl -fsSL -A "pnifox-build" "$url" -o "$tmp"
+    if [ ! -s "$tmp" ]; then
+      rm -f "$tmp"
+      echo "ERROR: Downloaded file is empty: $url" >&2
+      return 1
+    fi
+    mv -f "$tmp" "$dest"
   fi
+  if [ -n "$expected_sha256" ]; then
+    local want="${expected_sha256#sha256:}"
+    want="$(printf '%s' "$want" | tr '[:upper:]' '[:lower:]')"
+    local got=""
+    if command -v sha256sum >/dev/null 2>&1; then
+      got="$(sha256sum "$dest" | awk '{print tolower($1)}')"
+    elif command -v shasum >/dev/null 2>&1; then
+      got="$(shasum -a 256 "$dest" | awk '{print tolower($1)}')"
+    fi
+    if [ -n "$got" ] && [ "$got" != "$want" ]; then
+      rm -f "$dest"
+      echo "ERROR: SHA-256 mismatch for $dest (expected $want, got $got)" >&2
+      return 1
+    fi
+  fi
+}
+
+extract_asset_sha256() {
+  local json_text="$1"
+  local asset_name="$2"
+  python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+target = sys.argv[1]
+for a in data.get("assets", []):
+    if a.get("name") == target:
+        d = str(a.get("digest") or "")
+        if d:
+            print(d)
+            break
+' "$asset_name" <<<"$json_text" 2>/dev/null || true
 }
 
 github_api() {
@@ -64,17 +104,21 @@ if [ -f "$TOR_TAR" ]; then
 fi
 
 echo "[3/7] Fetching XTLS/Xray-core Linux 64-bit..."
-XRAY_URL="$(github_api https://api.github.com/repos/XTLS/Xray-core/releases/latest 2>/dev/null | extract_json_urls | grep -E 'Xray-linux-64\.zip$' | head -1 || true)"
+XRAY_REL_JSON="$(github_api https://api.github.com/repos/XTLS/Xray-core/releases/latest 2>/dev/null || true)"
+XRAY_URL="$(printf '%s' "$XRAY_REL_JSON" | extract_json_urls | grep -E 'Xray-linux-64\.zip$' | head -1 || true)"
 XRAY_URL="${XRAY_URL:-https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-64.zip}"
-download_if_missing "$XRAY_URL" "$TMP_DIR/xray-linux.zip"
+XRAY_SHA256="$(extract_asset_sha256 "$XRAY_REL_JSON" "$(basename "$XRAY_URL")")"
+download_if_missing "$XRAY_URL" "$TMP_DIR/xray-linux.zip" "$XRAY_SHA256"
 rm -rf "$TMP_DIR/xray_ext" && mkdir -p "$TMP_DIR/xray_ext"
 unzip -qo "$TMP_DIR/xray-linux.zip" -d "$TMP_DIR/xray_ext"
 cp -f "$TMP_DIR/xray_ext/xray" "$OUT_DIR/xray"
 
 echo "[4/7] Fetching SagerNet/sing-box Linux amd64..."
-SB_URL="$(github_api https://api.github.com/repos/SagerNet/sing-box/releases/latest 2>/dev/null | extract_json_urls | grep -E 'linux-amd64\.tar\.gz$' | head -1 || true)"
+SB_REL_JSON="$(github_api https://api.github.com/repos/SagerNet/sing-box/releases/latest 2>/dev/null || true)"
+SB_URL="$(printf '%s' "$SB_REL_JSON" | extract_json_urls | grep -E 'linux-amd64\.tar\.gz$' | head -1 || true)"
 SB_URL="${SB_URL:-https://github.com/SagerNet/sing-box/releases/download/v1.14.4/sing-box-1.14.4-linux-amd64.tar.gz}"
-download_if_missing "$SB_URL" "$TMP_DIR/singbox-linux.tar.gz"
+SB_SHA256="$(extract_asset_sha256 "$SB_REL_JSON" "$(basename "$SB_URL")")"
+download_if_missing "$SB_URL" "$TMP_DIR/singbox-linux.tar.gz" "$SB_SHA256"
 rm -rf "$TMP_DIR/sb_ext" && mkdir -p "$TMP_DIR/sb_ext"
 tar -xzf "$TMP_DIR/singbox-linux.tar.gz" -C "$TMP_DIR/sb_ext"
 find "$TMP_DIR/sb_ext" -type f -name "sing-box" -exec cp -f {} "$OUT_DIR/sing-box" \;

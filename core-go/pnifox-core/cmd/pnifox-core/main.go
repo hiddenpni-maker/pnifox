@@ -928,6 +928,7 @@ func main() {
 							addr,
 							primaryTimeout,
 							fallbackTimeout,
+							3*time.Second,
 							isConnRefused,
 							func(rctx context.Context, proxyAddr string) (net.Conn, error) {
 								return socks.DialViaUpstream(rctx, proxyAddr, addr)

@@ -436,7 +436,7 @@ class PniVpnService : VpnService() {
                     appSettings.activePreset == ir.pnifox.core.model.OneTapPreset.WARP_TO_TOR
                 )) || section == ActiveSectionEngine.MHR ||
                 section == ActiveSectionEngine.OPENRUNG ||
-                section == ActiveSectionEngine.PROTON ||
+                (section == ActiveSectionEngine.PROTON && appSettings.protonTransportMode.equals("stealth-openrung", ignoreCase = true)) ||
                 (section == ActiveSectionEngine.DNS &&
                     dnsSettings.engineType == DnsEngineType.CUSTOM_DNSTT &&
                     dnsSettings.innerProtocol != DnsInnerProtocol.VLESS)

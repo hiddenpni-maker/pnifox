@@ -26,8 +26,12 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
+import java.io.ByteArrayInputStream
+import java.security.KeyStore
 import java.security.SecureRandom
 import java.security.cert.CertPathValidatorException
+import java.security.cert.CertificateException
+import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SNIHostName
@@ -35,6 +39,7 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
+import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
 
 enum class RadarOverallStatus(val labelFa: String, val labelEn: String) {
@@ -381,8 +386,8 @@ object IranInternetRadarEngine {
             lastError = ex?.message ?: "Request failed"
         }
         if (isIodaHost && sawTlsTrustFailure) {
-            // Android trust stores on some devices lack Georgia Tech / InCommon intermediate CA.
-            // Retry strictly for read-only public IODA telemetry on api.ioda.inetintel.cc.gatech.edu.
+            // Some older Android trust stores lack "SSL.com TLS ECC Root CA 2022" (issuer of api.ioda.inetintel.cc.gatech.edu).
+            // Retry with system roots + the pinned official SSL.com root CA certificate (never disables TLS validation).
             val fallbackAttempts = buildList {
                 if (proxyClient != null) add(buildIodaTlsFallbackClient(proxyClient) to true)
                 add(buildIodaTlsFallbackClient(directClient) to false)
@@ -420,10 +425,35 @@ object IranInternetRadarEngine {
     }
 
     private fun buildIodaTlsFallbackClient(base: OkHttpClient): OkHttpClient {
+        val sysTmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply {
+            init(null as KeyStore?)
+        }
+        val sysTm = sysTmf.trustManagers.filterIsInstance<X509TrustManager>().first()
+        val extraCert = CertificateFactory.getInstance("X.509")
+            .generateCertificate(ByteArrayInputStream(SSL_COM_TLS_ECC_ROOT_CA_2022_PEM.toByteArray(Charsets.US_ASCII))) as X509Certificate
+        val extraKs = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+            load(null, null)
+            setCertificateEntry("sslcom_tls_ecc_root_ca_2022", extraCert)
+        }
+        val extraTmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply {
+            init(extraKs)
+        }
+        val extraTm = extraTmf.trustManagers.filterIsInstance<X509TrustManager>().first()
         val trustManager = object : X509TrustManager {
-            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
-            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
-            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+                sysTm.checkClientTrusted(chain, authType)
+            }
+
+            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+                try {
+                    sysTm.checkServerTrusted(chain, authType)
+                } catch (_: CertificateException) {
+                    extraTm.checkServerTrusted(chain, authType)
+                }
+            }
+
+            override fun getAcceptedIssuers(): Array<X509Certificate> =
+                sysTm.acceptedIssuers + extraTm.acceptedIssuers
         }
         val sslContext = SSLContext.getInstance("TLS").apply {
             init(null, arrayOf(trustManager), SecureRandom())
@@ -740,5 +770,23 @@ object IranInternetRadarEngine {
         val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         fmt.timeZone = TimeZone.getTimeZone("UTC")
         return fmt.format(Date(epochMs))
+    }
+
+    private companion object {
+        // Official "SSL.com TLS ECC Root CA 2022" (O=SSL Corporation, C=US, SHA-1: 9F5FD91A546DF50C71F0EE7ABD1749988473E239, valid to 2046-08-19)
+        const val SSL_COM_TLS_ECC_ROOT_CA_2022_PEM: String = """-----BEGIN CERTIFICATE-----
+MIICOjCCAcCgAwIBAgIQFAP1q/s3ixdAW+JDsqXRxDAKBggqhkjOPQQDAzBOMQsw
+CQYDVQQGEwJVUzEYMBYGA1UECgwPU1NMIENvcnBvcmF0aW9uMSUwIwYDVQQDDBxT
+U0wuY29tIFRMUyBFQ0MgUm9vdCBDQSAyMDIyMB4XDTIyMDgyNTE2MzM0OFoXDTQ2
+MDgxOTE2MzM0N1owTjELMAkGA1UEBhMCVVMxGDAWBgNVBAoMD1NTTCBDb3Jwb3Jh
+dGlvbjElMCMGA1UEAwwcU1NMLmNvbSBUTFMgRUNDIFJvb3QgQ0EgMjAyMjB2MBAG
+ByqGSM49AgEGBSuBBAAiA2IABEUpNXP6wrgjzhR9qLFNoFs27iosU8NgCTWyJGYm
+acCzldZdkkAZDsalE3D07xJRKF3nzL35PIXBz5SQySvOkkJYWWf9lCcQZIxPBLFN
+SeR7T5v15wj4A4j3p8OSSxlUgaNjMGEwDwYDVR0TAQH/BAUwAwEB/zAfBgNVHSME
+GDAWgBSJjy+j6CugFFR781a4Jl9nOAuc0DAdBgNVHQ4EFgQUiY8vo+groBRUe/NW
+uCZfZzgLnNAwDgYDVR0PAQH/BAQDAgGGMAoGCCqGSM49BAMDA2gAMGUCMFXjIlbp
+15IkWE8elDIPDAI2wv2sdDJO4fscgIijzPvX6yv/N33w7deedWo1dlJF4AIxAMeN
+b0Igj762TVntd00pxCAgRWSGOlDGxK0tk/UYfXLtqc/ErFc2KAhl3zx5Zn6g6g==
+-----END CERTIFICATE-----"""
     }
 }

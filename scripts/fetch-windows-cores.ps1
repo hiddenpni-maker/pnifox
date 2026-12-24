@@ -16,10 +16,24 @@ if ($env:GITHUB_TOKEN) {
     $ghHeaders['Authorization'] = "Bearer $($env:GITHUB_TOKEN)"
 }
 
-function Download-IfMissing([string]$Url, [string]$Dest) {
+function Download-IfMissing([string]$Url, [string]$Dest, [string]$ExpectedSha256 = "") {
     if (-not (Test-Path $Dest)) {
         Write-Host "Downloading $Url..."
-        Invoke-WebRequest -Uri $Url -OutFile $Dest -UseBasicParsing
+        $tmp = "$Dest.part"
+        if (Test-Path $tmp) { Remove-Item $tmp -Force }
+        Invoke-WebRequest -Uri $Url -OutFile $tmp -UseBasicParsing
+        if (-not (Test-Path $tmp) -or (Get-Item $tmp).Length -eq 0) {
+            throw "Downloaded file is missing or empty: $Url"
+        }
+        Move-Item -Path $tmp -Destination $Dest -Force
+    }
+    if ($ExpectedSha256) {
+        $want = ($ExpectedSha256 -replace '^sha256:', '').Trim().ToLowerInvariant()
+        $got = (Get-FileHash -Path $Dest -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($got -ne $want) {
+            Remove-Item $Dest -Force -ErrorAction SilentlyContinue
+            throw "SHA-256 mismatch for ${Dest}: expected $want, got $got"
+        }
     }
 }
 
@@ -53,6 +67,7 @@ Download-IfMissing "https://dist.torproject.org/torbrowser/$torVer/tor-expert-bu
 $torExt = Join-Path $TmpDir "tor_ext"
 New-Item -ItemType Directory -Force -Path $torExt | Out-Null
 & tar -xzf $torTar -C $torExt
+if ($LASTEXITCODE -ne 0) { throw "Failed to extract Tor archive (exit $LASTEXITCODE)" }
 Copy-Item (Join-Path $torExt "tor\tor.exe") (Join-Path $OutDir "tor.exe") -Force
 if (Test-Path (Join-Path $torExt "tor\pluggable_transports\lyrebird.exe")) {
     Copy-Item (Join-Path $torExt "tor\pluggable_transports\lyrebird.exe") (Join-Path $OutDir "lyrebird.exe") -Force
@@ -60,26 +75,34 @@ if (Test-Path (Join-Path $torExt "tor\pluggable_transports\lyrebird.exe")) {
 
 Write-Host "[3/6] Fetching XTLS/Xray-core Windows 64-bit (xray.exe)..."
 $xrayUrl = "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-windows-64.zip"
+$xraySha256 = ""
 try {
     $xRel = Invoke-RestMethod -Uri 'https://api.github.com/repos/XTLS/Xray-core/releases/latest' -Headers $ghHeaders
     $xAsset = $xRel.assets | Where-Object { $_.name -eq "Xray-windows-64.zip" } | Select-Object -First 1
-    if ($xAsset) { $xrayUrl = $xAsset.browser_download_url }
+    if ($xAsset) {
+        $xrayUrl = $xAsset.browser_download_url
+        if ($xAsset.digest) { $xraySha256 = [string]$xAsset.digest }
+    }
 } catch {}
 $xrayZip = Join-Path $TmpDir "xray-windows.zip"
-Download-IfMissing $xrayUrl $xrayZip
+Download-IfMissing $xrayUrl $xrayZip $xraySha256
 $xrayExt = Join-Path $TmpDir "xray_ext"
 Expand-Archive -Path $xrayZip -DestinationPath $xrayExt -Force
 Copy-Item (Join-Path $xrayExt "xray.exe") (Join-Path $OutDir "xray.exe") -Force
 
 Write-Host "[4/6] Fetching SagerNet/sing-box Windows amd64 + Wintun (sing-box.exe, wintun.dll)..."
 $sbUrl = "https://github.com/SagerNet/sing-box/releases/download/v1.14.4/sing-box-1.14.4-windows-amd64.zip"
+$sbSha256 = ""
 try {
     $sbRel = Invoke-RestMethod -Uri 'https://api.github.com/repos/SagerNet/sing-box/releases/latest' -Headers $ghHeaders
     $sbAsset = $sbRel.assets | Where-Object { $_.name -match "windows-amd64\.zip$" } | Select-Object -First 1
-    if ($sbAsset) { $sbUrl = $sbAsset.browser_download_url }
+    if ($sbAsset) {
+        $sbUrl = $sbAsset.browser_download_url
+        if ($sbAsset.digest) { $sbSha256 = [string]$sbAsset.digest }
+    }
 } catch {}
 $sbZip = Join-Path $TmpDir "singbox-windows.zip"
-Download-IfMissing $sbUrl $sbZip
+Download-IfMissing $sbUrl $sbZip $sbSha256
 $sbExt = Join-Path $TmpDir "sb_ext"
 Expand-Archive -Path $sbZip -DestinationPath $sbExt -Force
 $sbExe = Get-ChildItem $sbExt -Recurse -Filter "sing-box.exe" | Select-Object -First 1
@@ -124,6 +147,7 @@ Write-Host "Building firefox-vpn-core.exe (Mozilla Fastly VPN core)..."
 $ffDir = Join-Path $TmpDir "firefox-vpn"
 if (-not (Test-Path $ffDir)) {
     & git clone --depth=1 https://github.com/armanlife/arman-vpn-client.git $ffDir
+    if ($LASTEXITCODE -ne 0) { throw "git clone firefox-vpn failed (exit $LASTEXITCODE)" }
 }
 Push-Location (Join-Path $ffDir "core")
 $env:GOTOOLCHAIN = "auto"
@@ -138,6 +162,7 @@ Write-Host "Building opera-proxy.exe (Opera VPN clean-exit Go client)..."
 $operaDir = Join-Path $TmpDir "opera-proxy"
 if (-not (Test-Path $operaDir)) {
     & git clone --depth=1 https://github.com/snawoot-proxies-forks/opera-proxy.git $operaDir
+    if ($LASTEXITCODE -ne 0) { throw "git clone opera-proxy failed (exit $LASTEXITCODE)" }
 }
 Push-Location $operaDir
 $env:GOTOOLCHAIN = "auto"
@@ -202,4 +227,10 @@ Download-IfMissing "https://github.com/Chocolate4U/Iran-v2ray-rules/releases/lat
 Download-IfMissing "https://github.com/Chocolate4U/Iran-v2ray-rules/releases/latest/download/geosite.dat" (Join-Path $AssetsOut "geosite.dat")
 
 Write-Host "`nAll Windows x64 cores ready in $OutDir :"
+foreach ($reqBin in @("aether.exe", "xray.exe", "sing-box.exe", "wintun.dll")) {
+    $p = Join-Path $OutDir $reqBin
+    if (-not (Test-Path $p) -or (Get-Item $p).Length -eq 0) {
+        throw "Required Windows core missing or empty: $p"
+    }
+}
 Get-ChildItem $OutDir -File | Select-Object Name, Length | Format-Table -AutoSize

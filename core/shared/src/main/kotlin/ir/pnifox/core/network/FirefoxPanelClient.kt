@@ -390,6 +390,7 @@ class FirefoxPanelClient(
             enableBridge: Boolean,
             bridgeSocksAddr: String = "127.0.0.1:10815",
             ensureResilientDns: Boolean = true,
+            preferredDns: String? = null,
         ) {
             runCatching {
                 dataDir.mkdirs()
@@ -418,7 +419,15 @@ class FirefoxPanelClient(
                     put("proxy", newProxy)
                     put("network", newNet)
                 }
-                if (ensureResilientDns) {
+                val normalizedPreferred = preferredDns?.trim()?.takeIf { it.isNotBlank() }?.let { raw ->
+                    when {
+                        raw.contains("://") -> raw
+                        raw.matches(Regex("""^\d{1,3}(\.\d{1,3}){3}$""")) -> "$raw:53"
+                        raw.contains(':') && !raw.startsWith('[') && raw.count { it == ':' } > 1 -> "[$raw]:53"
+                        else -> raw
+                    }
+                }
+                if (ensureResilientDns || normalizedPreferred != null) {
                     val oldDns = existing.obj("dns") ?: JsonObject(emptyMap())
                     val curServers = oldDns.arr("servers")
                         ?.mapNotNull { (it as? JsonPrimitive)?.content }
@@ -434,8 +443,14 @@ class FirefoxPanelClient(
                         "1.1.1.1:53",
                         "8.8.8.8:53",
                     )
-                    if (curServers.isEmpty() || curServers.size <= 3) {
-                        val combined = (curServers + desired).distinct()
+                    if (normalizedPreferred != null || curServers.isEmpty() || curServers.size <= 3) {
+                        val combined = buildList {
+                            if (normalizedPreferred != null) add(normalizedPreferred)
+                            addAll(curServers)
+                            if (ensureResilientDns && (curServers.isEmpty() || curServers.size <= 3)) {
+                                addAll(desired)
+                            }
+                        }.distinct()
                         val newDns = JsonObject(
                             oldDns.toMutableMap().apply {
                                 put("servers", JsonArray(combined.map { JsonPrimitive(it) }))
