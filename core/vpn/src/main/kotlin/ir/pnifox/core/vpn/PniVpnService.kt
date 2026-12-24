@@ -451,6 +451,7 @@ class PniVpnService : VpnService() {
                     isTcpOnlyCore ||
                     section == ActiveSectionEngine.DNS ||
                     section == ActiveSectionEngine.MHR ||
+                    section == ActiveSectionEngine.PROTON ||
                     section == ActiveSectionEngine.FIREFOX_VPN ||
                     section == ActiveSectionEngine.PNIFOX_CORE
                 )
@@ -463,7 +464,11 @@ class PniVpnService : VpnService() {
             }
             val effectiveMtu = when {
                 section == ActiveSectionEngine.GAMING && gamingSettings.mode == GamingMode.AETHER_UDP_QUIC -> gamingSettings.udpMtu
-                section == ActiveSectionEngine.PROTON -> appSettings.mtu.coerceAtMost(1280)
+                section == ActiveSectionEngine.PROTON -> if (appSettings.protonTransportMode.equals("warp-wg", ignoreCase = true)) {
+                    appSettings.mtu.coerceAtMost(1080)
+                } else {
+                    appSettings.mtu.coerceAtMost(1200)
+                }
                 section == ActiveSectionEngine.TUNNELBEAR -> appSettings.mtu.coerceAtMost(1280)
                 else -> appSettings.mtu
             }

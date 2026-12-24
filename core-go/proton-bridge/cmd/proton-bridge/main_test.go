@@ -110,8 +110,8 @@ func TestTunSafeFramingMultiPacketDataMode(t *testing.T) {
 	}
 }
 func TestBuildSingBoxWarpWGConfig(t *testing.T) {
-	srv := cachedServer{Name: "NL#958", Country: "NL", EntryIP: "23.109.47.201", PublicKey: "pubKey=="}
-	raw14, err := buildSingBoxWarpWGConfig(srv, "privKey==", 10850, 10820, 1180, "v14")
+	srv := cachedServer{Name: "NL#958", Country: "NL", EntryIP: "23.109.47.201", WGIP: "23.109.47.202", WGPort: 51820, PublicKey: "pubKey=="}
+	raw14, err := buildSingBoxWarpWGConfig(srv, "privKey==", 10850, 10820, 1080, "v14")
 	if err != nil {
 		t.Fatalf("v14 config: %v", err)
 	}

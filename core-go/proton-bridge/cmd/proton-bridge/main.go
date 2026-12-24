@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -68,6 +69,8 @@ type cachedServer struct {
 	Load        int     `json:"load"`
 	Score       float64 `json:"score"`
 	EntryIP     string  `json:"entry_ip"`
+	WGIP        string  `json:"wg_ip,omitempty"`
+	WGPort      int     `json:"wg_port,omitempty"`
 	StealthIP   string  `json:"stealth_ip"`
 	StealthPort int     `json:"stealth_port"`
 	PublicKey   string  `json:"public_key"`
@@ -320,6 +323,16 @@ func (c *apiClient) fetchServers(ctx context.Context, maxTier int) ([]cachedServ
 			if srv.Status != 1 || srv.X25519PublicKey == "" || srv.EntryIP == "" {
 				continue
 			}
+			wgIP := srv.EntryIP
+			wgPort := 51820
+			if ep, ok := srv.EntryPerProtocol["WireGuardUDP"]; ok {
+				if ep.IPv4 != "" {
+					wgIP = ep.IPv4
+				}
+				if len(ep.Ports) > 0 && ep.Ports[0] > 0 {
+					wgPort = ep.Ports[0]
+				}
+			}
 			stealthIP := srv.EntryIP
 			stealthPort := 443
 			if ep, ok := srv.EntryPerProtocol["WireGuardTLS"]; ok {
@@ -339,6 +352,8 @@ func (c *apiClient) fetchServers(ctx context.Context, maxTier int) ([]cachedServ
 				Load:        ls.Load,
 				Score:       ls.Score,
 				EntryIP:     srv.EntryIP,
+				WGIP:        wgIP,
+				WGPort:      wgPort,
 				StealthIP:   stealthIP,
 				StealthPort: stealthPort,
 				PublicKey:   srv.X25519PublicKey,
@@ -447,7 +462,7 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 	}
 	localPort := udpConn.LocalAddr().(*net.UDPAddr).Port
 
-	if sni == "" && strings.TrimSpace(dialProxy) == "" {
+	if sni == "" {
 		sni = stealthSNIs[0]
 		if ip := net.ParseIP(serverIP).To4(); ip != nil {
 			idx := (int(ip[2])*256 + int(ip[3])) % len(stealthSNIs)
@@ -552,6 +567,39 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 	}()
 
 	var txCount, rxCount int
+	var lastRxNano atomic.Int64
+	var txSinceRx atomic.Int64
+	lastRxNano.Store(time.Now().UnixNano())
+
+	// Watchdog: break silent half-open TLS stalls when tx keeps flowing with zero rx.
+	go func() {
+		ticker := time.NewTicker(3 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				pending := txSinceRx.Load()
+				if pending < 4 {
+					continue
+				}
+				stallFor := time.Since(time.Unix(0, lastRxNano.Load()))
+				if stallFor >= 10*time.Second {
+					fmt.Fprintf(os.Stderr, "[stealth-watchdog] %s rx stalled (%d tx with no rx for %v), reconnecting\n", target, pending, stallFor.Round(time.Millisecond))
+					txSinceRx.Store(0)
+					lastRxNano.Store(time.Now().UnixNano())
+					connMu.Lock()
+					c := curConn
+					connMu.Unlock()
+					if c != nil {
+						_ = c.Close()
+					}
+				}
+			}
+		}
+	}()
+
 	go func() {
 		buf := make([]byte, 65535)
 		for {
@@ -583,6 +631,7 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 				}
 			} else {
 				txCount++
+				txSinceRx.Add(1)
 				if txCount <= 25 && n > 0 {
 					wgType, ridx, ctr := inspectWgHeader(buf[:n])
 					if wgType == wgDataPrefix {
@@ -601,17 +650,24 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 			connMu.Lock()
 			c, r := curConn, curR
 			connMu.Unlock()
+			if c != nil {
+				_ = c.SetReadDeadline(time.Now().Add(45 * time.Second))
+			}
 			n, ft, err := r.ReadPacketWithMeta(buf)
 			if err != nil {
 				if ctx.Err() != nil {
 					return
 				}
 				fmt.Fprintf(os.Stderr, "[stealth-rx-err] %s: %v\n", target, err)
-				time.Sleep(500 * time.Millisecond)
+				time.Sleep(300 * time.Millisecond)
 				_ = reconnect(c)
+				lastRxNano.Store(time.Now().UnixNano())
+				txSinceRx.Store(0)
 				continue
 			}
 			rxCount++
+			lastRxNano.Store(time.Now().UnixNano())
+			txSinceRx.Store(0)
 			if rxCount <= 25 && n > 0 {
 				wgType, ridx, ctr := inspectWgHeader(buf[:n])
 				if wgType == wgDataPrefix {
@@ -634,7 +690,15 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 
 func buildSingBoxWarpWGConfig(srv cachedServer, privKeyB64 string, warpSocksPort, localSocksPort, mtu int, schema string) ([]byte, error) {
 	if mtu <= 0 {
-		mtu = 1180
+		mtu = 1080
+	}
+	wgAddr := strings.TrimSpace(srv.WGIP)
+	if wgAddr == "" {
+		wgAddr = srv.EntryIP
+	}
+	wgPort := srv.WGPort
+	if wgPort <= 0 {
+		wgPort = 51820
 	}
 	if warpSocksPort <= 0 {
 		warpSocksPort = 10850
@@ -681,8 +745,8 @@ func buildSingBoxWarpWGConfig(srv cachedServer, privKeyB64 string, warpSocksPort
 				"detour":      "warp-socks",
 				"peers": []any{
 					map[string]any{
-						"address":                       srv.EntryIP,
-						"port":                          51820,
+						"address":                       wgAddr,
+						"port":                          wgPort,
 						"public_key":                    srv.PublicKey,
 						"allowed_ips":                   []string{"0.0.0.0/0"},
 						"persistent_keepalive_interval": 25,
@@ -911,7 +975,8 @@ func main() {
 		m := strings.ToLower(strings.TrimSpace(*mode))
 		if m == "warp-wg" || m == "warp" {
 			picked := &candidates[0]
-			raw, err := buildSingBoxWarpWGConfig(*picked, cert.PrivateKeyBase64, *warpSocksPort, *socksPort, 1180, *sbSchema)
+			// Keep inner WG MTU at 1080 so WG(32B)+IP/UDP(28B)+MASQUE(1B) = 1141B fits inside every QUIC H3 datagram without DatagramTooLargeError.
+			raw, err := buildSingBoxWarpWGConfig(*picked, cert.PrivateKeyBase64, *warpSocksPort, *socksPort, 1080, *sbSchema)
 			if err != nil {
 				emitErr(err.Error())
 			}
@@ -930,7 +995,15 @@ func main() {
 		}
 		if m == "wireguard" || m == "direct" {
 			picked := &candidates[0]
-			raw, err := buildSingBoxWireGuardConfigWithSchema(*picked, cert.PrivateKeyBase64, picked.EntryIP, 51820, *socksPort, 1280, *sbSchema)
+			wgIP := strings.TrimSpace(picked.WGIP)
+			if wgIP == "" {
+				wgIP = picked.EntryIP
+			}
+			wgPort := picked.WGPort
+			if wgPort <= 0 {
+				wgPort = 51820
+			}
+			raw, err := buildSingBoxWireGuardConfigWithSchema(*picked, cert.PrivateKeyBase64, wgIP, wgPort, *socksPort, 1200, *sbSchema)
 			if err != nil {
 				emitErr(err.Error())
 			}
@@ -956,6 +1029,10 @@ func main() {
 			errCh     <-chan error
 			cancel    context.CancelFunc
 			err       error
+		}
+		// Avoid flooding an upstream SOCKS5 relay (OpenRung) with 25 simultaneous TLS dials.
+		if strings.TrimSpace(*dialProxy) != "" && len(candidates) > 6 {
+			candidates = candidates[:6]
 		}
 		resCh := make(chan raceRes, len(candidates))
 		for _, cand := range candidates {
@@ -1007,7 +1084,7 @@ func main() {
 			emitErr(fmt.Sprintf("all %d stealth candidates failed: %v", len(candidates), lastErr))
 		}
 		defer winCancel()
-		raw, err := buildSingBoxWireGuardConfigWithSchema(*picked, cert.PrivateKeyBase64, "127.0.0.1", localPort, *socksPort, 1280, *sbSchema)
+		raw, err := buildSingBoxWireGuardConfigWithSchema(*picked, cert.PrivateKeyBase64, "127.0.0.1", localPort, *socksPort, 1200, *sbSchema)
 		if err != nil {
 			emitErr(err.Error())
 		}

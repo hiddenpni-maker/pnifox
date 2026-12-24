@@ -258,8 +258,12 @@ object OpenVpnConfigBuilder {
 
         val tlsObj: JsonObject = buildJsonObject {
             if (caPath.isNotBlank()) put("certificate_path", caPath)
-            if (clientCertPath.isNotBlank()) put("client_certificate_path", clientCertPath)
-            if (clientKeyPath.isNotBlank()) put("client_key_path", clientKeyPath)
+            // Official TunnelBear openvpn.zip ships UserCertificate.crt without PrivateKey.key;
+            // emitting an unpaired client_certificate_path causes sing-box TLS initialization to fail.
+            if (clientCertPath.isNotBlank() && clientKeyPath.isNotBlank()) {
+                put("client_certificate_path", clientCertPath)
+                put("client_key_path", clientKeyPath)
+            }
             val wrapKey = server.tlsCryptPem.ifBlank { server.tlsAuthPem }
             if (wrapKey.isNotBlank()) {
                 put(
@@ -288,6 +292,7 @@ object OpenVpnConfigBuilder {
             }
             if (server.auth.isNotBlank()) put("auth", server.auth)
             if (upstreamSocksPort != null) put("detour", "upstream-socks")
+            put("domain_resolver", "bootstrap-dns")
             put("tls", tlsObj)
         }
 
@@ -333,6 +338,29 @@ object OpenVpnConfigBuilder {
             )
         }
 
+        val bootstrapDnsServer: JsonObject = if (upstreamSocksPort != null) {
+            buildJsonObject {
+                put("type", "https")
+                put("tag", "bootstrap-dns")
+                put("server", "1.1.1.1")
+                put("server_port", 443)
+                put("path", "/dns-query")
+                put(
+                    "tls",
+                    buildJsonObject {
+                        put("enabled", true)
+                        put("server_name", "cloudflare-dns.com")
+                    },
+                )
+                put("detour", "upstream-socks")
+            }
+        } else {
+            buildJsonObject {
+                put("type", "local")
+                put("tag", "bootstrap-dns")
+            }
+        }
+
         val root = buildJsonObject {
             put(
                 "log",
@@ -347,6 +375,7 @@ object OpenVpnConfigBuilder {
                     put(
                         "servers",
                         buildJsonArray {
+                            add(bootstrapDnsServer)
                             add(
                                 buildJsonObject {
                                     put("type", "https")
@@ -376,7 +405,7 @@ object OpenVpnConfigBuilder {
             put(
                 "route",
                 buildJsonObject {
-                    put("default_domain_resolver", "ovpn-dns")
+                    put("default_domain_resolver", "bootstrap-dns")
                     put(
                         "rules",
                         buildJsonArray {
