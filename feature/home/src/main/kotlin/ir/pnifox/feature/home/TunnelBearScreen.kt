@@ -719,7 +719,7 @@ fun TunnelBearRoute(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     Text(
-                                        text = if (revealAccountEmail) state.savedEmail else maskEmailForPrivacy(state.savedEmail),
+                                        text = maskEmailForPrivacy(state.savedEmail, revealed = revealAccountEmail),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.weight(1f),
