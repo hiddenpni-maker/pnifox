@@ -128,6 +128,7 @@ class WindowsStore(
                     StandardCopyOption.REPLACE_EXISTING,
                 )
             }
+            ir.pnifox.desktop.core.WindowsSecurityHelper.restoreLinuxOwnerIfRoot(dataDir, stateFile, backupFile)
         }
     }
 

@@ -27,7 +27,9 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import java.security.SecureRandom
+import java.security.cert.CertPathValidatorException
 import java.security.cert.X509Certificate
+import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
@@ -404,10 +406,11 @@ object IranInternetRadarEngine {
     private fun isTlsTrustFailure(ex: Throwable?): Boolean {
         var cur = ex
         while (cur != null) {
-            if (cur is SSLException) return true
+            if (cur is CertPathValidatorException) return true
             val msg = cur.message.orEmpty()
             if (msg.contains("CertPathValidatorException", ignoreCase = true) ||
-                msg.contains("Trust anchor", ignoreCase = true)
+                msg.contains("Trust anchor", ignoreCase = true) ||
+                msg.contains("PKIX path building failed", ignoreCase = true)
             ) {
                 return true
             }
@@ -426,9 +429,12 @@ object IranInternetRadarEngine {
             init(null, arrayOf(trustManager), SecureRandom())
         }
         return base.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
             .sslSocketFactory(sslContext.socketFactory, trustManager)
-            .hostnameVerifier { hostname, _ ->
-                hostname.equals("api.ioda.inetintel.cc.gatech.edu", ignoreCase = true)
+            .hostnameVerifier { hostname, session ->
+                hostname.equals("api.ioda.inetintel.cc.gatech.edu", ignoreCase = true) &&
+                    HttpsURLConnection.getDefaultHostnameVerifier().verify(hostname, session)
             }
             .build()
     }

@@ -21,10 +21,30 @@ object WindowsSecurityHelper {
     /**
      * Restricts NTFS ACLs on sensitive app data directories to the current Windows user only.
      */
+    fun restoreLinuxOwnerIfRoot(vararg files: File) {
+        if (WindowsPrivilegeHelper.isWindows()) return
+        val uidRaw = System.getenv("PKEXEC_UID")?.takeIf { it.isNotBlank() }
+            ?: System.getenv("SUDO_UID")?.takeIf { it.isNotBlank() }
+            ?: return
+        val uid = uidRaw.toIntOrNull()?.takeIf { it > 0 } ?: return
+        val gid = System.getenv("SUDO_GID")?.toIntOrNull()?.takeIf { it > 0 } ?: uid
+        val owner = "$uid:$gid"
+        for (f in files) {
+            if (!f.exists()) continue
+            runCatching {
+                ProcessBuilder("chown", owner, f.absolutePath)
+                    .redirectErrorStream(true)
+                    .start()
+                    .waitFor(3, TimeUnit.SECONDS)
+            }
+        }
+    }
+
     fun hardenDirectoryAcl(dir: File) {
         if (!dir.exists()) dir.mkdirs()
         if (!WindowsPrivilegeHelper.isWindows()) {
             runCatching { ProcessBuilder("chmod", "700", dir.absolutePath).start().waitFor(3, TimeUnit.SECONDS) }
+            restoreLinuxOwnerIfRoot(dir)
             return
         }
         val username = System.getenv("USERNAME")?.takeIf { it.isNotBlank() } ?: return
@@ -86,6 +106,8 @@ object WindowsSecurityHelper {
         val lock = channel.tryLock()
         if (lock == null) {
             runCatching { channel.close() }
+        } else {
+            restoreLinuxOwnerIfRoot(dataDir, lockFile)
         }
         lock
     }.getOrNull()

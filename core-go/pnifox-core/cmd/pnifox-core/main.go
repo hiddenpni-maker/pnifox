@@ -475,7 +475,14 @@ func main() {
 			msg := strings.ToLower(err.Error())
 			return strings.Contains(msg, "connection refused") || strings.Contains(msg, "actively refused")
 		}
-		dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
+		var directCtrlPtr atomic.Pointer[func(network, address string, c syscall.RawConn) error]
+		directControl := func(network, address string, c syscall.RawConn) error {
+			if p := directCtrlPtr.Load(); p != nil && *p != nil {
+				return (*p)(network, address, c)
+			}
+			return nil
+		}
+		dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second, Control: directControl}
 
 		dialDirectAntiDPI := func(dctx context.Context, addr string) (net.Conn, error) {
 			c, err := dialer.DialContext(dctx, "tcp", addr)
@@ -545,9 +552,13 @@ func main() {
 						mCfg := masque.DefaultConfig(id, *masqueEndpoint, *masqueSNI, *masqueTransport, *stunPreamble, fragCfg, log.Printf)
 						mCfg.HandshakeVia = strings.TrimSpace(*handshakeVia)
 						mCfg.GatewayCachePath = strings.TrimSpace(*gatewayCachePath)
+						mCfg.Control = directControl
 						mt, mErr := masque.NewManagedTunnel(ctx, mCfg)
 						if mErr == nil {
 							nativeMasquePtr.Store(mt)
+							if prevFB := directFallbackPtr.Swap(nil); prevFB != nil {
+								_ = prevFB.Close()
+							}
 							log.Printf("[+] native Go MASQUE (%s) + STUN engine ACTIVE (zero Aether dependency)", strings.ToUpper(mt.ActiveTransport()))
 							if *foreignIP {
 								go func(outer *masque.ManagedTunnel) {
@@ -753,7 +764,7 @@ func main() {
 			if tunnelRequired {
 				return nil, fmt.Errorf("udp tunnel unavailable (fail-closed, no direct IP leak)")
 			}
-			d := &net.Dialer{Timeout: 5 * time.Second}
+			d := &net.Dialer{Timeout: 5 * time.Second, Control: directControl}
 			return d.DialContext(dctx, "udp", addr)
 		}
 
@@ -1113,7 +1124,7 @@ func main() {
 			}
 			tunEng = eng
 			if ctrl := tunEng.DirectControl(); ctrl != nil {
-				dialer.Control = ctrl
+				directCtrlPtr.Store(&ctrl)
 			}
 			defer func() {
 				_ = tunEng.Close()

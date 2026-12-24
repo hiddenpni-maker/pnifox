@@ -99,7 +99,7 @@ func extractTLSSNI(data []byte) string {
 				}
 				if nameType == 0x00 && nameLen > 0 {
 					host := strings.TrimSpace(string(data[sniPos : sniPos+nameLen]))
-					if net.ParseIP(host) == nil {
+					if isValidSniffedHost(host) {
 						return host
 					}
 				}
@@ -139,7 +139,7 @@ func extractHTTPHost(data []byte) string {
 				val = h
 			}
 			val = strings.Trim(val, "[]")
-			if val != "" && net.ParseIP(val) == nil {
+			if val != "" && isValidSniffedHost(val) {
 				return val
 			}
 		}
@@ -150,4 +150,23 @@ func extractHTTPHost(data []byte) string {
 // ExtractHostFromPayload exports TLS SNI / HTTP Host sniffing for Layer-3 TUN engines.
 func ExtractHostFromPayload(data []byte) string {
 	return extractHostFromPayload(data)
+}
+
+func isValidSniffedHost(host string) bool {
+	if len(host) == 0 || len(host) > 253 {
+		return false
+	}
+	if host[0] == '.' || host[len(host)-1] == '.' || host[0] == '-' || host[len(host)-1] == '-' {
+		return false
+	}
+	if strings.Contains(host, "..") {
+		return false
+	}
+	for i := 0; i < len(host); i++ {
+		c := host[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-') {
+			return false
+		}
+	}
+	return net.ParseIP(host) == nil
 }

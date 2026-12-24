@@ -72,6 +72,28 @@ class LocalDpiDesyncServer(
     }
 
     private val dohClient = OkHttpClient.Builder()
+        .socketFactory(object : javax.net.SocketFactory() {
+            private val delegate = getDefault()
+            private fun protect(sock: Socket): Socket {
+                protectTcpSocket?.invoke(sock)
+                return sock
+            }
+            override fun createSocket(): Socket = protect(delegate.createSocket())
+            override fun createSocket(host: String, port: Int): Socket =
+                protect(Socket()).apply { connect(InetSocketAddress(host, port), 3_000) }
+            override fun createSocket(host: String, port: Int, localHost: InetAddress, localPort: Int): Socket =
+                protect(Socket()).apply {
+                    bind(InetSocketAddress(localHost, localPort))
+                    connect(InetSocketAddress(host, port), 3_000)
+                }
+            override fun createSocket(host: InetAddress, port: Int): Socket =
+                protect(Socket()).apply { connect(InetSocketAddress(host, port), 3_000) }
+            override fun createSocket(address: InetAddress, port: Int, localAddress: InetAddress, localPort: Int): Socket =
+                protect(Socket()).apply {
+                    bind(InetSocketAddress(localAddress, localPort))
+                    connect(InetSocketAddress(address, port), 3_000)
+                }
+        })
         .connectTimeout(3, TimeUnit.SECONDS)
         .readTimeout(3, TimeUnit.SECONDS)
         .callTimeout(4, TimeUnit.SECONDS)

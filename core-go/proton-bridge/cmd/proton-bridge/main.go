@@ -493,19 +493,28 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 	var lastPeer *net.UDPAddr
 
 	var connMu sync.Mutex
+	var reconnMu sync.Mutex
+	var writeMu sync.Mutex
 	curConn, curW, curR := tc, fw, fr
 
-	reconnect := func() error {
+	reconnect := func(failedConn net.Conn) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		reconnMu.Lock()
+		defer reconnMu.Unlock()
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		connMu.Lock()
-		defer connMu.Unlock()
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if curConn != failedConn {
+			connMu.Unlock()
+			return nil
 		}
-		if curConn != nil {
-			_ = curConn.Close()
+		old := curConn
+		connMu.Unlock()
+		if old != nil {
+			_ = old.Close()
 		}
 		nc, nw, nr, err := dialTLS(ctx)
 		if err != nil {
@@ -515,7 +524,9 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 			_ = nc.Close()
 			return ctx.Err()
 		}
+		connMu.Lock()
 		curConn, curW, curR = nc, nw, nr
+		connMu.Unlock()
 		return nil
 	}
 
@@ -543,18 +554,24 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 			peerMu.Unlock()
 
 			connMu.Lock()
-			w := curW
+			c, w := curConn, curW
 			connMu.Unlock()
-			if err := w.WritePacket(buf[:n]); err != nil {
+			writeMu.Lock()
+			err = w.WritePacket(buf[:n])
+			writeMu.Unlock()
+			if err != nil {
 				fmt.Fprintf(os.Stderr, "[stealth-tx-err] %s: %v\n", target, err)
-				if recErr := reconnect(); recErr == nil {
+				if recErr := reconnect(c); recErr == nil {
 					connMu.Lock()
-					_ = curW.WritePacket(buf[:n])
+					nw := curW
 					connMu.Unlock()
+					writeMu.Lock()
+					_ = nw.WritePacket(buf[:n])
+					writeMu.Unlock()
 				}
 			} else {
 				txCount++
-				if txCount <= 20 {
+				if txCount <= 20 && n > 0 {
 					fmt.Fprintf(os.Stderr, "[stealth-tx] %s pkt#%d len=%d wgType=%d\n", target, txCount, n, buf[0])
 				}
 			}
@@ -565,7 +582,7 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 		buf := make([]byte, 65535)
 		for {
 			connMu.Lock()
-			r := curR
+			c, r := curConn, curR
 			connMu.Unlock()
 			n, err := r.ReadPacket(buf)
 			if err != nil {
@@ -574,11 +591,11 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 				}
 				fmt.Fprintf(os.Stderr, "[stealth-rx-err] %s: %v\n", target, err)
 				time.Sleep(500 * time.Millisecond)
-				_ = reconnect()
+				_ = reconnect(c)
 				continue
 			}
 			rxCount++
-			if rxCount <= 20 {
+			if rxCount <= 20 && n > 0 {
 				fmt.Fprintf(os.Stderr, "[stealth-rx] %s pkt#%d len=%d wgType=%d\n", target, rxCount, n, buf[0])
 			}
 			peerMu.RLock()

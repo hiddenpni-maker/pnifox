@@ -2254,6 +2254,7 @@ class NativeProcessManager @Inject constructor(
         password: String,
         totp: String = "",
         activeSocksPort: Int = 0,
+        activeSection: ir.pnifox.core.model.ActiveSectionEngine? = null,
     ): Result<ir.pnifox.core.model.ProtonAccountStatus> = withContext(Dispatchers.IO) {
         val bridgeBin = File(nativeDir, "libprotonbridge.so")
         if (!bridgeBin.exists()) return@withContext Result.failure(IllegalStateException("libprotonbridge.so not found"))
@@ -2269,14 +2270,25 @@ class NativeProcessManager @Inject constructor(
         try {
             var apiProxyArg = ""
 
-            // Priority 1: Reuse already-connected PNIFOX tunnel (OpenRung, Unblock, Firefox, PNIFOX Core, Servers, MHR)
-            if (activeSocksPort > 0) {
+            // Priority 1: Reuse already-connected PNIFOX tunnel (skip DNS-only modes that don't unblock Proton API)
+            val isDnsOnlyActive = activeSection == ir.pnifox.core.model.ActiveSectionEngine.DNS_CHANGER ||
+                activeSection == ir.pnifox.core.model.ActiveSectionEngine.LOCAL_DPI_DESYNC
+            if (activeSocksPort > 0 && !isDnsOnlyActive) {
                 val alive = runCatching {
                     java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", activeSocksPort), 300) }
                     true
                 }.getOrDefault(false)
                 if (alive) {
-                    apiProxyArg = "socks5://127.0.0.1:$activeSocksPort"
+                    val sUser = LocalSocksSessionAuth.activeUser
+                    val sPass = LocalSocksSessionAuth.activePass
+                    val authPrefix = if (!sUser.isNullOrBlank() && !sPass.isNullOrBlank()) {
+                        val u = java.net.URLEncoder.encode(sUser, "UTF-8")
+                        val p = java.net.URLEncoder.encode(sPass, "UTF-8")
+                        "$u:$p@"
+                    } else {
+                        ""
+                    }
+                    apiProxyArg = "socks5://${authPrefix}127.0.0.1:$activeSocksPort"
                     logs.append("Proton", LogLevel.INFO, "Proton login using active tunnel on 127.0.0.1:$activeSocksPort")
                 }
             }
@@ -3013,6 +3025,9 @@ class NativeProcessManager @Inject constructor(
             "libtor.so",
             "liblyrebird.so",
             "libxray.so",
+            "libopenrung.so",
+            "libprotonbridge.so",
+            "liboperaproxy.so",
         )
     }
 }

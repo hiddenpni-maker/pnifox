@@ -9,6 +9,7 @@ import (
 	"net"
 	"sort"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/quic-go/quic-go"
@@ -39,6 +40,18 @@ func ScanH3Endpoints(
 	id *identity.Identity,
 	sni string,
 	stunCfg antidpi.STUNPreambleConfig,
+	maxProbes, targetCount, concurrency int,
+	perProbeTimeout time.Duration,
+) []QUICCandidate {
+	return ScanH3EndpointsWithControl(ctx, id, sni, stunCfg, nil, maxProbes, targetCount, concurrency, perProbeTimeout)
+}
+
+func ScanH3EndpointsWithControl(
+	ctx context.Context,
+	id *identity.Identity,
+	sni string,
+	stunCfg antidpi.STUNPreambleConfig,
+	control func(network, address string, c syscall.RawConn) error,
 	maxProbes, targetCount, concurrency int,
 	perProbeTimeout time.Duration,
 ) []QUICCandidate {
@@ -87,7 +100,7 @@ func ScanH3Endpoints(
 					return
 				default:
 				}
-				if rtt, ok := probeQUICEndpoint(scanCtx, ep, sni, clientCert, stunCfg, perProbeTimeout); ok {
+				if rtt, ok := probeQUICEndpoint(scanCtx, ep, sni, clientCert, id.MasquePeerPubKey, stunCfg, control, perProbeTimeout); ok {
 					mu.Lock()
 					results = append(results, QUICCandidate{Endpoint: ep, RTT: rtt})
 					done := len(results) >= targetCount
@@ -112,15 +125,23 @@ func probeQUICEndpoint(
 	ctx context.Context,
 	endpoint, sni string,
 	clientCert tls.Certificate,
+	peerPubKey string,
 	stunCfg antidpi.STUNPreambleConfig,
+	control func(network, address string, c syscall.RawConn) error,
 	timeout time.Duration,
 ) (time.Duration, bool) {
 	remoteUDP, err := net.ResolveUDPAddr("udp4", endpoint)
 	if err != nil {
 		return 0, false
 	}
-	udpConn, err := net.ListenUDP("udp4", nil)
+	lc := net.ListenConfig{Control: control}
+	lpConn, err := lc.ListenPacket(ctx, "udp4", ":0")
 	if err != nil {
+		return 0, false
+	}
+	udpConn, ok := lpConn.(*net.UDPConn)
+	if !ok {
+		_ = lpConn.Close()
 		return 0, false
 	}
 	defer udpConn.Close()
@@ -135,13 +156,18 @@ func probeQUICEndpoint(
 	}
 	defer qTr.Close()
 
+	peerVerifier, pinErr := makePeerPubKeyVerifierStrict(peerPubKey)
+	if pinErr != nil {
+		return 0, false
+	}
 	tlsCfg := &tls.Config{
-		ServerName:         sni,
-		Certificates:       []tls.Certificate{clientCert},
-		NextProtos:         []string{http3.NextProtoH3},
-		MinVersion:         tls.VersionTLS13,
-		InsecureSkipVerify: true,
-		CurvePreferences:   []tls.CurveID{tls.CurveP256, tls.CurveP384, tls.CurveP521},
+		ServerName:            sni,
+		Certificates:          []tls.Certificate{clientCert},
+		NextProtos:            []string{http3.NextProtoH3},
+		MinVersion:            tls.VersionTLS13,
+		InsecureSkipVerify:    true,
+		VerifyPeerCertificate: peerVerifier,
+		CurvePreferences:      []tls.CurveID{tls.CurveP256, tls.CurveP384, tls.CurveP521},
 	}
 	quicCfg := &quic.Config{
 		EnableDatagrams:      true,

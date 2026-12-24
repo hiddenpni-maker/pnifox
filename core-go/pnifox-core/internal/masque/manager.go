@@ -138,7 +138,7 @@ func (m *ManagedTunnel) connectH3Best(ctx context.Context) error {
 		return fmt.Errorf("all inner MiM H3 edges failed: %w", lastErr)
 	}
 
-	cands := ScanH3Endpoints(ctx, cfg.Identity, cfg.SNI, cfg.STUNPreamble, 24, 3, 8, 3000*time.Millisecond)
+	cands := ScanH3EndpointsWithControl(ctx, cfg.Identity, cfg.SNI, cfg.STUNPreamble, cfg.Control, 24, 3, 8, 3000*time.Millisecond)
 	if len(cands) == 0 {
 		return fmt.Errorf("no reachable QUIC H3 endpoint across MASQUE ports")
 	}

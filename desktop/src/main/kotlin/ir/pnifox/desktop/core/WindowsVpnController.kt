@@ -224,6 +224,7 @@ class WindowsVpnController(
         section: ActiveSectionEngine,
         fastScan: Boolean = false,
         forceFreshScan: Boolean = false,
+        fromAutoRecovery: Boolean = false,
     ) {
         store.updateAppSettings { it.copy(activeSection = section) }
         val persisted = store.stateFlow.value
@@ -296,8 +297,9 @@ class WindowsVpnController(
                 if (section != ActiveSectionEngine.FIREFOX_VPN) {
                     killOrphanedFirefoxWindows()
                 }
-                val gatewaySocksPort = resolveGatewaySocksPort(aether.localSocksPort, mhr)
-                val gatewayHttpPort = resolveGatewayHttpPort(app.httpProxyPort, gatewaySocksPort, mhr)
+                val reserveFirefoxPanel = section == ActiveSectionEngine.FIREFOX_VPN
+                val gatewaySocksPort = resolveGatewaySocksPort(aether.localSocksPort, mhr, reserveFirefoxPanel)
+                val gatewayHttpPort = resolveGatewayHttpPort(app.httpProxyPort, gatewaySocksPort, mhr, reserveFirefoxPanel)
                 val internalSocksPort = when (section) {
                     ActiveSectionEngine.MHR -> {
                         val safeMhrHttp = mhr.listenPort.coerceIn(1024, 65535)
@@ -593,7 +595,7 @@ class WindowsVpnController(
                     logs.append("Controller", LogLevel.ERROR, "Core failed: ${lastLogLine.ifBlank { err.toString() }}")
                     disconnectSync(updateState = false)
                     emitTunnelError(section, err)
-                    if (!fastScan && !userRequestedDisconnect && app.autoReconnectOnNetworkChange && isRetryableConnectionError(err)) {
+                    if (!fromAutoRecovery && !fastScan && !userRequestedDisconnect && app.autoReconnectOnNetworkChange && isRetryableConnectionError(err)) {
                         scheduleAutoRecovery(section, lastLogLine.ifBlank { err.toString() })
                     }
                     return@withLock
@@ -674,6 +676,10 @@ class WindowsVpnController(
                     }
                     gatewayFile.writeText(gatewayJson, Charsets.UTF_8)
 
+                    if (userRequestedDisconnect) {
+                        disconnectSync(updateState = false)
+                        return@withLock
+                    }
                     val gwProc = ProcessBuilder(sbExe.absolutePath, "run", "-c", gatewayFile.absolutePath)
                         .directory(sbExe.parentFile)
                         .redirectErrorStream(true)
@@ -712,6 +718,10 @@ class WindowsVpnController(
                             logs.append(gwTag, LogLevel.ERROR, "Gateway failed: ${gwErr.reasonEn}")
                             disconnectSync(updateState = false)
                             emitTunnelError(section, gwErr)
+                            return@withLock
+                        }
+                        if (userRequestedDisconnect) {
+                            disconnectSync(updateState = false)
                             return@withLock
                         }
                         activeHttpGatewayPort = gatewayHttpPort
@@ -2098,7 +2108,7 @@ class WindowsVpnController(
                             connectJob.set(
                                 scope.launch {
                                     runCatching { prev?.join() }
-                                    executeConnection(section, forceFreshScan = true)
+                                    executeConnection(section, forceFreshScan = true, fromAutoRecovery = true)
                                 },
                             )
                             return@launch
@@ -2150,7 +2160,7 @@ class WindowsVpnController(
                 if (section == ActiveSectionEngine.AETHER) {
                     resetAutoCachedEndpointIfUnpinned()
                 }
-                executeConnection(section, forceFreshScan = true)
+                executeConnection(section, forceFreshScan = true, fromAutoRecovery = true)
                 if (_tunnelState.value is TunnelState.Connected) return@launch
                 if (attempt >= 5) {
                     logs.append("Watchdog", LogLevel.WARN, "Paused auto-retries after 5 attempts; will auto-retry when network changes.")
@@ -3359,17 +3369,17 @@ class WindowsVpnController(
         }
     }
 
-    private fun resolveGatewaySocksPort(configured: Int, mhr: MhrSettings): Int {
+    private fun resolveGatewaySocksPort(configured: Int, mhr: MhrSettings, reserveFirefoxPanel: Boolean = false): Int {
         var port = configured.coerceIn(1024, 65535)
-        while (port == 19090 || port == mhr.listenPort || port == mhr.socks5Port) {
+        while (port == 19090 || port == mhr.listenPort || port == mhr.socks5Port || (reserveFirefoxPanel && port == 10820)) {
             port++
         }
         return port
     }
 
-    private fun resolveGatewayHttpPort(configuredHttp: Int, socksPort: Int, mhr: MhrSettings): Int {
+    private fun resolveGatewayHttpPort(configuredHttp: Int, socksPort: Int, mhr: MhrSettings, reserveFirefoxPanel: Boolean = false): Int {
         var port = configuredHttp.coerceIn(1024, 65535)
-        while (port == socksPort || port == 19090 || port == mhr.listenPort || port == mhr.socks5Port) {
+        while (port == socksPort || port == 19090 || port == mhr.listenPort || port == mhr.socks5Port || (reserveFirefoxPanel && port == 10820)) {
             port++
         }
         return port

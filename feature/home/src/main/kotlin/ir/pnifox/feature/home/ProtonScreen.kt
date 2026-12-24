@@ -196,8 +196,9 @@ class ProtonViewModel @Inject constructor(
         if (auxFlow.value.isLoggingIn) return
         viewModelScope.launch {
             auxFlow.update { it.copy(isLoggingIn = true, loginError = "") }
-            val activePort = (uiState.value.tunnelState as? TunnelState.Connected)?.localSocksPort ?: 0
-            val res = processManager.loginProtonAccount(username, password, totp, activePort)
+            val conn = uiState.value.tunnelState as? TunnelState.Connected
+            val activePort = conn?.localSocksPort ?: 0
+            val res = processManager.loginProtonAccount(username, password, totp, activePort, conn?.section)
             res.fold(
                 onSuccess = { st ->
                     val c = uiState.value.appSettings.protonCountry

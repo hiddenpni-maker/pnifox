@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/quic-go/quic-go"
@@ -62,6 +63,8 @@ type Config struct {
 	CustomTCPDial  func(ctx context.Context, network, addr string) (net.Conn, error)
 	// CustomPacketConn optionally overrides the UDP PacketConn for MASQUE HTTP/3 (used by MASQUE-in-MASQUE).
 	CustomPacketConn func(ctx context.Context, remoteAddr *net.UDPAddr) (net.PacketConn, error)
+	// Control optionally binds outbound MASQUE sockets directly to the physical NIC (prevents --tun routing loops).
+	Control          func(network, address string, c syscall.RawConn) error
 	// GatewayCachePath optionally caches the last fast-working outer MASQUE edge+port for <500ms reconnect.
 	GatewayCachePath string
 	Logf           func(format string, args ...any)
@@ -181,9 +184,15 @@ func Connect(ctx context.Context, cfg Config) (*Tunnel, error) {
 		}
 	}
 	if rawPktConn == nil {
-		uConn, lErr := net.ListenUDP(udpNetwork, nil)
+		lc := net.ListenConfig{Control: cfg.Control}
+		lpConn, lErr := lc.ListenPacket(ctx, udpNetwork, ":0")
 		if lErr != nil {
 			return nil, fmt.Errorf("masque: listen udp: %w", lErr)
+		}
+		uConn, ok := lpConn.(*net.UDPConn)
+		if !ok {
+			_ = lpConn.Close()
+			return nil, errors.New("masque: unexpected non-UDP packet conn")
 		}
 		_ = uConn.SetReadBuffer(4 * 1024 * 1024)
 		_ = uConn.SetWriteBuffer(4 * 1024 * 1024)
@@ -200,14 +209,20 @@ func Connect(ctx context.Context, cfg Config) (*Tunnel, error) {
 		ConnectionIDLength: DefaultQUICConnIDLen,
 	}
 
+	peerVerifier, pinErr := makePeerPubKeyVerifierStrict(cfg.Identity.MasquePeerPubKey)
+	if pinErr != nil {
+		_ = qTr.Close()
+		_ = udpConn.Close()
+		return nil, pinErr
+	}
 	tlsCfg := &tls.Config{
-		ServerName:         sni,
-		Certificates:       []tls.Certificate{clientCert},
-		NextProtos:         []string{http3.NextProtoH3},
-		MinVersion:         tls.VersionTLS13,
+		ServerName:            sni,
+		Certificates:          []tls.Certificate{clientCert},
+		NextProtos:            []string{http3.NextProtoH3},
+		MinVersion:            tls.VersionTLS13,
 		InsecureSkipVerify:    true, // Cloudflare MASQUE uses enrolled SPKI pinning instead of WebPKI
-		VerifyPeerCertificate: makePeerPubKeyVerifier(cfg.Identity.MasquePeerPubKey), // Cloudflare MASQUE uses custom peer SPKI pinning rather than WebPKI
-		CurvePreferences:   []tls.CurveID{tls.CurveP256, tls.CurveP384, tls.CurveP521},
+		VerifyPeerCertificate: peerVerifier,
+		CurvePreferences:      []tls.CurveID{tls.CurveP256, tls.CurveP384, tls.CurveP521},
 	}
 
 	initPktSize := uint16(DefaultQUICInitialPacketSize)
@@ -320,8 +335,10 @@ func Connect(ctx context.Context, cfg Config) (*Tunnel, error) {
 	var migUDP net.PacketConn
 	var migTr *quic.Transport
 	if usingHandshakeVia {
-		directUDP, dErr := net.ListenUDP(udpNetwork, nil)
-		if dErr == nil {
+		migLC := net.ListenConfig{Control: cfg.Control}
+		lpMig, dErr := migLC.ListenPacket(ctx, udpNetwork, ":0")
+		directUDP, okMig := lpMig.(*net.UDPConn)
+		if dErr == nil && okMig {
 			_ = directUDP.SetReadBuffer(4 * 1024 * 1024)
 			_ = directUDP.SetWriteBuffer(4 * 1024 * 1024)
 			var directPC net.PacketConn = directUDP
@@ -358,11 +375,19 @@ func Connect(ctx context.Context, cfg Config) (*Tunnel, error) {
 				_ = tr2.Close()
 				_ = directUDP.Close()
 			}
+		} else if lpMig != nil {
+			_ = lpMig.Close()
 		}
 	}
 
 	localAddrs, err := parseLocalAddresses(cfg.Identity.IPv4, cfg.Identity.IPv6)
 	if err != nil {
+		if migTr != nil {
+			_ = migTr.Close()
+		}
+		if migUDP != nil {
+			_ = migUDP.Close()
+		}
 		_ = qConn.CloseWithError(0, "invalid local addresses")
 		_ = qTr.Close()
 		_ = udpConn.Close()
@@ -372,6 +397,12 @@ func Connect(ctx context.Context, cfg Config) (*Tunnel, error) {
 
 	tunDev, tnet, err := netstack.CreateNetTUN(localAddrs, dnsAddrs, mtu)
 	if err != nil {
+		if migTr != nil {
+			_ = migTr.Close()
+		}
+		if migUDP != nil {
+			_ = migUDP.Close()
+		}
 		_ = qConn.CloseWithError(0, "netstack init failed")
 		_ = qTr.Close()
 		_ = udpConn.Close()

@@ -522,8 +522,9 @@ object ConfigBuilders {
                 else -> listOf(txt)
             }
         }
-        if (ipArr != null && cleanIps.isNullOrEmpty() && domArr == null) return null
-        if (domArr != null && cleanDomains.isNullOrEmpty() && ipArr == null) return null
+        if ((ipArr != null && cleanIps.isNullOrEmpty()) || (domArr != null && cleanDomains.isNullOrEmpty())) {
+            return null
+        }
 
         return buildJsonObject {
             for ((k, v) in rule) {

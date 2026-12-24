@@ -44,9 +44,34 @@ type Exit struct {
 	closeOnce sync.Once
 }
 
+var (
+	psiphonStartMu sync.Mutex
+	psiphonActive  atomic.Bool
+)
+
 // Start launches an embedded Psiphon controller chained through cfg.UpstreamDial (outer MASQUE)
 // and waits until a clean foreign-IP tunnel and local SOCKS5 port are ready.
 func Start(ctx context.Context, cfg Config) (*Exit, error) {
+	psiphonStartMu.Lock()
+	if psiphonActive.Load() {
+		psiphonStartMu.Unlock()
+		return nil, errors.New("psiphon-exit: another embedded Psiphon controller is already active")
+	}
+	psiphonActive.Store(true)
+	released := false
+	releaseActive := func() {
+		if !released {
+			released = true
+			psiphonActive.Store(false)
+		}
+	}
+	psiphonStartMu.Unlock()
+	defer func() {
+		// Release only if controller goroutine was not started.
+		if !released {
+			// Caller clears `released = true` right before launching controller goroutine.
+		}
+	}()
 	logf := cfg.Logf
 	if logf == nil {
 		logf = func(string, ...any) {}
@@ -57,9 +82,11 @@ func Start(ctx context.Context, cfg Config) (*Exit, error) {
 	}
 	absDataDir, err := filepath.Abs(dataDir)
 	if err != nil {
+		releaseActive()
 		return nil, fmt.Errorf("psiphon-exit: resolve data dir: %w", err)
 	}
 	if err := os.MkdirAll(absDataDir, 0o700); err != nil {
+		releaseActive()
 		return nil, fmt.Errorf("psiphon-exit: create data dir: %w", err)
 	}
 	timeout := cfg.ConnectTimeout
@@ -91,12 +118,15 @@ func Start(ctx context.Context, cfg Config) (*Exit, error) {
 			logf("[psiphon-exit] internal MASQUE SOCKS5 bridge listening on %s", addr)
 		case bErr := <-bridgeErr:
 			cancel()
+			releaseActive()
 			return nil, fmt.Errorf("psiphon-exit: start MASQUE bridge: %w", bErr)
 		case <-time.After(3 * time.Second):
 			cancel()
+			releaseActive()
 			return nil, errors.New("psiphon-exit: timed out starting internal MASQUE bridge")
 		case <-ctx.Done():
 			cancel()
+			releaseActive()
 			return nil, ctx.Err()
 		}
 	}
@@ -123,6 +153,7 @@ func Start(ctx context.Context, cfg Config) (*Exit, error) {
 	cfgBytes, err := json.Marshal(rawCfg)
 	if err != nil {
 		cancel()
+		releaseActive()
 		return nil, fmt.Errorf("psiphon-exit: marshal config: %w", err)
 	}
 
@@ -168,32 +199,39 @@ func Start(ctx context.Context, cfg Config) (*Exit, error) {
 		}
 	})); err != nil {
 		cancel()
+		releaseActive()
 		return nil, fmt.Errorf("psiphon-exit: set notice writer: %w", err)
 	}
 
 	pCfg, err := psiphon.LoadConfig(cfgBytes)
 	if err != nil {
 		cancel()
+		releaseActive()
 		return nil, fmt.Errorf("psiphon-exit: load config: %w", err)
 	}
 	if err := pCfg.Commit(true); err != nil {
 		cancel()
+		releaseActive()
 		return nil, fmt.Errorf("psiphon-exit: commit config: %w", err)
 	}
 	if err := psiphon.OpenDataStore(pCfg); err != nil {
 		cancel()
+		releaseActive()
 		return nil, fmt.Errorf("psiphon-exit: open datastore: %w", err)
 	}
 	controller, err := psiphon.NewController(pCfg)
 	if err != nil {
 		psiphon.CloseDataStore()
 		cancel()
+		releaseActive()
 		return nil, fmt.Errorf("psiphon-exit: new controller: %w", err)
 	}
 
 	done := make(chan struct{})
+	released = true // Ownership transfers to goroutine below (released after CloseDataStore)
 	go func() {
 		defer close(done)
+		defer psiphonActive.Store(false)
 		defer psiphon.CloseDataStore()
 		controller.Run(runCtx)
 	}()

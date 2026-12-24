@@ -414,6 +414,12 @@ func DialViaSocks5(ctx context.Context, proxyAddr, targetAddr string) (net.Conn,
 
 // DialViaHTTPConnect establishes a TCP tunnel through an upstream HTTP CONNECT proxy (e.g. Opera VPN).
 func DialViaHTTPConnect(ctx context.Context, proxyAddr, targetAddr string) (net.Conn, error) {
+	for i := 0; i < len(targetAddr); i++ {
+		c := targetAddr[i]
+		if c <= 0x20 || c == 0x7f {
+			return nil, fmt.Errorf("upstream http connect: invalid control/whitespace char in target")
+		}
+	}
 	d := &net.Dialer{Timeout: 10 * time.Second}
 	conn, err := d.DialContext(ctx, "tcp", proxyAddr)
 	if err != nil {
