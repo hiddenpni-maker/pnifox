@@ -654,7 +654,7 @@ class HomeViewModel @Inject constructor(
                     noizeProfile = profile.recommendedNoiseProfile,
                     echEnabled = profile.recommendedEch,
                     quicV2Enabled = profile.recommendedQuicV2,
-                    fragmentEnabled = if (goal == ScenarioGoalId.VOICE_CALL_UDP) true else it.fragmentEnabled,
+                    fragmentEnabled = if (profile.id == ScenarioGoalId.VOICE_CALL_UDP) true else it.fragmentEnabled,
                 )
             }
             preferencesRepo.updateGamingSettings {
