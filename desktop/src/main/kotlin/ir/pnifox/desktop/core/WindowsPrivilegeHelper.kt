@@ -75,7 +75,11 @@ object WindowsPrivilegeHelper {
         val cmd = info.command().orElse(null)
             ?: error("Unable to locate current pnifox executable path")
         val existingArgs = info.arguments().orElse(emptyArray()).toList()
-        val args = (existingArgs + extraArgs + "--elevated-attempt").distinct()
+        val args = if (existingArgs.contains("--elevated-attempt")) {
+            existingArgs + extraArgs
+        } else {
+            existingArgs + extraArgs + "--elevated-attempt"
+        }
         val workDir = File(System.getProperty("user.dir")).absolutePath
         if (!isWindows()) {
             val envArgs = buildList {

@@ -1637,7 +1637,7 @@ fun SettingsDesktopTab(
                             .map { it.info().command().orElse("") }
                             .filter { it.isNotBlank() }
                             .map { java.io.File(it).name }
-                            .filter { it.endsWith(".exe", ignoreCase = true) }
+                            .filter { if (WindowsPrivilegeHelper.isWindows()) it.endsWith(".exe", ignoreCase = true) else it.isNotBlank() }
                             .distinct()
                             .sorted()
                             .toList()

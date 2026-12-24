@@ -2077,7 +2077,8 @@ class WindowsVpnController(
                 val gwDead = expectedGateway && (gatewayProcess?.let { !it.isAlive } ?: false)
                 val bridgeDead = expectedBridge && (firefoxBridgeProcess?.let { !it.isAlive } ?: false)
                 val secDead = secondaryProcess?.let { !it.isAlive } ?: false
-                if (coreDead || gwDead || bridgeDead || secDead) {
+                val extraDead = extraDnsttProcesses.any { !it.isAlive }
+                if (coreDead || gwDead || bridgeDead || secDead || extraDead) {
                     logs.append("Watchdog", LogLevel.WARN, "Core/Gateway process exited unexpectedly — auto-reconnecting...")
                     if (section == ActiveSectionEngine.AETHER) {
                         resetAutoCachedEndpointIfUnpinned()
@@ -2492,19 +2493,27 @@ class WindowsVpnController(
             val orReader = orProc.inputStream.bufferedReader()
             var orReadyLine: String? = null
             val orDeadline = System.currentTimeMillis() + 30_000L
-            while (System.currentTimeMillis() < orDeadline) {
-                val ln = runCatching { orReader.readLine() }.getOrNull() ?: break
-                val t = ln.trim()
-                if (t.isEmpty()) continue
-                logs.append("Proton-OpenRung", LogLevel.INFO, t)
-                if (t.startsWith("{") && t.endsWith("}")) {
-                    if (t.contains("\"status\":\"ready\"") || t.contains("\"status\": \"ready\"")) {
-                        orReadyLine = t
-                        break
-                    } else if (t.contains("\"status\":\"error\"") || t.contains("\"status\": \"error\"")) {
-                        break
+            val orReadWatchdog = scope.launch {
+                delay(32_000L)
+                if (orProc.isAlive) killProcessTree(orProc)
+            }
+            try {
+                while (System.currentTimeMillis() < orDeadline) {
+                    val ln = runCatching { orReader.readLine() }.getOrNull() ?: break
+                    val t = ln.trim()
+                    if (t.isEmpty()) continue
+                    logs.append("Proton-OpenRung", LogLevel.INFO, t)
+                    if (t.startsWith("{") && t.endsWith("}")) {
+                        if (t.contains("\"status\":\"ready\"") || t.contains("\"status\": \"ready\"")) {
+                            orReadyLine = t
+                            break
+                        } else if (t.contains("\"status\":\"error\"") || t.contains("\"status\": \"error\"")) {
+                            break
+                        }
                     }
                 }
+            } finally {
+                orReadWatchdog.cancel()
             }
             if (orReadyLine == null || !orCfgFile.exists()) {
                 killProcessTree(orProc)
@@ -2579,18 +2588,26 @@ class WindowsVpnController(
         val reader = bridgeProc.inputStream.bufferedReader()
         var jsonLine: String? = null
         val deadline = System.currentTimeMillis() + 30_000L
-        while (System.currentTimeMillis() < deadline) {
-            val line = runCatching { reader.readLine() }.getOrNull() ?: break
-            val trimmed = line.trim()
-            if (trimmed.isEmpty()) continue
-            logs.append("Proton", LogLevel.INFO, trimmed)
-            if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
-                jsonLine = trimmed
-                if (trimmed.contains("\"status\":\"ready\"") || trimmed.contains("\"status\": \"ready\"") ||
-                    trimmed.contains("\"status\":\"error\"") || trimmed.contains("\"status\": \"error\"")) {
-                    break
+        val bridgeReadWatchdog = scope.launch {
+            delay(32_000L)
+            if (bridgeProc.isAlive) killProcessTree(bridgeProc)
+        }
+        try {
+            while (System.currentTimeMillis() < deadline) {
+                val line = runCatching { reader.readLine() }.getOrNull() ?: break
+                val trimmed = line.trim()
+                if (trimmed.isEmpty()) continue
+                logs.append("Proton", LogLevel.INFO, trimmed)
+                if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+                    jsonLine = trimmed
+                    if (trimmed.contains("\"status\":\"ready\"") || trimmed.contains("\"status\": \"ready\"") ||
+                        trimmed.contains("\"status\":\"error\"") || trimmed.contains("\"status\": \"error\"")) {
+                        break
+                    }
                 }
             }
+        } finally {
+            bridgeReadWatchdog.cancel()
         }
 
         val parsed = jsonLine?.let {

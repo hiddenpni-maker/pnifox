@@ -85,13 +85,9 @@ class WindowsStore(
             changed = true
         }
         if (!migrated.h3FirewallDefaultMigrated) {
-            migrated = migrated.copy(
-                h3FirewallDefaultMigrated = true,
-                aetherSettings = migrated.aetherSettings.copy(
-                    masqueTransport = MasqueTransport.HTTP3,
-                    noizeProfile = if (migrated.aetherSettings.noizeProfile == AetherNoizeProfile.OFF) AetherNoizeProfile.FIREWALL else migrated.aetherSettings.noizeProfile,
-                ),
-            )
+            // Non-forced policy: preserve existing users' explicit transport (e.g. HTTP/2) and noize choices;
+            // adaptive fallback picks the best reachable path automatically on Iran networks.
+            migrated = migrated.copy(h3FirewallDefaultMigrated = true)
             changed = true
         }
         if (changed) {

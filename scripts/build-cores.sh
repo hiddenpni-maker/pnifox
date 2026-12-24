@@ -13,7 +13,7 @@ export CGO_LDFLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 ${C
 # Remove any legacy pni-core.aar so ca.psiphon.aar has exclusive ownership of go.Seq + libgojni.so
 rm -f "$ROOT_DIR/app/libs/pni-core.aar" "$ROOT_DIR/app/libs/pni-core-sources.jar"
 
-echo "[1/2] Building libxray.so (Xray + SNI Spoof standalone binary)..."
+echo "[1/5] Building libxray.so (Xray + SNI Spoof standalone binary)..."
 cd "$ROOT_DIR/core-go/xray-scanner"
 go mod tidy
 go test -tags PSIPHON_DISABLE_QUIC ./...
@@ -31,7 +31,7 @@ build_xray arm64-v8a arm64 aarch64-linux-android
 build_xray armeabi-v7a arm armv7a-linux-androideabi 7
 build_xray x86_64 amd64 x86_64-linux-android
 
-echo "[2/2] Building libpnisingbox.so (Lantern sing-box-minimal + outline-sdk)..."
+echo "[2/5] Building libpnisingbox.so (Lantern sing-box-minimal + outline-sdk)..."
 cd "$ROOT_DIR/core-go/singbox-lantern"
 go mod tidy
 
@@ -49,7 +49,7 @@ build_sb arm64-v8a arm64 aarch64-linux-android
 build_sb armeabi-v7a arm armv7a-linux-androideabi 7
 build_sb x86_64 amd64 x86_64-linux-android
 
-echo "[3/3] Building libpnifoxcore.so (pnifox-core proprietary Go engine)..."
+echo "[3/5] Building libpnifoxcore.so (pnifox-core proprietary Go engine)..."
 cd "$ROOT_DIR/core-go/pnifox-core"
 go test -tags PSIPHON_DISABLE_QUIC ./...
 
@@ -64,7 +64,7 @@ build_pnifox_core arm64-v8a arm64 aarch64-linux-android
 build_pnifox_core armeabi-v7a arm armv7a-linux-androideabi 7
 build_pnifox_core x86_64 amd64 x86_64-linux-android
 
-echo "[4/4] Building libopenrung.so (OpenRung Bridge for Xray)..."
+echo "[4/5] Building libopenrung.so (OpenRung Bridge for Xray)..."
 cd "$ROOT_DIR/core-go/openrung-bridge"
 go test ./...
 
@@ -99,4 +99,4 @@ build_proton armeabi-v7a arm armv7a-linux-androideabi 7
 build_proton x86_64 amd64 x86_64-linux-android
 
 echo "Done building Go cores!"
-ls -lh "$JNI_OUT"/*/libxray.so "$JNI_OUT"/*/libpnisingbox.so "$JNI_OUT"/*/libpnifoxcore.so
+ls -lh "$JNI_OUT"/*/libxray.so "$JNI_OUT"/*/libpnisingbox.so "$JNI_OUT"/*/libpnifoxcore.so "$JNI_OUT"/*/libopenrung.so "$JNI_OUT"/*/libprotonbridge.so

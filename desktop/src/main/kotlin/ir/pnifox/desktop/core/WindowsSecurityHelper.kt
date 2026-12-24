@@ -87,6 +87,11 @@ object WindowsSecurityHelper {
             "xray-dnschanger.json",
             "singbox-dnstt-ssh.json",
             "xray-dnstt-vless.json",
+            "proton-singbox.json",
+            "openrung-xray.json",
+            "proton-openrung-xray.json",
+            "proton-login-openrung-xray.json",
+            "xray-gaming-dns.json",
             "config.json",
         )
         for (dir in dirs) {
