@@ -3,6 +3,7 @@ package ir.pnifox.core.vpn
 import android.content.Context
 import android.os.Build
 import dagger.hilt.android.qualifiers.ApplicationContext
+import ir.pnifox.core.model.ActiveSectionEngine
 import ir.pnifox.core.model.AetherIdentityTarget
 import ir.pnifox.core.model.AetherProtocol
 import ir.pnifox.core.model.AetherSettings
@@ -2316,9 +2317,9 @@ class NativeProcessManager @Inject constructor(
         try {
             var apiProxyArg = ""
 
-            // Priority 1: Reuse already-connected PNIFOX tunnel (skip DNS-only modes that don't unblock Proton API)
-            val isDnsOnlyActive = activeSection == ir.pnifox.core.model.ActiveSectionEngine.DNS_CHANGER ||
-                activeSection == ir.pnifox.core.model.ActiveSectionEngine.LOCAL_DPI_DESYNC
+            // Priority 1: Reuse already-connected PNIFOX tunnel (skip DNS/Gaming sections which may run DNS-only/DPI-only modes)
+            val isDnsOnlyActive = activeSection == ActiveSectionEngine.DNS ||
+                activeSection == ActiveSectionEngine.GAMING
             if (activeSocksPort > 0 && !isDnsOnlyActive) {
                 val alive = runCatching {
                     java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", activeSocksPort), 300) }
