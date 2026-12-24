@@ -40,6 +40,7 @@ object GlobalDnsCatalog {
         ActiveSectionEngine.OPENRUNG,
         ActiveSectionEngine.FIREFOX_VPN,
         ActiveSectionEngine.PROTON,
+        ActiveSectionEngine.TUNNELBEAR,
         ActiveSectionEngine.SERVER,
         ActiveSectionEngine.MHR,
     )

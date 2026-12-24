@@ -569,6 +569,7 @@ class DesktopStateHolder {
             ActiveSectionEngine.PNIFOX_CORE -> DesktopTab.PNIFOX_CORE
             ActiveSectionEngine.OPENRUNG -> DesktopTab.OPENRUNG
             ActiveSectionEngine.PROTON -> DesktopTab.PROTON
+            ActiveSectionEngine.TUNNELBEAR -> DesktopTab.AETHER
             ActiveSectionEngine.DNS -> DesktopTab.DNS
         }
         selectTab(targetTab)

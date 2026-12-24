@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -50,6 +51,18 @@ func parseList(csv string) []string {
 		}
 	}
 	return out
+}
+
+func startPsiphonWithRegionFallback(ctx context.Context, cfg psiphonexit.Config) (*psiphonexit.Exit, error) {
+	pe, err := psiphonexit.Start(ctx, cfg)
+	if err != nil && errors.Is(err, psiphonexit.ErrRegionUnavailable) && strings.TrimSpace(cfg.Country) != "" {
+		if cfg.Logf != nil {
+			cfg.Logf("[!] psiphon-exit: requested region %q is unavailable in live server list — retrying with AUTO...", strings.ToUpper(strings.TrimSpace(cfg.Country)))
+		}
+		cfg.Country = ""
+		return psiphonexit.Start(ctx, cfg)
+	}
+	return pe, err
 }
 
 func main() {
@@ -405,7 +418,7 @@ func main() {
 				mimTrace.Warp, mimTrace.IP, mimTrace.Colo, mimTrace.Loc, mimTrace.RTT.Milliseconds())
 		}
 		if *foreignIP {
-			pe, pErr := psiphonexit.Start(ctx, psiphonexit.Config{
+			pe, pErr := startPsiphonWithRegionFallback(ctx, psiphonexit.Config{
 				DataDir:        *psiphonCacheDir,
 				Country:        *countryCode,
 				UpstreamDial:   mt.DialContext,
@@ -564,7 +577,7 @@ func main() {
 								go func(outer *masque.ManagedTunnel) {
 									pBackoff := 5 * time.Second
 									for pAttempt := 1; ctx.Err() == nil; pAttempt++ {
-										pe, pErr := psiphonexit.Start(ctx, psiphonexit.Config{
+										pe, pErr := startPsiphonWithRegionFallback(ctx, psiphonexit.Config{
 											DataDir:        *psiphonCacheDir,
 											Country:        *countryCode,
 											UpstreamDial:   outer.DialContext,
@@ -623,7 +636,7 @@ func main() {
 						if *psiphonFallback && attempt >= 2 && fallbackStarted.CompareAndSwap(false, true) {
 							log.Printf("[!] ISP appears to block Cloudflare MASQUE; activating Layer-3 direct Psiphon CDN-fronting fallback...")
 							go func() {
-								fb, fbErr := psiphonexit.Start(ctx, psiphonexit.Config{
+								fb, fbErr := startPsiphonWithRegionFallback(ctx, psiphonexit.Config{
 									DataDir:        *psiphonCacheDir,
 									Country:        *countryCode,
 									UpstreamDial:   nil,

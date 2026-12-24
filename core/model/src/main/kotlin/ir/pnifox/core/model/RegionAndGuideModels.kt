@@ -5,6 +5,7 @@ data class RegionOption(
     val flag: String,
     val nameEn: String,
     val nameFa: String,
+    val psiphonSupported: Boolean = true,
 )
 
 data class UsageGuideCard(
@@ -34,7 +35,7 @@ object PnifoxRegionsCatalog {
         RegionOption("DK", "🇩🇰", "Denmark (DK)", "دانمارک (DK)"),
         RegionOption("BE", "🇧🇪", "Belgium (BE)", "بلژیک (BE)"),
         RegionOption("CA", "🇨🇦", "Canada (CA)", "کانادا (CA)"),
-        RegionOption("AU", "🇦🇺", "Australia (AU)", "استرالیا (AU)"),
+        RegionOption("AU", "🇦🇺", "Australia (AU)", "استرالیا (AU)", psiphonSupported = false),
         RegionOption("JP", "🇯🇵", "Japan (JP)", "ژاپن (JP)"),
         RegionOption("SG", "🇸🇬", "Singapore (SG)", "سنگاپور (SG)"),
         RegionOption("IT", "🇮🇹", "Italy (IT)", "ایتالیا (IT)"),
@@ -42,27 +43,30 @@ object PnifoxRegionsCatalog {
         RegionOption("PL", "🇵🇱", "Poland (PL)", "لهستان (PL)"),
         RegionOption("CZ", "🇨🇿", "Czechia (CZ)", "جمهوری چک (CZ)"),
         RegionOption("RO", "🇷🇴", "Romania (RO)", "رومانی (RO)"),
-        RegionOption("BG", "🇧🇬", "Bulgaria (BG)", "بلغارستان (BG)"),
-        RegionOption("EE", "🇪🇪", "Estonia (EE)", "استونی (EE)"),
-        RegionOption("LT", "🇱🇹", "Lithuania (LT)", "لیتوانی (LT)"),
-        RegionOption("IE", "🇮🇪", "Ireland (IE)", "ایرلند (IE)"),
-        RegionOption("BR", "🇧🇷", "Brazil (BR)", "برزیل (BR)"),
+        RegionOption("BG", "🇧🇬", "Bulgaria (BG)", "بلغارستان (BG)", psiphonSupported = false),
+        RegionOption("EE", "🇪🇪", "Estonia (EE)", "استونی (EE)", psiphonSupported = false),
+        RegionOption("LT", "🇱🇹", "Lithuania (LT)", "لیتوانی (LT)", psiphonSupported = false),
+        RegionOption("IE", "🇮🇪", "Ireland (IE)", "ایرلند (IE)", psiphonSupported = false),
+        RegionOption("BR", "🇧🇷", "Brazil (BR)", "برزیل (BR)", psiphonSupported = false),
         RegionOption("IN", "🇮🇳", "India (IN)", "هند (IN)"),
-        RegionOption("ID", "🇮🇩", "Indonesia (ID)", "اندونزی (ID)"),
-        RegionOption("RS", "🇷🇸", "Serbia (RS)", "صربستان (RS)"),
-        RegionOption("TR", "🇹🇷", "Turkey (TR)", "ترکیه (TR)"),
-        RegionOption("AE", "🇦🇪", "UAE (AE)", "امارات (AE)"),
-        RegionOption("HU", "🇭🇺", "Hungary (HU)", "مجارستان (HU)"),
-        RegionOption("SK", "🇸🇰", "Slovakia (SK)", "اسلواکی (SK)"),
-        RegionOption("LV", "🇱🇻", "Latvia (LV)", "لتونی (LV)"),
-        RegionOption("HR", "🇭🇷", "Croatia (HR)", "کرواسی (HR)"),
-        RegionOption("PT", "🇵🇹", "Portugal (PT)", "پرتغال (PT)"),
-        RegionOption("UA", "🇺🇦", "Ukraine (UA)", "اوکراین (UA)"),
-        RegionOption("MX", "🇲🇽", "Mexico (MX)", "مکزیک (MX)"),
-        RegionOption("KR", "🇰🇷", "South Korea (KR)", "کره جنوبی (KR)"),
-        RegionOption("HK", "🇭🇰", "Hong Kong (HK)", "هنگ‌کنگ (HK)"),
-        RegionOption("NZ", "🇳🇿", "New Zealand (NZ)", "نیوزیلند (NZ)"),
+        RegionOption("ID", "🇮🇩", "Indonesia (ID)", "اندونزی (ID)", psiphonSupported = false),
+        RegionOption("RS", "🇷🇸", "Serbia (RS)", "صربستان (RS)", psiphonSupported = false),
+        RegionOption("TR", "🇹🇷", "Turkey (TR)", "ترکیه (TR)", psiphonSupported = false),
+        RegionOption("AE", "🇦🇪", "UAE (AE)", "امارات (AE)", psiphonSupported = false),
+        RegionOption("HU", "🇭🇺", "Hungary (HU)", "مجارستان (HU)", psiphonSupported = false),
+        RegionOption("SK", "🇸🇰", "Slovakia (SK)", "اسلواکی (SK)", psiphonSupported = false),
+        RegionOption("LV", "🇱🇻", "Latvia (LV)", "لتونی (LV)", psiphonSupported = false),
+        RegionOption("HR", "🇭🇷", "Croatia (HR)", "کرواسی (HR)", psiphonSupported = false),
+        RegionOption("PT", "🇵🇹", "Portugal (PT)", "پرتغال (PT)", psiphonSupported = false),
+        RegionOption("UA", "🇺🇦", "Ukraine (UA)", "اوکراین (UA)", psiphonSupported = false),
+        RegionOption("MX", "🇲🇽", "Mexico (MX)", "مکزیک (MX)", psiphonSupported = false),
+        RegionOption("KR", "🇰🇷", "South Korea (KR)", "کره جنوبی (KR)", psiphonSupported = false),
+        RegionOption("HK", "🇭🇰", "Hong Kong (HK)", "هنگ‌کنگ (HK)", psiphonSupported = false),
+        RegionOption("NZ", "🇳🇿", "New Zealand (NZ)", "نیوزیلند (NZ)", psiphonSupported = false),
     )
+
+    fun sortedForPsiphon(): List<RegionOption> =
+        regions.sortedByDescending { if (it.code == "AUTO") 2 else if (it.psiphonSupported) 1 else 0 }
 
     fun findByCode(code: String): RegionOption =
         regions.firstOrNull { it.code.equals(code.trim(), ignoreCase = true) } ?: regions.first()

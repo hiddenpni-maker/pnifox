@@ -64,8 +64,11 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Storage
@@ -73,13 +76,20 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -135,12 +145,14 @@ import ir.pnifox.core.ui.PnifoxTheme
 import ir.pnifox.core.ui.R as UiR
 import ir.pnifox.core.ui.tr
 import ir.pnifox.core.vpn.AndroidInAppUpdater
+import ir.pnifox.core.vpn.PniVpnService
 import ir.pnifox.core.vpn.VpnController
 import ir.pnifox.feature.dns.DnsRoute
 import ir.pnifox.feature.home.FirefoxVpnRoute
 import ir.pnifox.feature.home.PnifoxCoreRoute
 import ir.pnifox.feature.home.OpenRungRoute
 import ir.pnifox.feature.home.ProtonRoute
+import ir.pnifox.feature.home.TunnelBearRoute
 import ir.pnifox.feature.home.GamingRoute
 import ir.pnifox.feature.home.HomeRoute
 import ir.pnifox.feature.mhr.MhrRoute
@@ -164,8 +176,8 @@ private enum class BottomTab(
     HUB("hub", "Unblock", "رفع فیلتر", Icons.Rounded.Bolt),
     SERVERS("servers", "Servers", "سرورها", Icons.Rounded.Storage),
     DNS("dns", "DNS", "DNS", Icons.Rounded.Dns),
-    SCANNER("scanner", "Scan", "اسکنر", Icons.Rounded.Radar),
     STATS("stats", "Stats", "آمار", Icons.Rounded.BarChart),
+    SETTINGS("settings", "Settings", "تنظیمات", Icons.Rounded.Settings),
 }
 
 private enum class HubSubSection(
@@ -178,6 +190,7 @@ private enum class HubSubSection(
     OPENRUNG("OpenRung", "OpenRung", Icons.Rounded.Public),
     FIREFOX_VPN("Firefox", "فایرفاکس", Icons.Rounded.Public),
     PROTON("Proton", "پروتون VPN", Icons.Rounded.Shield),
+    TUNNELBEAR("TunnelBear", "تانل‌بیر", Icons.Rounded.Lock),
     GAMING("Gaming", "گیمینگ", Icons.Rounded.SportsEsports),
     MHR("MHR", "MHR", Icons.Rounded.Shield),
 }
@@ -191,6 +204,7 @@ class MainActivity : ComponentActivity() {
 
     private var updateDownloadJob: Job? = null
     private var qsTileJumpNonce by mutableIntStateOf(0)
+    private var notifTargetSection by mutableStateOf<ActiveSectionEngine?>(null)
 
     private val notifPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -202,6 +216,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             handleIncomingShareIntent(intent)
             handleQsTilePreferencesIntent(intent)
+            handleNotificationTargetIntent(intent)
         }
         requestNotificationPermissionIfNeeded()
 
@@ -304,6 +319,8 @@ class MainActivity : ComponentActivity() {
                     },
                     qsTileJumpNonce = qsTileJumpNonce,
                     qsTileTargetSection = qsTileTargetSection,
+                    notifTargetSection = notifTargetSection,
+                    onNotifTargetConsumed = { notifTargetSection = null },
                     availableUpdate = availableUpdate,
                     dlState = dlState,
                     onOpenTelegram = { openTelegramAndMarkJoined(appSettings.telegramUrl) },
@@ -422,12 +439,19 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         handleIncomingShareIntent(intent)
         handleQsTilePreferencesIntent(intent)
+        handleNotificationTargetIntent(intent)
     }
 
     private fun handleQsTilePreferencesIntent(intent: Intent?) {
         if (intent?.action == TileService.ACTION_QS_TILE_PREFERENCES) {
             qsTileJumpNonce += 1
         }
+    }
+
+    private fun handleNotificationTargetIntent(intent: Intent?) {
+        val raw = intent?.getStringExtra(PniVpnService.EXTRA_TARGET_SECTION) ?: return
+        val sec = runCatching { ActiveSectionEngine.valueOf(raw) }.getOrNull() ?: return
+        notifTargetSection = sec
     }
 
     private fun requestNotificationPermissionIfNeeded() {
@@ -468,6 +492,8 @@ private fun PnifoxRootScreen(
     onPersistNavigation: (BottomTab, HubSubSection) -> Unit,
     qsTileJumpNonce: Int,
     qsTileTargetSection: ActiveSectionEngine?,
+    notifTargetSection: ActiveSectionEngine?,
+    onNotifTargetConsumed: () -> Unit,
     availableUpdate: AppUpdateInfo?,
     dlState: UpdateDownloadState,
     onOpenTelegram: () -> Unit,
@@ -478,21 +504,27 @@ private fun PnifoxRootScreen(
     val tabs = BottomTab.entries
     val pagerState = rememberPagerState(initialPage = initialTab.ordinal, pageCount = { tabs.size })
     val uiScope = rememberCoroutineScope()
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     var activeHubSection by rememberSaveable { mutableStateOf(initialHubSection) }
-    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showScanner by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(pagerState.currentPage, activeHubSection) {
         val curTab = tabs.getOrElse(pagerState.currentPage) { BottomTab.HUB }
         onPersistNavigation(curTab, activeHubSection)
     }
 
-    BackHandler(enabled = showSettings) {
-        showSettings = false
+    BackHandler(enabled = showScanner || drawerState.isOpen) {
+        if (drawerState.isOpen) {
+            uiScope.launch { drawerState.close() }
+        } else {
+            showScanner = false
+        }
     }
 
     val navigateToTab: (BottomTab) -> Unit = { tab ->
-        showSettings = false
+        showScanner = false
         uiScope.launch {
+            if (drawerState.isOpen) drawerState.close()
             pagerState.animateScrollToPage(
                 page = tab.ordinal,
                 animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
@@ -522,6 +554,10 @@ private fun PnifoxRootScreen(
                 activeHubSection = HubSubSection.PROTON
                 navigateToTab(BottomTab.HUB)
             }
+            ActiveSectionEngine.TUNNELBEAR -> {
+                activeHubSection = HubSubSection.TUNNELBEAR
+                navigateToTab(BottomTab.HUB)
+            }
             ActiveSectionEngine.OPENRUNG -> {
                 activeHubSection = HubSubSection.OPENRUNG
                 navigateToTab(BottomTab.HUB)
@@ -542,9 +578,103 @@ private fun PnifoxRootScreen(
             navigateBySection(qsTileTargetSection)
         }
     }
+    LaunchedEffect(notifTargetSection) {
+        val target = notifTargetSection
+        if (target != null) {
+            navigateBySection(target)
+            onNotifTargetConsumed()
+        }
+    }
 
     val hasBottomUpdate = availableUpdate != null || dlState !is UpdateDownloadState.Idle
 
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet(modifier = Modifier.width(290.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "PNIFOX",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                    Text(
+                        text = tr("Quick Engine & Tool Menu", "دسترسی سریع به موتورها و ابزارها"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    HorizontalDivider()
+                    Spacer(Modifier.height(6.dp))
+                    HubSubSection.entries.forEach { sub ->
+                        val isSel = tabs.getOrNull(pagerState.currentPage) == BottomTab.HUB && activeHubSection == sub && !showScanner
+                        NavigationDrawerItem(
+                            icon = { Icon(sub.icon, null, modifier = Modifier.size(20.dp)) },
+                            label = { Text(if (language == AppLanguage.PERSIAN) sub.labelFa else sub.labelEn) },
+                            selected = isSel,
+                            onClick = {
+                                activeHubSection = sub
+                                navigateToTab(BottomTab.HUB)
+                            },
+                        )
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                    NavigationDrawerItem(
+                        icon = { Icon(Icons.Rounded.Radar, null, modifier = Modifier.size(20.dp)) },
+                        label = { Text(tr("IP Scanner", "اسکنر آی‌پی کلودفلر")) },
+                        selected = showScanner,
+                        onClick = {
+                            uiScope.launch { drawerState.close() }
+                            showScanner = true
+                        },
+                    )
+                    NavigationDrawerItem(
+                        icon = { Icon(Icons.Rounded.Storage, null, modifier = Modifier.size(20.dp)) },
+                        label = { Text(tr("Servers", "سرورها")) },
+                        selected = !showScanner && tabs.getOrNull(pagerState.currentPage) == BottomTab.SERVERS,
+                        onClick = { navigateToTab(BottomTab.SERVERS) },
+                    )
+                    NavigationDrawerItem(
+                        icon = { Icon(Icons.Rounded.Dns, null, modifier = Modifier.size(20.dp)) },
+                        label = { Text(tr("DNS Tunnel", "تونل DNS")) },
+                        selected = !showScanner && tabs.getOrNull(pagerState.currentPage) == BottomTab.DNS,
+                        onClick = { navigateToTab(BottomTab.DNS) },
+                    )
+                    NavigationDrawerItem(
+                        icon = { Icon(Icons.Rounded.BarChart, null, modifier = Modifier.size(20.dp)) },
+                        label = { Text(tr("Stats & Speed Test", "آمار و تست سرعت")) },
+                        selected = !showScanner && tabs.getOrNull(pagerState.currentPage) == BottomTab.STATS,
+                        onClick = { navigateToTab(BottomTab.STATS) },
+                    )
+                    NavigationDrawerItem(
+                        icon = { Icon(Icons.Rounded.Settings, null, modifier = Modifier.size(20.dp)) },
+                        label = { Text(tr("Settings", "تنظیمات")) },
+                        selected = !showScanner && tabs.getOrNull(pagerState.currentPage) == BottomTab.SETTINGS,
+                        onClick = { navigateToTab(BottomTab.SETTINGS) },
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                    NavigationDrawerItem(
+                        icon = { Icon(Icons.Rounded.Info, null, modifier = Modifier.size(20.dp)) },
+                        label = { Text(tr("Telegram Channel", "کانال تلگرام @otaqe_pni")) },
+                        selected = false,
+                        onClick = {
+                            uiScope.launch { drawerState.close() }
+                            onOpenTelegram()
+                        },
+                    )
+                }
+            }
+        },
+    ) {
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             modifier = Modifier
@@ -552,7 +682,7 @@ private fun PnifoxRootScreen(
                 .imePadding(),
             contentWindowInsets = WindowInsets.safeDrawing,
             bottomBar = {
-                if (!showSettings) {
+                if (!showScanner) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -607,7 +737,19 @@ private fun PnifoxRootScreen(
                                     .horizontalScroll(rememberScrollState())
                                     .padding(horizontal = 5.dp, vertical = 4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                IconButton(
+                                    onClick = { uiScope.launch { drawerState.open() } },
+                                    modifier = Modifier.size(34.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Menu,
+                                        contentDescription = tr("Menu", "منو"),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(19.dp),
+                                    )
+                                }
                                 val hubTouchExploration = LocalTouchExplorationEnabled.current
                                 HubSubSection.entries.forEach { sub ->
                                     val isSelected = activeHubSection == sub
@@ -674,9 +816,9 @@ private fun PnifoxRootScreen(
                             when (targetSub) {
                                 HubSubSection.UNBLOCK -> HomeRoute(
                                     onNavigateServers = { navigateToTab(BottomTab.SERVERS) },
-                                    onNavigateScanner = { navigateToTab(BottomTab.SCANNER) },
+                                    onNavigateScanner = { showScanner = true },
                                     onNavigateDns = { navigateToTab(BottomTab.DNS) },
-                                    onNavigateSettings = { showSettings = true },
+                                    onNavigateSettings = { navigateToTab(BottomTab.SETTINGS) },
                                     onNavigateStats = { navigateToTab(BottomTab.STATS) },
                                     onNavigateSection = navigateBySection,
                                     onOpenTelegram = onOpenTelegram,
@@ -684,7 +826,7 @@ private fun PnifoxRootScreen(
                                 HubSubSection.GAMING -> GamingRoute(
                                     onNavigateSection = navigateBySection,
                                     onNavigateServers = { navigateToTab(BottomTab.SERVERS) },
-                                    onNavigateSettings = { showSettings = true },
+                                    onNavigateSettings = { navigateToTab(BottomTab.SETTINGS) },
                                     onOpenTelegram = onOpenTelegram,
                                 )
                                 HubSubSection.MHR -> MhrRoute()
@@ -692,23 +834,24 @@ private fun PnifoxRootScreen(
                                 HubSubSection.PNIFOX_CORE -> PnifoxCoreRoute()
                                 HubSubSection.OPENRUNG -> OpenRungRoute()
                                 HubSubSection.PROTON -> ProtonRoute()
+                                HubSubSection.TUNNELBEAR -> TunnelBearRoute()
                             }
                         }
                     }
                     BottomTab.SERVERS -> ServersRoute(
-                        onNavigateScanner = { navigateToTab(BottomTab.SCANNER) },
+                        onNavigateScanner = { showScanner = true },
                         onNavigateDns = { navigateToTab(BottomTab.DNS) },
                     )
-                    BottomTab.DNS -> DnsRoute(onNavigateScanner = { navigateToTab(BottomTab.SCANNER) })
-                    BottomTab.SCANNER -> ScannerRoute()
+                    BottomTab.DNS -> DnsRoute(onNavigateScanner = { showScanner = true })
                     BottomTab.STATS -> StatsRoute()
+                    BottomTab.SETTINGS -> SettingsRoute(onBack = { navigateToTab(BottomTab.HUB) })
                 }
             }
         }
 
-        // Smooth Telegram-style slide-in Settings overlay
+        // Smooth slide-in IP Scanner overlay (contextual tool reachable from any IP field or Drawer)
         AnimatedVisibility(
-            visible = showSettings,
+            visible = showScanner,
             enter = slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
             exit = slideOutHorizontally(tween(230, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(160)),
         ) {
@@ -716,12 +859,33 @@ private fun PnifoxRootScreen(
                 color = MaterialTheme.colorScheme.background,
                 modifier = Modifier.fillMaxSize().navigationBarsPadding(),
             ) {
-                SettingsRoute(onBack = { showSettings = false })
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = tr("Cloudflare IP Scanner", "اسکنر آی‌پی کلودفلر"),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        IconButton(onClick = { showScanner = false }) {
+                            Icon(Icons.Rounded.Close, contentDescription = tr("Close", "بستن"))
+                        }
+                    }
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        ScannerRoute()
+                    }
+                }
             }
         }
 
         // Seasonal Shab-e Yalda snowfall overlay (active only Dec 20 18:00 - Dec 22 23:59 Tehran time)
         ir.pnifox.core.ui.YaldaSnowfallOverlay()
+    }
     }
 }
 

@@ -382,6 +382,11 @@ class PniVpnService : VpnService() {
                     localSocksPort = aetherSettings.localSocksPort,
                     onStageUpdate = onStageUpdate,
                 )
+                ActiveSectionEngine.TUNNELBEAR -> processManager.startTunnelBearDaemon(
+                    appSettings = appSettings,
+                    localSocksPort = aetherSettings.localSocksPort,
+                    onStageUpdate = onStageUpdate,
+                )
                 ActiveSectionEngine.OPENRUNG -> processManager.startOpenRungDaemon(
                     appSettings = appSettings,
                     localSocksPort = aetherSettings.localSocksPort,
@@ -437,6 +442,7 @@ class PniVpnService : VpnService() {
                 )) || section == ActiveSectionEngine.MHR ||
                 section == ActiveSectionEngine.OPENRUNG ||
                 (section == ActiveSectionEngine.PROTON && appSettings.protonTransportMode.equals("stealth-openrung", ignoreCase = true)) ||
+                (section == ActiveSectionEngine.TUNNELBEAR && !appSettings.tunnelBearTransportMode.equals("direct", ignoreCase = true)) ||
                 (section == ActiveSectionEngine.DNS &&
                     dnsSettings.engineType == DnsEngineType.CUSTOM_DNSTT &&
                     dnsSettings.innerProtocol != DnsInnerProtocol.VLESS)
@@ -458,6 +464,7 @@ class PniVpnService : VpnService() {
             val effectiveMtu = when {
                 section == ActiveSectionEngine.GAMING && gamingSettings.mode == GamingMode.AETHER_UDP_QUIC -> gamingSettings.udpMtu
                 section == ActiveSectionEngine.PROTON -> appSettings.mtu.coerceAtMost(1280)
+                section == ActiveSectionEngine.TUNNELBEAR -> appSettings.mtu.coerceAtMost(1280)
                 else -> appSettings.mtu
             }
             val pfd = buildTunInterface(
@@ -553,6 +560,7 @@ class PniVpnService : VpnService() {
                 ActiveSectionEngine.PNIFOX_CORE -> if (appSettings.pnifoxCoreTurboDualExit) "PNIFOX Core v1.0.1 (Turbo 3-Lane)" else "PNIFOX Core v1.0.1 (Auto-Pilot)"
                 ActiveSectionEngine.OPENRUNG -> processManager.lastOpenRungSnapshot?.displayEndpointLabel() ?: "OpenRung (VLESS Reality)"
                 ActiveSectionEngine.PROTON -> processManager.lastProtonSnapshot?.displayEndpointLabel() ?: "Proton VPN (WARP UDP)"
+                ActiveSectionEngine.TUNNELBEAR -> processManager.lastTunnelBearSnapshot?.displayEndpointLabel() ?: "TunnelBear (OpenVPN)"
             }
 
             notifEngineLabel = if (notifIsFa) engine.displayFa else engine.displayEn
@@ -1009,6 +1017,7 @@ class PniVpnService : VpnService() {
                 )
                 val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
                     flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    putExtra(EXTRA_TARGET_SECTION, activeSectionState.name)
                 }
                 val contentPending = launchIntent?.let {
                     PendingIntent.getActivity(
@@ -1163,6 +1172,7 @@ class PniVpnService : VpnService() {
         const val ACTION_START = "ir.pnifox.core.vpn.START"
         const val ACTION_STOP = "ir.pnifox.core.vpn.STOP"
         const val EXTRA_SECTION = "section"
+        const val EXTRA_TARGET_SECTION = "extra_target_section"
         private const val CHANNEL_ID = "pnifox_vpn_channel"
         private const val NOTIF_ID = 2001
         private const val MAX_AUTO_RECONNECT_ATTEMPTS = 6

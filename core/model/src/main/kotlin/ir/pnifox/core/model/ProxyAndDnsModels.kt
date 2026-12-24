@@ -291,6 +291,10 @@ data class AppSettings(
     val protonCountry: String = "NL",
     val protonServerName: String = "",
     val protonTransportMode: String = "stealth-openrung",
+    val tunnelBearCountry: String = "AUTO",
+    val tunnelBearServerId: String = "",
+    val tunnelBearTransportMode: String = "openrung",
+    val tunnelBearProtocolOverride: String = "auto",
 ) {
     fun effectiveDnsFor(section: ActiveSectionEngine): String {
         val override = perEngineDnsOverrides[section.name]?.trim().orEmpty()

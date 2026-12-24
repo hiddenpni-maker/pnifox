@@ -1594,6 +1594,7 @@ fun HomeRoute(
             selectedCode = state.aetherSettings.psiphonExitCountry,
             onSelect = { reg -> viewModel.selectRegion(reg.code) },
             onDismiss = { showRegionPicker = false },
+            highlightPsiphonAvailability = true,
         )
     }
 

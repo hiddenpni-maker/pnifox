@@ -40,7 +40,7 @@ build_sb() {
   mkdir -p "$JNI_OUT/$abi"
   echo "  -> sing-box + outline for $abi"
   CGO_ENABLED=1 GOOS=android GOARCH="$goarch" GOARM="$goarm" CC="$BIN/${clang_target}24-clang$EXT" \
-    go build -tags "with_quic,with_wireguard,with_utls,with_gvisor" \
+    go build -tags "with_quic,with_wireguard,with_utls,with_gvisor,with_openvpn" \
     -trimpath -buildvcs=false -ldflags "-s -w -buildid= -checklinkname=0" \
     -o "$JNI_OUT/$abi/libpnisingbox.so" .
 }

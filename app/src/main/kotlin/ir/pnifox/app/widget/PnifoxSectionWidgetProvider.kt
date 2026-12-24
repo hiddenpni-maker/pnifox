@@ -104,6 +104,7 @@ abstract class PnifoxSectionWidgetProvider(
             AetherSectionWidgetProvider::class.java to ActiveSectionEngine.AETHER,
             FirefoxSectionWidgetProvider::class.java to ActiveSectionEngine.FIREFOX_VPN,
             ProtonSectionWidgetProvider::class.java to ActiveSectionEngine.PROTON,
+            TunnelBearSectionWidgetProvider::class.java to ActiveSectionEngine.TUNNELBEAR,
             ServersSectionWidgetProvider::class.java to ActiveSectionEngine.SERVER,
             OpenRungSectionWidgetProvider::class.java to ActiveSectionEngine.OPENRUNG,
             PnifoxCoreSectionWidgetProvider::class.java to ActiveSectionEngine.PNIFOX_CORE,
@@ -137,6 +138,7 @@ abstract class PnifoxSectionWidgetProvider(
             ActiveSectionEngine.AETHER -> if (isFa) "رفع فیلتر" else "Unblock"
             ActiveSectionEngine.FIREFOX_VPN -> if (isFa) "فایرفاکس VPN" else "Firefox VPN"
             ActiveSectionEngine.PROTON -> if (isFa) "پروتون VPN" else "Proton VPN"
+            ActiveSectionEngine.TUNNELBEAR -> if (isFa) "تانل‌بیر" else "TunnelBear"
             ActiveSectionEngine.SERVER -> if (isFa) "سرورها" else "Servers"
             ActiveSectionEngine.OPENRUNG -> if (isFa) "اوپن‌رانگ" else "OpenRung"
             ActiveSectionEngine.PNIFOX_CORE -> if (isFa) "هسته MASQUE" else "MASQUE Core"
@@ -206,6 +208,7 @@ abstract class PnifoxSectionWidgetProvider(
 class AetherSectionWidgetProvider : PnifoxSectionWidgetProvider(ActiveSectionEngine.AETHER)
 class FirefoxSectionWidgetProvider : PnifoxSectionWidgetProvider(ActiveSectionEngine.FIREFOX_VPN)
 class ProtonSectionWidgetProvider : PnifoxSectionWidgetProvider(ActiveSectionEngine.PROTON)
+class TunnelBearSectionWidgetProvider : PnifoxSectionWidgetProvider(ActiveSectionEngine.TUNNELBEAR)
 class ServersSectionWidgetProvider : PnifoxSectionWidgetProvider(ActiveSectionEngine.SERVER)
 class OpenRungSectionWidgetProvider : PnifoxSectionWidgetProvider(ActiveSectionEngine.OPENRUNG)
 class PnifoxCoreSectionWidgetProvider : PnifoxSectionWidgetProvider(ActiveSectionEngine.PNIFOX_CORE)

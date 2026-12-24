@@ -538,6 +538,14 @@ class WindowsVpnController(
                             },
                         )
                     }
+                    ActiveSectionEngine.TUNNELBEAR -> {
+                        ConnectionError.ProcessExited(
+                            exitCode = -1,
+                            lastLogLine = "TunnelBear OpenVPN tab is currently Android-only",
+                            reasonEn = "TunnelBear (OpenVPN) is ready on Android. Desktop UI support will follow once verified.",
+                            reasonFa = "بخش TunnelBear (OpenVPN) فعلاً روی اندروید فعال است؛ نسخه دسکتاپ پس از تست اندروید اضافه می‌شود.",
+                        )
+                    }
                     ActiveSectionEngine.OPENRUNG -> {
                         activeEndpointLabel = "OpenRung (VLESS Reality)"
                         startOpenRung(
@@ -3483,6 +3491,7 @@ class WindowsVpnController(
             ActiveSectionEngine.PNIFOX_CORE -> CoreEngine.PNIFOX_CORE
             ActiveSectionEngine.OPENRUNG -> CoreEngine.OPENRUNG
             ActiveSectionEngine.PROTON -> CoreEngine.PROTON
+            ActiveSectionEngine.TUNNELBEAR -> CoreEngine.OPENVPN
             ActiveSectionEngine.DNS -> when (dns.engineType) {
                 DnsEngineType.AUTO_TUNNEL -> CoreEngine.AETHER
                 DnsEngineType.DNS_CHANGER -> CoreEngine.XRAY

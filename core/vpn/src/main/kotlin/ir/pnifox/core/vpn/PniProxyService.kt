@@ -246,6 +246,11 @@ class PniProxyService : Service() {
                     localSocksPort = aetherSettings.localSocksPort,
                     onStageUpdate = onStage,
                 )
+                ActiveSectionEngine.TUNNELBEAR -> processManager.startTunnelBearDaemon(
+                    appSettings = appSettings,
+                    localSocksPort = aetherSettings.localSocksPort,
+                    onStageUpdate = onStage,
+                )
                 ActiveSectionEngine.OPENRUNG -> processManager.startOpenRungDaemon(
                     appSettings = appSettings,
                     localSocksPort = aetherSettings.localSocksPort,
@@ -285,6 +290,7 @@ class PniProxyService : Service() {
                 ActiveSectionEngine.PNIFOX_CORE -> if (appSettings.pnifoxCoreTurboDualExit) "PNIFOX Core (Turbo 3-Lane)" else "PNIFOX Core (Auto-Pilot)"
                 ActiveSectionEngine.OPENRUNG -> processManager.lastOpenRungSnapshot?.displayEndpointLabel() ?: "OpenRung (VLESS Reality)"
                 ActiveSectionEngine.PROTON -> processManager.lastProtonSnapshot?.displayEndpointLabel() ?: "Proton VPN (WARP UDP)"
+                ActiveSectionEngine.TUNNELBEAR -> processManager.lastTunnelBearSnapshot?.displayEndpointLabel() ?: "TunnelBear (OpenVPN)"
             }
             val effectiveSocksPort = if (section == ActiveSectionEngine.FIREFOX_VPN) 10810 else aetherSettings.localSocksPort
             val dnsLabel = if (section == ActiveSectionEngine.GAMING) {
