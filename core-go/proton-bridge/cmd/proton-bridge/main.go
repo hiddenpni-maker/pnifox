@@ -360,18 +360,21 @@ func buildSingBoxWireGuardConfig(srv cachedServer, privKey, peerAddr string, pee
 }
 
 func buildSingBoxWireGuardConfigWithSchema(srv cachedServer, privKey, peerAddr string, peerPort, socksPort, mtu int, schema string) ([]byte, error) {
+	if mtu <= 0 {
+		mtu = 1280
+	}
 	var dnsServer map[string]any
 	if strings.EqualFold(strings.TrimSpace(schema), "v11") {
 		dnsServer = map[string]any{
 			"tag":     "proton-dns",
-			"address": "udp://10.2.0.1",
+			"address": "tcp://1.1.1.1",
 			"detour":  "proton-wg",
 		}
 	} else {
 		dnsServer = map[string]any{
 			"tag":    "proton-dns",
-			"type":   "udp",
-			"server": "10.2.0.1",
+			"type":   "tcp",
+			"server": "1.1.1.1",
 			"detour": "proton-wg",
 		}
 	}
@@ -416,7 +419,12 @@ func buildSingBoxWireGuardConfigWithSchema(srv cachedServer, privKey, peerAddr s
 			"rules": []map[string]any{
 				{"action": "sniff"},
 				{
+					"ip_version": 6,
+					"action":     "reject",
+				},
+				{
 					"ip_is_private": true,
+					"action":        "route",
 					"outbound":      "direct",
 				},
 			},
@@ -683,6 +691,7 @@ func buildSingBoxWarpWGConfig(srv cachedServer, privKeyB64 string, warpSocksPort
 			"final": "proton-wg",
 			"rules": []any{
 				map[string]any{"action": "sniff"},
+				map[string]any{"ip_version": 6, "action": "reject"},
 			},
 		},
 	}
@@ -902,7 +911,7 @@ func main() {
 		}
 		if m == "wireguard" || m == "direct" {
 			picked := &candidates[0]
-			raw, err := buildSingBoxWireGuardConfigWithSchema(*picked, cert.PrivateKeyBase64, picked.EntryIP, 51820, *socksPort, 1320, *sbSchema)
+			raw, err := buildSingBoxWireGuardConfigWithSchema(*picked, cert.PrivateKeyBase64, picked.EntryIP, 51820, *socksPort, 1280, *sbSchema)
 			if err != nil {
 				emitErr(err.Error())
 			}
@@ -979,7 +988,7 @@ func main() {
 			emitErr(fmt.Sprintf("all %d stealth candidates failed: %v", len(candidates), lastErr))
 		}
 		defer winCancel()
-		raw, err := buildSingBoxWireGuardConfigWithSchema(*picked, cert.PrivateKeyBase64, "127.0.0.1", localPort, *socksPort, 1320, *sbSchema)
+		raw, err := buildSingBoxWireGuardConfigWithSchema(*picked, cert.PrivateKeyBase64, "127.0.0.1", localPort, *socksPort, 1280, *sbSchema)
 		if err != nil {
 			emitErr(err.Error())
 		}

@@ -836,8 +836,9 @@ func buildXrayConfigPool(targets []xrayTarget, socksPort, httpPort int) ([]byte,
 	if len(targets) > 1 {
 		routing["balancers"] = []map[string]any{
 			{
-				"tag":      "openrung-pool",
-				"selector": []string{"openrung-out-"},
+				"tag":         "openrung-pool",
+				"selector":    []string{"openrung-out-"},
+				"fallbackTag": "openrung-out-0",
 				"strategy": map[string]any{
 					"type": "leastPing",
 				},
@@ -870,7 +871,7 @@ func buildXrayConfigPool(targets []xrayTarget, socksPort, httpPort int) ([]byte,
 		cfg["observatory"] = map[string]any{
 			"subjectSelector":   []string{"openrung-out-"},
 			"probeURL":          "https://www.gstatic.com/generate_204",
-			"probeInterval":     "20s",
+			"probeInterval":     "12s",
 			"enableConcurrency": true,
 		}
 	}

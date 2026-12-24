@@ -92,7 +92,10 @@ func TestBuildXrayConfigPoolRoundRobin(t *testing.T) {
 	}
 	text := string(raw)
 	if !strings.Contains(text, `"type": "leastPing"`) {
-		t.Fatalf("expected roundRobin balancer strategy")
+		t.Fatalf("expected leastPing balancer strategy")
+	}
+	if !strings.Contains(text, `"fallbackTag": "openrung-out-0"`) {
+		t.Fatalf("expected fallbackTag openrung-out-0 so startup traffic never fails with empty tag")
 	}
 	if !strings.Contains(text, `"balancerTag": "openrung-pool"`) {
 		t.Fatalf("expected openrung-pool balancerTag rule")

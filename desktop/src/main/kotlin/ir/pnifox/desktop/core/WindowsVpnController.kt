@@ -856,6 +856,10 @@ class WindowsVpnController(
         // AetherArgBuilder only forces --peer when manual endpointIp is set; when blank, Aether runs --scan (needs >15s).
         val hasManualPeer = finalAether.endpointIp.isNotBlank()
         val usingCachedAttempt = !forceFreshScan && hasManualPeer && !psiphonStandalone
+        val hasGlobalIpv6 = AetherArgBuilder.hasRoutableGlobalIpv6()
+        if (!hasGlobalIpv6 && (finalAether.ipVersion != ir.pnifox.core.model.IpVersionMode.V4 || innerApp.ipv6Enabled)) {
+            logs.append("AETHER", LogLevel.WARN, "No native IPv6 route detected on this network — auto-switching Aether scan to IPv4 (saved preference preserved).")
+        }
         val args = argBuilder.buildRunArgs(
             appSettings = innerApp,
             aether = finalAether,
@@ -865,6 +869,7 @@ class WindowsVpnController(
             routesFile = routesFile,
             exposeLocalHttpProxy = false,
             forceFreshScan = forceFreshScan,
+            hasGlobalIpv6 = hasGlobalIpv6,
         )
 
         val cmd = listOf(bin.absolutePath) + args
@@ -1233,6 +1238,7 @@ class WindowsVpnController(
                 routesFile = routesFile,
                 exposeLocalHttpProxy = false,
                 forceFreshScan = false,
+                hasGlobalIpv6 = AetherArgBuilder.hasRoutableGlobalIpv6(),
             )
             val cmd = listOf(bin.absolutePath) + args
             val pb = ProcessBuilder(cmd).directory(bin.parentFile).redirectErrorStream(true)
@@ -3208,6 +3214,7 @@ class WindowsVpnController(
                 routesFile = null,
                 exposeLocalHttpProxy = false,
                 forceFreshScan = false,
+                hasGlobalIpv6 = AetherArgBuilder.hasRoutableGlobalIpv6(),
             )
             val cleanCmd = listOf(aetherBin.absolutePath) + cleanArgs
             killOrphanedPsiphonWindows()
@@ -3222,14 +3229,16 @@ class WindowsVpnController(
             if (cleanProc != null) {
                 extraDnsttProcesses.add(cleanProc)
                 pumpProcessOutput("PNIFOX-CleanExit", cleanProc) {}
-                if (includePsiphonCleanExit) {
+                // Always include Psiphon (:10826) as backup behind Opera (:10828) when CleanExit is active
+                // so Global Clean Exit never deadlocks while OperaVPN is registering through Psiphon.
+                if (includePsiphonCleanExit || useOperaCleanExit) {
                     cleanUpstreams.add("127.0.0.1:$cleanLanePort")
                 }
                 // Always warm-wait for Psiphon when Global Foreign IP is ON (even in Auto Opera+Psiphon mode)
                 // or when Opera VPN needs Psiphon (:10826) as its -api-proxy to bypass IR code=801 registration block.
                 val shouldAwaitCleanExit = app.pnifoxCoreGlobalForeignIp || useOperaCleanExit
                 if (shouldAwaitCleanExit) {
-                    val waitMs = if (app.pnifoxCoreGlobalForeignIp) 8_000L else 4_000L
+                    val waitMs = if (app.pnifoxCoreGlobalForeignIp) 15_000L else 10_000L
                     val readyErr = awaitSocksReady("PNIFOX-CleanExit", cleanProc, cleanLanePort, timeoutMs = waitMs)
                     logs.append(
                         "PNIFOX-Core",

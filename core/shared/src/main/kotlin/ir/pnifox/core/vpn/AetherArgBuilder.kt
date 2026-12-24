@@ -137,6 +137,7 @@ class AetherArgBuilder @Inject constructor() {
         routesFile: File? = null,
         exposeLocalHttpProxy: Boolean = false,
         forceFreshScan: Boolean = false,
+        hasGlobalIpv6: Boolean = true,
     ): List<String> = buildList {
         add("--config")
         add(File(workDir, "aether.toml").absolutePath)
@@ -306,8 +307,13 @@ class AetherArgBuilder @Inject constructor() {
         // otherwise let Aether verify its own cached gateway and rescan automatically if it stalls.
         val manualIp = aether.endpointIp.trim()
         add("--ip")
+        val wantsIpv6 = (!forceFreshScan && manualIp.contains(':')) ||
+            (appSettings.ipv6Enabled && aether.ipVersion == ir.pnifox.core.model.IpVersionMode.V4) ||
+            aether.ipVersion == ir.pnifox.core.model.IpVersionMode.V6 ||
+            aether.ipVersion == ir.pnifox.core.model.IpVersionMode.BOTH
         val resolvedIpVersion = when {
             !forceFreshScan && manualIp.contains(':') -> "v6"
+            wantsIpv6 && !hasGlobalIpv6 -> "v4"
             appSettings.ipv6Enabled && aether.ipVersion == ir.pnifox.core.model.IpVersionMode.V4 -> "both"
             else -> aether.ipVersion.cliValue
         }
@@ -586,5 +592,29 @@ class AetherArgBuilder @Inject constructor() {
                 else append(token)
             }
         }
+    }
+
+    companion object {
+        /**
+         * Returns true when this host has at least one UP, non-loopback global unicast IPv6
+         * address (`2000::/3`). Prevents passing `--ip v6` to Aether on IPv4-only ISPs, which
+         * otherwise loops forever with "host has no IPv6 route".
+         */
+        fun hasRoutableGlobalIpv6(): Boolean = runCatching {
+            val ifaces = java.net.NetworkInterface.getNetworkInterfaces() ?: return@runCatching false
+            while (ifaces.hasMoreElements()) {
+                val iface = ifaces.nextElement()
+                if (!iface.isUp || iface.isLoopback) continue
+                val addrs = iface.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val addr = addrs.nextElement()
+                    if (addr is java.net.Inet6Address && !addr.isLoopbackAddress && !addr.isLinkLocalAddress && !addr.isSiteLocalAddress) {
+                        val b0 = addr.address.firstOrNull()?.toInt()?.and(0xFF) ?: 0
+                        if ((b0 and 0xE0) == 0x20) return@runCatching true
+                    }
+                }
+            }
+            false
+        }.getOrDefault(false)
     }
 }

@@ -501,6 +501,10 @@ class NativeProcessManager @Inject constructor(
             else -> 120_000L
         }
 
+        val hasGlobalIpv6 = AetherArgBuilder.hasRoutableGlobalIpv6()
+        if (!hasGlobalIpv6 && (effectiveAether.ipVersion != ir.pnifox.core.model.IpVersionMode.V4 || appSettings.ipv6Enabled)) {
+            logs.append("AETHER", LogLevel.WARN, "No native IPv6 route detected on this network — auto-switching Aether scan to IPv4 (saved preference preserved).")
+        }
         val args = argBuilder.buildRunArgs(
             appSettings = appSettings,
             aether = effectiveAether,
@@ -509,6 +513,7 @@ class NativeProcessManager @Inject constructor(
             psiphonServersDatPath = serversDat,
             routesFile = routesFile,
             forceFreshScan = forceFreshScan,
+            hasGlobalIpv6 = hasGlobalIpv6,
         )
 
         var lastObservedLine = ""
@@ -552,6 +557,7 @@ class NativeProcessManager @Inject constructor(
                 psiphonServersDatPath = serversDat,
                 routesFile = routesFile,
                 forceFreshScan = true,
+                hasGlobalIpv6 = hasGlobalIpv6,
             )
             val retryKeyErr = launchAndAwaitCoreReady(
                 tag = "AETHER",
@@ -624,6 +630,7 @@ class NativeProcessManager @Inject constructor(
                 psiphonServersDatPath = serversDat,
                 routesFile = routesFile,
                 forceFreshScan = true,
+                hasGlobalIpv6 = hasGlobalIpv6,
             )
             val freshErr = launchAndAwaitCoreReady(
                 tag = "AETHER",
@@ -761,6 +768,7 @@ class NativeProcessManager @Inject constructor(
                 psiphonServersDatPath = serversDat,
                 routesFile = routesFile,
                 forceFreshScan = false,
+                hasGlobalIpv6 = AetherArgBuilder.hasRoutableGlobalIpv6(),
             )
             var attemptLine = ""
             val err = launchAndAwaitCoreReady(
@@ -1593,6 +1601,7 @@ class NativeProcessManager @Inject constructor(
                 psiphonServersDatPath = serversDat,
                 routesFile = null,
                 forceFreshScan = false,
+                hasGlobalIpv6 = AetherArgBuilder.hasRoutableGlobalIpv6(),
             )
             logs.append("FirefoxBridge", LogLevel.INFO, "Launching internal Aether bridge on 127.0.0.1:$bridgePort for Firefox VPN")
             val bridgeProc = runCatching {
@@ -1748,6 +1757,7 @@ class NativeProcessManager @Inject constructor(
                 psiphonServersDatPath = serversDat,
                 routesFile = null,
                 forceFreshScan = false,
+                hasGlobalIpv6 = AetherArgBuilder.hasRoutableGlobalIpv6(),
             )
             val cleanProc = runCatching {
                 ProcessBuilder(listOf(aetherExe.absolutePath) + cleanArgs)
@@ -1759,7 +1769,9 @@ class NativeProcessManager @Inject constructor(
             if (cleanProc != null) {
                 extraDnsttProcesses.add(cleanProc)
                 pumpProcessOutput("PNIFOX-CleanExit", cleanProc, AtomicReference(""))
-                if (includePsiphonCleanExit) {
+                // Always include Psiphon (:10826) as backup behind Opera (:10828) when CleanExit is active
+                // so Global Clean Exit never deadlocks while OperaVPN is registering through Psiphon.
+                if (includePsiphonCleanExit || useOperaCleanExit) {
                     cleanUpstreams.add("127.0.0.1:$cleanLanePort")
                 }
                 // Always warm-wait for Psiphon when Global Foreign IP is ON (even in Auto Opera+Psiphon mode)
@@ -1770,7 +1782,7 @@ class NativeProcessManager @Inject constructor(
                         "Waiting for Clean Foreign IP (${appSettings.pnifoxCoreExitCountry})...",
                         "در حال دریافت آی‌پی خارجی تمیز (${appSettings.pnifoxCoreExitCountry})...",
                     )
-                    val waitMs = if (appSettings.pnifoxCoreGlobalForeignIp) 8_000L else 4_000L
+                    val waitMs = if (appSettings.pnifoxCoreGlobalForeignIp) 15_000L else 10_000L
                     val cleanDeadline = System.currentTimeMillis() + waitMs
                     var cleanReady = false
                     while (System.currentTimeMillis() < cleanDeadline && isProcessAlive(cleanProc)) {
