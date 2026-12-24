@@ -72,7 +72,15 @@ func (s *Server) handleUDPAssociate(ctx context.Context, tcpConn net.Conn) {
 		mu         sync.Mutex
 		sessions   = make(map[string]*udpSession)
 		clientAddr *net.UDPAddr
+		udpLogLeft atomic.Int32
 	)
+	udpLogLeft.Store(12)
+	logUDP := func(format string, args ...any) {
+		if s.Logf != nil && udpLogLeft.Add(-1) >= 0 {
+			s.Logf(format, args...)
+		}
+	}
+	logUDP("[socks5/udp] UDP ASSOCIATE open (relay=%s)", relayAddr.String())
 
 	closeAllSessions := func() {
 		mu.Lock()
@@ -134,8 +142,10 @@ func (s *Server) handleUDPAssociate(ctx context.Context, tcpConn net.Conn) {
 		up, err := s.DialUDP(dialCtx, target)
 		cancel()
 		if err != nil {
+			logUDP("[socks5/udp] DialUDP %s failed: %v", target, err)
 			return nil, err
 		}
+		logUDP("[socks5/udp] session opened -> %s", target)
 
 		sess := &udpSession{target: target, up: up}
 		sess.lastActive.Store(time.Now().UnixNano())
@@ -167,10 +177,15 @@ func (s *Server) handleUDPAssociate(ctx context.Context, tcpConn net.Conn) {
 			}()
 
 			buf := make([]byte, udpMaxDatagramSize)
+			loggedRx := false
 			for {
 				_ = up.SetReadDeadline(time.Now().Add(udpIdleTimeout))
 				n, rerr := up.Read(buf)
 				if n > 0 {
+					if !loggedRx {
+						loggedRx = true
+						logUDP("[socks5/udp] first rx from %s (%dB)", target, n)
+					}
 					sess.lastActive.Store(time.Now().UnixNano())
 					mu.Lock()
 					dstClient := clientAddr
@@ -214,7 +229,9 @@ func (s *Server) handleUDPAssociate(ctx context.Context, tcpConn net.Conn) {
 			continue
 		}
 		sess.lastActive.Store(time.Now().UnixNano())
-		_, _ = sess.up.Write(payload)
+		if _, werr := sess.up.Write(payload); werr != nil {
+			logUDP("[socks5/udp] write -> %s (%dB) failed: %v", target, len(payload), werr)
+		}
 	}
 }
 

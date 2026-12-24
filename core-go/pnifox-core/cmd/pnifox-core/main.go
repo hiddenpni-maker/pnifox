@@ -1143,6 +1143,7 @@ func main() {
 			SniffRawIP: true,
 			AuthUser:   socksUser,
 			AuthPass:   socksPass,
+			Logf:       log.Printf,
 		}
 
 		go func() {

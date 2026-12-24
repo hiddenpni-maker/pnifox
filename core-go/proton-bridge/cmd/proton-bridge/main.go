@@ -367,21 +367,27 @@ func buildSingBoxWireGuardConfigWithSchema(srv cachedServer, privKey, peerAddr s
 	if strings.EqualFold(strings.TrimSpace(schema), "v11") {
 		dnsServer = map[string]any{
 			"tag":     "proton-dns",
-			"address": "tcp://1.1.1.1",
+			"address": "https://1.1.1.1/dns-query",
 			"detour":  "proton-wg",
 		}
 	} else {
 		dnsServer = map[string]any{
-			"tag":    "proton-dns",
-			"type":   "tcp",
-			"server": "1.1.1.1",
+			"tag":         "proton-dns",
+			"type":        "https",
+			"server":      "1.1.1.1",
+			"server_port": 443,
+			"path":        "/dns-query",
+			"tls": map[string]any{
+				"enabled":     true,
+				"server_name": "cloudflare-dns.com",
+			},
 			"detour": "proton-wg",
 		}
 	}
 	cfg := map[string]any{
-		"log": map[string]any{"level": "warn"},
+		"log": map[string]any{"level": "info"},
 		"dns": map[string]any{
-			"servers": []map[string]any{dnsServer},
+			"servers":  []map[string]any{dnsServer},
 			"strategy": "ipv4_only",
 			"final":    "proton-dns",
 		},
@@ -397,15 +403,16 @@ func buildSingBoxWireGuardConfigWithSchema(srv cachedServer, privKey, peerAddr s
 			{
 				"type":        "wireguard",
 				"tag":         "proton-wg",
+				"system":      false,
 				"mtu":         mtu,
 				"address":     []string{"10.2.0.2/32"},
 				"private_key": privKey,
 				"peers": []map[string]any{
 					{
-						"address":     peerAddr,
-						"port":        peerPort,
-						"public_key":  srv.PublicKey,
-						"allowed_ips": []string{"0.0.0.0/0", "::/0"},
+						"address":                       peerAddr,
+						"port":                          peerPort,
+						"public_key":                    srv.PublicKey,
+						"allowed_ips":                   []string{"0.0.0.0/0"},
 						"persistent_keepalive_interval": 25,
 					},
 				},
@@ -415,12 +422,18 @@ func buildSingBoxWireGuardConfigWithSchema(srv cachedServer, privKey, peerAddr s
 			{"type": "direct", "tag": "direct"},
 		},
 		"route": map[string]any{
-			"final": "proton-wg",
+			"final":                   "proton-wg",
+			"default_domain_resolver": "proton-dns",
 			"rules": []map[string]any{
 				{"action": "sniff"},
 				{
 					"ip_version": 6,
 					"action":     "reject",
+				},
+				{
+					"ip_cidr":  []string{"10.2.0.0/16"},
+					"action":   "route",
+					"outbound": "proton-wg",
 				},
 				{
 					"ip_is_private": true,
@@ -565,8 +578,9 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 			c, w := curConn, curW
 			connMu.Unlock()
 			writeMu.Lock()
-			err = w.WritePacket(buf[:n])
+			ft, werr := w.WritePacketWithMeta(buf[:n])
 			writeMu.Unlock()
+			err = werr
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "[stealth-tx-err] %s: %v\n", target, err)
 				if recErr := reconnect(c); recErr == nil {
@@ -574,13 +588,18 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 					nw := curW
 					connMu.Unlock()
 					writeMu.Lock()
-					_ = nw.WritePacket(buf[:n])
+					_, _ = nw.WritePacketWithMeta(buf[:n])
 					writeMu.Unlock()
 				}
 			} else {
 				txCount++
-				if txCount <= 20 && n > 0 {
-					fmt.Fprintf(os.Stderr, "[stealth-tx] %s pkt#%d len=%d wgType=%d\n", target, txCount, n, buf[0])
+				if txCount <= 25 && n > 0 {
+					wgType, ridx, ctr := inspectWgHeader(buf[:n])
+					if wgType == wgDataPrefix {
+						fmt.Fprintf(os.Stderr, "[stealth-tx] %s pkt#%d len=%d t=%d wgType=%d ridx=%08x ctr=%d\n", target, txCount, n, ft, wgType, ridx, ctr)
+					} else {
+						fmt.Fprintf(os.Stderr, "[stealth-tx] %s pkt#%d len=%d t=%d wgType=%d\n", target, txCount, n, ft, wgType)
+					}
 				}
 			}
 		}
@@ -592,7 +611,7 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 			connMu.Lock()
 			c, r := curConn, curR
 			connMu.Unlock()
-			n, err := r.ReadPacket(buf)
+			n, ft, err := r.ReadPacketWithMeta(buf)
 			if err != nil {
 				if ctx.Err() != nil {
 					return
@@ -603,8 +622,13 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 				continue
 			}
 			rxCount++
-			if rxCount <= 20 && n > 0 {
-				fmt.Fprintf(os.Stderr, "[stealth-rx] %s pkt#%d len=%d wgType=%d\n", target, rxCount, n, buf[0])
+			if rxCount <= 25 && n > 0 {
+				wgType, ridx, ctr := inspectWgHeader(buf[:n])
+				if wgType == wgDataPrefix {
+					fmt.Fprintf(os.Stderr, "[stealth-rx] %s pkt#%d len=%d t=%d wgType=%d ridx=%08x ctr=%d\n", target, rxCount, n, ft, wgType, ridx, ctr)
+				} else {
+					fmt.Fprintf(os.Stderr, "[stealth-rx] %s pkt#%d len=%d t=%d wgType=%d\n", target, rxCount, n, ft, wgType)
+				}
 			}
 			peerMu.RLock()
 			p := lastPeer
@@ -628,24 +652,30 @@ func buildSingBoxWarpWGConfig(srv cachedServer, privKeyB64 string, warpSocksPort
 	var dnsServer map[string]any
 	if strings.EqualFold(strings.TrimSpace(schema), "v11") {
 		dnsServer = map[string]any{
-			"tag":     "cf-dns-tcp",
-			"address": "tcp://1.1.1.1",
+			"tag":     "proton-dns",
+			"address": "https://1.1.1.1/dns-query",
 			"detour":  "proton-wg",
 		}
 	} else {
 		dnsServer = map[string]any{
-			"tag":    "cf-dns-tcp",
-			"type":   "tcp",
-			"server": "1.1.1.1",
+			"tag":         "proton-dns",
+			"type":        "https",
+			"server":      "1.1.1.1",
+			"server_port": 443,
+			"path":        "/dns-query",
+			"tls": map[string]any{
+				"enabled":     true,
+				"server_name": "cloudflare-dns.com",
+			},
 			"detour": "proton-wg",
 		}
 	}
 	cfg := map[string]any{
-		"log": map[string]any{"level": "warn"},
+		"log": map[string]any{"level": "info"},
 		"dns": map[string]any{
 			"servers":  []any{dnsServer},
 			"strategy": "ipv4_only",
-			"final":    "cf-dns-tcp",
+			"final":    "proton-dns",
 		},
 		"inbounds": []any{
 			map[string]any{
@@ -659,6 +689,7 @@ func buildSingBoxWarpWGConfig(srv cachedServer, privKeyB64 string, warpSocksPort
 			map[string]any{
 				"type":        "wireguard",
 				"tag":         "proton-wg",
+				"system":      false,
 				"mtu":         mtu,
 				"address":     []string{"10.2.0.2/32"},
 				"private_key": privKeyB64,
@@ -668,7 +699,7 @@ func buildSingBoxWarpWGConfig(srv cachedServer, privKeyB64 string, warpSocksPort
 						"address":                       srv.EntryIP,
 						"port":                          51820,
 						"public_key":                    srv.PublicKey,
-						"allowed_ips":                   []string{"0.0.0.0/0", "::/0"},
+						"allowed_ips":                   []string{"0.0.0.0/0"},
 						"persistent_keepalive_interval": 25,
 					},
 				},
@@ -688,10 +719,12 @@ func buildSingBoxWarpWGConfig(srv cachedServer, privKeyB64 string, warpSocksPort
 			},
 		},
 		"route": map[string]any{
-			"final": "proton-wg",
+			"final":                   "proton-wg",
+			"default_domain_resolver": "proton-dns",
 			"rules": []any{
 				map[string]any{"action": "sniff"},
 				map[string]any{"ip_version": 6, "action": "reject"},
+				map[string]any{"ip_cidr": []string{"10.2.0.0/16"}, "action": "route", "outbound": "proton-wg"},
 			},
 		},
 	}

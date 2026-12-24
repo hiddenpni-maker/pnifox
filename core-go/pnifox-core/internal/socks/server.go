@@ -35,6 +35,8 @@ type Server struct {
 	// Optional RFC 1929 username/password authentication (supplied via env, never argv).
 	AuthUser string
 	AuthPass string
+	// Optional bounded diagnostic logger (used for UDP ASSOCIATE visibility).
+	Logf func(format string, args ...any)
 
 	mu       sync.Mutex
 	listener net.Listener

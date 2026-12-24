@@ -607,6 +607,21 @@ class PniVpnService : VpnService() {
             postConnectProbeJob?.cancel()
             postConnectProbeJob = serviceScope.launch {
                 delay(1100L)
+                if (section == ActiveSectionEngine.PROTON) {
+                    val t0 = System.nanoTime()
+                    val raw443 = runCatching {
+                        RealDelaySocketProber.openSocks5TcpTunnel(
+                            socksHost = "127.0.0.1",
+                            socksPort = effectiveSocksPort,
+                            targetHost = "1.1.1.1",
+                            targetPort = 443,
+                            timeoutMs = 2500,
+                        ).use { }
+                        val ms = ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
+                        "OK (${ms}ms)"
+                    }.getOrElse { e -> "FAIL (${e.message ?: e.javaClass.simpleName})" }
+                    logs.append("TunnelDiag", if (raw443.startsWith("OK")) LogLevel.INFO else LogLevel.WARN, "raw TCP 1.1.1.1:443 via :$effectiveSocksPort -> $raw443")
+                }
                 val probeDnsSettings = when {
                     section == ActiveSectionEngine.DNS -> dnsSettings
                     section == ActiveSectionEngine.GAMING && gamingSettings.mode == GamingMode.DNS_ANTI_SANCTION ->
@@ -636,6 +651,28 @@ class PniVpnService : VpnService() {
                         LogLevel.WARN,
                         "Active tunnel real delay probe timed out (no HTTP response from upstream). Verify server/nameserver/credentials and ISP filtering.",
                     )
+                    if (!isDnsChangerOnly) {
+                        val diagTargets = if (section == ActiveSectionEngine.PROTON) {
+                            listOf("10.2.0.1" to 53, "1.1.1.1" to 53)
+                        } else {
+                            listOf("1.1.1.1" to 443)
+                        }
+                        diagTargets.forEach { (host, port) ->
+                            val t0 = System.nanoTime()
+                            val res = runCatching {
+                                RealDelaySocketProber.openSocks5TcpTunnel(
+                                    socksHost = "127.0.0.1",
+                                    socksPort = effectiveSocksPort,
+                                    targetHost = host,
+                                    targetPort = port,
+                                    timeoutMs = 2500,
+                                ).use { }
+                                val ms = ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
+                                "OK (${ms}ms)"
+                            }.getOrElse { e -> "FAIL (${e.message ?: e.javaClass.simpleName})" }
+                            logs.append("TunnelDiag", LogLevel.WARN, "raw TCP $host:$port via :$effectiveSocksPort -> $res")
+                        }
+                    }
                 }
                 if (discoveredExitIp.isBlank() && !isDnsChangerOnly) {
                     RealDelaySocketProber.fetchExitIpViaSocks5("127.0.0.1", effectiveSocksPort)?.let { (ip, loc) ->
