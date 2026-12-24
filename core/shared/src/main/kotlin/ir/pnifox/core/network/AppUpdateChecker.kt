@@ -269,7 +269,7 @@ class AppUpdateChecker {
                 } else {
                     null
                 }
-                if (prevUrl.isNullOrBlank() || prevUrl != url.trim()) {
+                if (prevUrl != null && prevUrl != url.trim()) {
                     runCatching { tmpFile.delete() }
                     existingBytes = 0L
                 }

@@ -2136,7 +2136,7 @@ class DesktopStateHolder {
             )
             if (expectedSha256.isNullOrBlank()) {
                 flags.value = flags.value.copy(
-                    updateDownloadState = UpdateDownloadState.Failed("امکان تایید هش SHA-256 فایل نصب وجود ندارد؛ لطفاً دستی از گیت‌هاب دانلود کنید."),
+                    updateDownloadState = UpdateDownloadState.Error("امکان تایید هش SHA-256 فایل نصب وجود ندارد؛ لطفاً دستی از گیت‌هاب دانلود کنید."),
                     statusBanner = "تایید امنیتی SHA-256 ناموفق بود — نصب خودکار لغو شد.",
                 )
                 return@launch
