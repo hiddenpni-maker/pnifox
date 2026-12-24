@@ -44,16 +44,14 @@ func TestBuildSingBoxWireGuardConfig(t *testing.T) {
 	if !strings.Contains(s, `"type": "wireguard"`) || !strings.Contains(s, "41234") || !strings.Contains(s, `"system": false`) {
 		t.Fatalf("unexpected sing-box config: %s", s)
 	}
-	if !strings.Contains(s, `"type": "https"`) || !strings.Contains(s, `"cloudflare-dns.com"`) || !strings.Contains(s, `"detour": "proton-wg"`) {
-		t.Fatalf("expected DoH 1.1.1.1 DNS in stealth/wg config, got: %s", s)
+	if !strings.Contains(s, `"type": "udp"`) || !strings.Contains(s, `"10.2.0.1"`) || !strings.Contains(s, `"detour": "proton-wg"`) {
+		t.Fatalf("expected Proton native 10.2.0.1 UDP DNS in stealth/wg config, got: %s", s)
 	}
-	if !strings.Contains(s, `"ip_version": 6`) || strings.Contains(s, `"::/0"`) {
-		t.Fatalf("expected IPv4-only allowed_ips and IPv6 reject rule, got: %s", s)
+	if !strings.Contains(s, `"ip_version": 6`) || strings.Contains(s, `"::/0"`) || strings.Contains(s, `"ip_is_private"`) {
+		t.Fatalf("expected IPv4-only allowed_ips, IPv6 reject, and no ip_is_private leak, got: %s", s)
 	}
-	idxProton := strings.Index(s, `"10.2.0.0/16"`)
-	idxPrivate := strings.Index(s, `"ip_is_private"`)
-	if idxProton < 0 || idxPrivate < 0 || idxProton > idxPrivate {
-		t.Fatalf("expected 10.2.0.0/16 route rule before ip_is_private, got: %s", s)
+	if !strings.Contains(s, `"10.2.0.1/32"`) {
+		t.Fatalf("expected explicit 10.2.0.1/32 route rule to proton-wg, got: %s", s)
 	}
 }
 
@@ -118,14 +116,14 @@ func TestBuildSingBoxWarpWGConfig(t *testing.T) {
 		t.Fatalf("v14 config: %v", err)
 	}
 	s14 := string(raw14)
-	if !strings.Contains(s14, `"detour": "warp-socks"`) || !strings.Contains(s14, `"type": "https"`) || !strings.Contains(s14, `"system": false`) || strings.Contains(s14, `"::/0"`) {
+	if !strings.Contains(s14, `"detour": "warp-socks"`) || !strings.Contains(s14, `"udp_fragment": true`) || !strings.Contains(s14, `"type": "udp"`) || !strings.Contains(s14, `"10.2.0.1"`) || !strings.Contains(s14, `"system": false`) || strings.Contains(s14, `"::/0"`) {
 		t.Fatalf("unexpected v14 warp-wg config: %s", s14)
 	}
 	raw11, err := buildSingBoxWarpWGConfig(srv, "privKey==", 10862, 10820, 1180, "v11")
 	if err != nil {
 		t.Fatalf("v11 config: %v", err)
 	}
-	if !strings.Contains(string(raw11), `"address": "https://1.1.1.1/dns-query"`) || !strings.Contains(string(raw11), `10862`) {
+	if !strings.Contains(string(raw11), `"address": "udp://10.2.0.1"`) || !strings.Contains(string(raw11), `10862`) {
 		t.Fatalf("unexpected v11 warp-wg config: %s", string(raw11))
 	}
 }

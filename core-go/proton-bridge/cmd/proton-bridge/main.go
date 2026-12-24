@@ -367,25 +367,20 @@ func buildSingBoxWireGuardConfigWithSchema(srv cachedServer, privKey, peerAddr s
 	if strings.EqualFold(strings.TrimSpace(schema), "v11") {
 		dnsServer = map[string]any{
 			"tag":     "proton-dns",
-			"address": "https://1.1.1.1/dns-query",
+			"address": "udp://10.2.0.1",
 			"detour":  "proton-wg",
 		}
 	} else {
 		dnsServer = map[string]any{
 			"tag":         "proton-dns",
-			"type":        "https",
-			"server":      "1.1.1.1",
-			"server_port": 443,
-			"path":        "/dns-query",
-			"tls": map[string]any{
-				"enabled":     true,
-				"server_name": "cloudflare-dns.com",
-			},
-			"detour": "proton-wg",
+			"type":        "udp",
+			"server":      "10.2.0.1",
+			"server_port": 53,
+			"detour":      "proton-wg",
 		}
 	}
 	cfg := map[string]any{
-		"log": map[string]any{"level": "info"},
+		"log": map[string]any{"level": "debug"},
 		"dns": map[string]any{
 			"servers":  []map[string]any{dnsServer},
 			"strategy": "ipv4_only",
@@ -431,14 +426,9 @@ func buildSingBoxWireGuardConfigWithSchema(srv cachedServer, privKey, peerAddr s
 					"action":     "reject",
 				},
 				{
-					"ip_cidr":  []string{"10.2.0.0/16"},
+					"ip_cidr":  []string{"10.2.0.1/32"},
 					"action":   "route",
 					"outbound": "proton-wg",
-				},
-				{
-					"ip_is_private": true,
-					"action":        "route",
-					"outbound":      "direct",
 				},
 			},
 		},
@@ -653,25 +643,20 @@ func buildSingBoxWarpWGConfig(srv cachedServer, privKeyB64 string, warpSocksPort
 	if strings.EqualFold(strings.TrimSpace(schema), "v11") {
 		dnsServer = map[string]any{
 			"tag":     "proton-dns",
-			"address": "https://1.1.1.1/dns-query",
+			"address": "udp://10.2.0.1",
 			"detour":  "proton-wg",
 		}
 	} else {
 		dnsServer = map[string]any{
 			"tag":         "proton-dns",
-			"type":        "https",
-			"server":      "1.1.1.1",
-			"server_port": 443,
-			"path":        "/dns-query",
-			"tls": map[string]any{
-				"enabled":     true,
-				"server_name": "cloudflare-dns.com",
-			},
-			"detour": "proton-wg",
+			"type":        "udp",
+			"server":      "10.2.0.1",
+			"server_port": 53,
+			"detour":      "proton-wg",
 		}
 	}
 	cfg := map[string]any{
-		"log": map[string]any{"level": "info"},
+		"log": map[string]any{"level": "debug"},
 		"dns": map[string]any{
 			"servers":  []any{dnsServer},
 			"strategy": "ipv4_only",
@@ -707,11 +692,12 @@ func buildSingBoxWarpWGConfig(srv cachedServer, privKeyB64 string, warpSocksPort
 		},
 		"outbounds": []any{
 			map[string]any{
-				"type":        "socks",
-				"tag":         "warp-socks",
-				"server":      "127.0.0.1",
-				"server_port": warpSocksPort,
-				"version":     "5",
+				"type":         "socks",
+				"tag":          "warp-socks",
+				"server":       "127.0.0.1",
+				"server_port":  warpSocksPort,
+				"version":      "5",
+				"udp_fragment": true,
 			},
 			map[string]any{
 				"type": "direct",
@@ -724,7 +710,7 @@ func buildSingBoxWarpWGConfig(srv cachedServer, privKeyB64 string, warpSocksPort
 			"rules": []any{
 				map[string]any{"action": "sniff"},
 				map[string]any{"ip_version": 6, "action": "reject"},
-				map[string]any{"ip_cidr": []string{"10.2.0.0/16"}, "action": "route", "outbound": "proton-wg"},
+				map[string]any{"ip_cidr": []string{"10.2.0.1/32"}, "action": "route", "outbound": "proton-wg"},
 			},
 		},
 	}

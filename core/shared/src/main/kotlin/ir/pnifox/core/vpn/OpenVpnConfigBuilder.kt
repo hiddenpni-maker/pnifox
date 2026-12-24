@@ -321,6 +321,7 @@ object OpenVpnConfigBuilder {
                         put("tag", "upstream-socks")
                         put("server", "127.0.0.1")
                         put("server_port", upstreamSocksPort)
+                        put("udp_fragment", true)
                     },
                 )
             }
@@ -366,6 +367,7 @@ object OpenVpnConfigBuilder {
                         },
                     )
                     put("strategy", "ipv4_only")
+                    put("final", "ovpn-dns")
                 },
             )
             put("inbounds", inbounds)
@@ -378,6 +380,13 @@ object OpenVpnConfigBuilder {
                     put(
                         "rules",
                         buildJsonArray {
+                            add(buildJsonObject { put("action", "sniff") })
+                            add(
+                                buildJsonObject {
+                                    put("ip_version", 6)
+                                    put("action", "reject")
+                                },
+                            )
                             add(
                                 buildJsonObject {
                                     put("ip_is_private", true)

@@ -2463,19 +2463,82 @@ class NativeProcessManager @Inject constructor(
             "در حال اتصال OpenVPN تانل‌بیر (${chosen.name})...",
         )
         logs.append("TunnelBear", LogLevel.INFO, "Starting ${snap.displayEndpointLabel()} (${chosen.host}:${chosen.port})")
+        val authFailedRef = AtomicBoolean(false)
+        val fatalLineRef = AtomicReference("")
         val err = launchAndAwaitCoreReady(
             tag = "TunnelBear-OVPN",
             command = listOf(sbBin.absolutePath, "-mode", "singbox", "-config", cfgFile.absolutePath),
             socksPort = localSocksPort,
-            timeoutMs = 22_000L,
+            timeoutMs = 20_000L,
             verifySocksReply = true,
             onStageUpdate = onStageUpdate,
+            onLastLineObserved = { line ->
+                val low = line.lowercase()
+                if (low.contains("auth_failed") || low.contains("authentication failed") || low.contains("bad credentials")) {
+                    authFailedRef.set(true)
+                    fatalLineRef.set(line)
+                } else if (low.contains("certificate verify failed") || low.contains("tls error") || low.contains("fatal")) {
+                    fatalLineRef.compareAndSet("", line)
+                }
+            },
         )
         if (err != null) {
             runCatching { cfgFile.delete() }
             stopAll()
+            return@withContext err
         }
-        err
+
+        // Wait until OpenVPN endpoint actually finishes TLS handshake & auth (never fake-connect on "endpoint is not ready yet")
+        onStageUpdate(
+            "Waiting for OpenVPN TLS handshake & auth (${chosen.name})...",
+            "در حال انجام دست‌دهی OpenVPN و تایید اکانت تانل‌بیر (${chosen.name})...",
+        )
+        val readyDeadline = System.currentTimeMillis() + 35_000L
+        var ovpnLive = false
+        while (System.currentTimeMillis() < readyDeadline && isPrimaryDaemonAlive()) {
+            if (authFailedRef.get()) {
+                runCatching { cfgFile.delete() }
+                stopAll()
+                return@withContext ConnectionError.ProcessExited(
+                    exitCode = -1,
+                    lastLogLine = fatalLineRef.get().ifBlank { "AUTH_FAILED" },
+                    reasonEn = "TunnelBear rejected your email/password (AUTH_FAILED).",
+                    reasonFa = "ایمیل یا رمز اکانت TunnelBear رد شد (AUTH_FAILED). مطمئن شوید اکانت فعال و ایمیل تایید شده باشد.",
+                )
+            }
+            val httpOk = runCatching {
+                RealDelaySocketProber.openSocks5TcpTunnel(
+                    socksHost = "127.0.0.1",
+                    socksPort = localSocksPort,
+                    targetHost = "1.1.1.1",
+                    targetPort = 80,
+                    timeoutMs = 2500,
+                ).use { sock ->
+                    sock.soTimeout = 2500
+                    sock.getOutputStream().write("GET / HTTP/1.1\r\nHost: 1.1.1.1\r\nConnection: close\r\n\r\n".toByteArray())
+                    sock.getOutputStream().flush()
+                    val buf = ByteArray(64)
+                    val n = sock.getInputStream().read(buf)
+                    n > 0 && String(buf, 0, n, Charsets.ISO_8859_1).startsWith("HTTP/")
+                }
+            }.getOrDefault(false)
+            if (httpOk) {
+                ovpnLive = true
+                logs.append("TunnelBear", LogLevel.INFO, "OpenVPN data plane verified live via HTTP 1.1.1.1:80 (${chosen.name})")
+                break
+            }
+            delay(750L)
+        }
+        if (!ovpnLive) {
+            val detail = fatalLineRef.get().ifBlank { "endpoint did not become ready within 35s" }
+            runCatching { cfgFile.delete() }
+            stopAll()
+            return@withContext ConnectionError.HandshakeTimeout(
+                reasonEn = "OpenVPN handshake timed out on ${chosen.name} ($detail). Try OpenRung / WARP mode or another country.",
+                reasonFa = "دست‌دهی OpenVPN با سرور ${chosen.name} کامل نشد ($detail). حالت OpenRung یا WARP یا کشور دیگری مثل هلند/آمریکا را امتحان کنید.",
+            )
+        }
+        null
     }
 
     suspend fun startProtonDaemon(

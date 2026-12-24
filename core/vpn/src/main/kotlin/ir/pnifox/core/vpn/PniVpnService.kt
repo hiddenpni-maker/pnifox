@@ -616,19 +616,54 @@ class PniVpnService : VpnService() {
             postConnectProbeJob = serviceScope.launch {
                 delay(1100L)
                 if (section == ActiveSectionEngine.PROTON) {
+                    // 1. Plain HTTP GET 1.1.1.1:80 (bypasses DNS & TLS)
                     val t0 = System.nanoTime()
-                    val raw443 = runCatching {
+                    val httpRes = runCatching {
+                        RealDelaySocketProber.openSocks5TcpTunnel(
+                            socksHost = "127.0.0.1",
+                            socksPort = effectiveSocksPort,
+                            targetHost = "1.1.1.1",
+                            targetPort = 80,
+                            timeoutMs = 3000,
+                        ).use { sock ->
+                            sock.soTimeout = 3000
+                            sock.getOutputStream().write("GET / HTTP/1.1\r\nHost: 1.1.1.1\r\nConnection: close\r\n\r\n".toByteArray())
+                            sock.getOutputStream().flush()
+                            val buf = ByteArray(128)
+                            val n = sock.getInputStream().read(buf)
+                            val ms = ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
+                            if (n > 0) {
+                                val firstLine = String(buf, 0, n, Charsets.ISO_8859_1).lineSequence().firstOrNull().orEmpty().take(48)
+                                "OK ${ms}ms ($n B: $firstLine)"
+                            } else {
+                                "EOF ${ms}ms (0 B)"
+                            }
+                        }
+                    }.getOrElse { e -> "FAIL (${e.javaClass.simpleName}: ${e.message})" }
+                    logs.append("TunnelDiag", if (httpRes.startsWith("OK")) LogLevel.INFO else LogLevel.WARN, "HTTP 1.1.1.1:80 via :$effectiveSocksPort -> $httpRes")
+
+                    // 2. Real TLS handshake 1.1.1.1:443
+                    val t1 = System.nanoTime()
+                    val tlsRes = runCatching {
                         RealDelaySocketProber.openSocks5TcpTunnel(
                             socksHost = "127.0.0.1",
                             socksPort = effectiveSocksPort,
                             targetHost = "1.1.1.1",
                             targetPort = 443,
-                            timeoutMs = 2500,
-                        ).use { }
-                        val ms = ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
-                        "OK (${ms}ms)"
-                    }.getOrElse { e -> "FAIL (${e.message ?: e.javaClass.simpleName})" }
-                    logs.append("TunnelDiag", if (raw443.startsWith("OK")) LogLevel.INFO else LogLevel.WARN, "raw TCP 1.1.1.1:443 via :$effectiveSocksPort -> $raw443")
+                            timeoutMs = 3500,
+                        ).use { raw ->
+                            raw.soTimeout = 3500
+                            val ssl = (javax.net.ssl.SSLSocketFactory.getDefault() as javax.net.ssl.SSLSocketFactory)
+                                .createSocket(raw, "cloudflare-dns.com", 443, true) as javax.net.ssl.SSLSocket
+                            ssl.use { s ->
+                                s.soTimeout = 3500
+                                s.startHandshake()
+                                val ms = ((System.nanoTime() - t1) / 1_000_000L).toInt().coerceAtLeast(1)
+                                "OK ${ms}ms (${s.session.protocol} / ${s.session.cipherSuite})"
+                            }
+                        }
+                    }.getOrElse { e -> "FAIL (${e.javaClass.simpleName}: ${e.message})" }
+                    logs.append("TunnelDiag", if (tlsRes.startsWith("OK")) LogLevel.INFO else LogLevel.WARN, "TLS 1.1.1.1:443 via :$effectiveSocksPort -> $tlsRes")
                 }
                 val probeDnsSettings = when {
                     section == ActiveSectionEngine.DNS -> dnsSettings
