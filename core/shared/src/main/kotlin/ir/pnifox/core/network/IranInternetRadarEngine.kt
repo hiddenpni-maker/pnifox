@@ -772,9 +772,8 @@ object IranInternetRadarEngine {
         return fmt.format(Date(epochMs))
     }
 
-    private companion object {
-        // Official "SSL.com TLS ECC Root CA 2022" (O=SSL Corporation, C=US, SHA-1: 9F5FD91A546DF50C71F0EE7ABD1749988473E239, valid to 2046-08-19)
-        const val SSL_COM_TLS_ECC_ROOT_CA_2022_PEM: String = """-----BEGIN CERTIFICATE-----
+    // Official "SSL.com TLS ECC Root CA 2022" (O=SSL Corporation, C=US, SHA-1: 9F5FD91A546DF50C71F0EE7ABD1749988473E239, valid to 2046-08-19)
+    private const val SSL_COM_TLS_ECC_ROOT_CA_2022_PEM: String = """-----BEGIN CERTIFICATE-----
 MIICOjCCAcCgAwIBAgIQFAP1q/s3ixdAW+JDsqXRxDAKBggqhkjOPQQDAzBOMQsw
 CQYDVQQGEwJVUzEYMBYGA1UECgwPU1NMIENvcnBvcmF0aW9uMSUwIwYDVQQDDBxT
 U0wuY29tIFRMUyBFQ0MgUm9vdCBDQSAyMDIyMB4XDTIyMDgyNTE2MzM0OFoXDTQ2
@@ -788,5 +787,4 @@ uCZfZzgLnNAwDgYDVR0PAQH/BAQDAgGGMAoGCCqGSM49BAMDA2gAMGUCMFXjIlbp
 15IkWE8elDIPDAI2wv2sdDJO4fscgIijzPvX6yv/N33w7deedWo1dlJF4AIxAMeN
 b0Igj762TVntd00pxCAgRWSGOlDGxK0tk/UYfXLtqc/ErFc2KAhl3zx5Zn6g6g==
 -----END CERTIFICATE-----"""
-    }
 }

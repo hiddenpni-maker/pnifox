@@ -17,6 +17,7 @@ import java.net.InetSocketAddress
 import java.util.concurrent.TimeUnit
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
+import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
 data class EchBootstrapResult(
