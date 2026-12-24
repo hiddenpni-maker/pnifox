@@ -107,7 +107,7 @@ func emitError(err error) {
 
 func newBrokerClient() *brokerapi.Client {
 	return brokerapi.NewClient(brokerapi.NewHTTPClient(20*time.Second), brokerapi.Options{
-		AppVersion: "pnifox-3.3.0",
+		AppVersion: "pnifox-3.3.1",
 	})
 }
 
