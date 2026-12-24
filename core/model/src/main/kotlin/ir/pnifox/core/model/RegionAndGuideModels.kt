@@ -68,6 +68,9 @@ object PnifoxRegionsCatalog {
     fun sortedForPsiphon(): List<RegionOption> =
         regions.sortedByDescending { if (it.code == "AUTO") 2 else if (it.psiphonSupported) 1 else 0 }
 
+    fun psiphonOnly(): List<RegionOption> =
+        regions.filter { it.code == "AUTO" || it.psiphonSupported }
+
     fun findByCode(code: String): RegionOption =
         regions.firstOrNull { it.code.equals(code.trim(), ignoreCase = true) } ?: regions.first()
 

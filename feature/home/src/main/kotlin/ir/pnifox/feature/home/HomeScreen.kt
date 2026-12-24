@@ -743,7 +743,7 @@ fun HomeRoute(
                             }
                         }
                         Text(
-                            text = tr("All ${PnifoxRegionsCatalog.regions.size - 1} flags →", "همه ${PnifoxRegionsCatalog.regions.size - 1} کشور ←"),
+                            text = tr("All ${PnifoxRegionsCatalog.psiphonOnly().size - 1} flags →", "همه ${PnifoxRegionsCatalog.psiphonOnly().size - 1} کشور ←"),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,

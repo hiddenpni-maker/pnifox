@@ -114,7 +114,8 @@ class OpenVpnConfigBuilderTest {
             clientCertPath = "/tmp/user.crt",
             clientKeyPath = "",
         )
-        assertTrue(directJson.contains("\"type\": \"local\""))
+        assertTrue(directJson.contains("\"server\": \"8.8.8.8\""))
+        assertTrue(directJson.contains("\"detour\": \"direct\""))
         assertTrue(directJson.contains("\"tag\": \"bootstrap-dns\""))
         assertTrue(!directJson.contains("client_certificate_path"))
     }

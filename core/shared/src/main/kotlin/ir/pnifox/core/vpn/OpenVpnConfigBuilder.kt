@@ -355,9 +355,13 @@ object OpenVpnConfigBuilder {
                 put("detour", "upstream-socks")
             }
         } else {
+            // Avoid Android sing-box "local" DNS hitting [::1]:53 (connection refused) in Direct mode.
             buildJsonObject {
-                put("type", "local")
+                put("type", "udp")
                 put("tag", "bootstrap-dns")
+                put("server", "8.8.8.8")
+                put("server_port", 53)
+                put("detour", "direct")
             }
         }
 

@@ -382,14 +382,14 @@ func buildSingBoxWireGuardConfigWithSchema(srv cachedServer, privKey, peerAddr s
 	if strings.EqualFold(strings.TrimSpace(schema), "v11") {
 		dnsServer = map[string]any{
 			"tag":     "proton-dns",
-			"address": "udp://10.2.0.1",
+			"address": "tcp://8.8.8.8:53",
 			"detour":  "proton-wg",
 		}
 	} else {
 		dnsServer = map[string]any{
 			"tag":         "proton-dns",
-			"type":        "udp",
-			"server":      "10.2.0.1",
+			"type":        "tcp",
+			"server":      "8.8.8.8",
 			"server_port": 53,
 			"detour":      "proton-wg",
 		}
@@ -441,7 +441,7 @@ func buildSingBoxWireGuardConfigWithSchema(srv cachedServer, privKey, peerAddr s
 					"action":     "reject",
 				},
 				{
-					"ip_cidr":  []string{"10.2.0.1/32"},
+					"ip_cidr":  []string{"10.2.0.1/32", "8.8.8.8/32"},
 					"action":   "route",
 					"outbound": "proton-wg",
 				},
@@ -707,14 +707,14 @@ func buildSingBoxWarpWGConfig(srv cachedServer, privKeyB64 string, warpSocksPort
 	if strings.EqualFold(strings.TrimSpace(schema), "v11") {
 		dnsServer = map[string]any{
 			"tag":     "proton-dns",
-			"address": "udp://10.2.0.1",
+			"address": "tcp://8.8.8.8:53",
 			"detour":  "proton-wg",
 		}
 	} else {
 		dnsServer = map[string]any{
 			"tag":         "proton-dns",
-			"type":        "udp",
-			"server":      "10.2.0.1",
+			"type":        "tcp",
+			"server":      "8.8.8.8",
 			"server_port": 53,
 			"detour":      "proton-wg",
 		}
@@ -774,7 +774,7 @@ func buildSingBoxWarpWGConfig(srv cachedServer, privKeyB64 string, warpSocksPort
 			"rules": []any{
 				map[string]any{"action": "sniff"},
 				map[string]any{"ip_version": 6, "action": "reject"},
-				map[string]any{"ip_cidr": []string{"10.2.0.1/32"}, "action": "route", "outbound": "proton-wg"},
+				map[string]any{"ip_cidr": []string{"10.2.0.1/32", "8.8.8.8/32"}, "action": "route", "outbound": "proton-wg"},
 			},
 		},
 	}

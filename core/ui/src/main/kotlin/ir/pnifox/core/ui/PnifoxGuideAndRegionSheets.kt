@@ -54,7 +54,7 @@ fun RegionPickerSheet(
     val isFa = LocalAppLanguage.current == AppLanguage.PERSIAN
     var query by remember { mutableStateOf("") }
     val baseList = remember(highlightPsiphonAvailability) {
-        if (highlightPsiphonAvailability) PnifoxRegionsCatalog.sortedForPsiphon() else PnifoxRegionsCatalog.regions
+        if (highlightPsiphonAvailability) PnifoxRegionsCatalog.psiphonOnly() else PnifoxRegionsCatalog.regions
     }
     val filtered = remember(query, baseList) {
         val q = query.trim()
