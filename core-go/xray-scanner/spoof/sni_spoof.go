@@ -161,8 +161,8 @@ func writeFragmented(dst net.Conn, data []byte, fragLen int, delay time.Duration
 		_, err := dst.Write(data)
 		return err
 	}
-	// If this looks like a TLS record (0x16 0x03 ...), slice payload into multiple valid TLS records
-	if len(data) > 5 && data[0] == 0x16 && data[1] == 0x03 {
+	// If this looks like a single complete TLS record (0x16 0x03 ...), slice payload into multiple valid TLS records
+	if len(data) > 5 && data[0] == 0x16 && data[1] == 0x03 && 5+int(binary.BigEndian.Uint16(data[3:5])) == len(data) {
 		payload := data[5:]
 		verMajor, verMinor := data[1], data[2]
 		for offset := 0; offset < len(payload); offset += fragLen {
@@ -205,8 +205,11 @@ func writeFragmented(dst net.Conn, data []byte, fragLen int, delay time.Duration
 // rewriteClientHelloSNI replaces the ASCII SNI hostname inside a TLS ClientHello
 // when the replacement length matches or pads/rebuilds length prefixes safely.
 func rewriteClientHelloSNI(pkt []byte, newSNI string) []byte {
-	// Basic TLS Handshake(0x16) + ClientHello(0x01) sanity check
-	if len(pkt) < 43 || pkt[0] != 0x16 || pkt[5] != 0x01 {
+	// Basic TLS Handshake(0x16 0x03) + complete single record + ClientHello(0x01) sanity check
+	if len(pkt) < 43 || pkt[0] != 0x16 || pkt[1] != 0x03 || pkt[5] != 0x01 {
+		return pkt
+	}
+	if origRecLen := int(binary.BigEndian.Uint16(pkt[3:5])); origRecLen <= 0 || origRecLen > 16384 || 5+origRecLen != len(pkt) {
 		return pkt
 	}
 	// Locate SNI extension (0x0000) conservatively by parsing ClientHello structure
@@ -258,10 +261,18 @@ func rewriteClientHelloSNI(pkt []byte, newSNI string) []byte {
 				out.Write(pkt[oldEnd:])
 				res := out.Bytes()
 
-				// Patch length fields: record len, handshake len, extensions len, SNI ext len, list len, name len
+				// Patch length fields safely with uint16/TLS-record bounds checks
 				recLen := int(binary.BigEndian.Uint16(res[3:5])) + delta
 				hsLen := (int(res[6])<<16 | int(res[7])<<8 | int(res[8])) + delta
-				if recLen <= 0 || hsLen <= 0 {
+				newExtTotal := extTotalLen + delta
+				newExtLen := extLen + delta
+				listLen := int(binary.BigEndian.Uint16(res[cur+4:cur+6])) + delta
+				if len(newBytes) == 0 || len(newBytes) > 255 ||
+					recLen <= 0 || recLen > 16384 ||
+					hsLen <= 0 || hsLen > 0xFFFFFF ||
+					newExtTotal < 0 || newExtTotal > 0xFFFF ||
+					newExtLen < 0 || newExtLen > 0xFFFF ||
+					listLen < 0 || listLen > 0xFFFF {
 					return pkt
 				}
 				binary.BigEndian.PutUint16(res[3:5], uint16(recLen))
@@ -269,9 +280,8 @@ func rewriteClientHelloSNI(pkt []byte, newSNI string) []byte {
 				res[7] = byte(hsLen >> 8)
 				res[8] = byte(hsLen)
 
-				binary.BigEndian.PutUint16(res[pos:pos+2], uint16(extTotalLen+delta))
-				binary.BigEndian.PutUint16(res[cur+2:cur+4], uint16(extLen+delta))
-				listLen := int(binary.BigEndian.Uint16(res[cur+4:cur+6])) + delta
+				binary.BigEndian.PutUint16(res[pos:pos+2], uint16(newExtTotal))
+				binary.BigEndian.PutUint16(res[cur+2:cur+4], uint16(newExtLen))
 				binary.BigEndian.PutUint16(res[cur+4:cur+6], uint16(listLen))
 				binary.BigEndian.PutUint16(res[cur+7:cur+9], uint16(len(newBytes)))
 				return res

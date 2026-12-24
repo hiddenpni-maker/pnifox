@@ -138,7 +138,7 @@ func (m *ManagedTunnel) connectH3Best(ctx context.Context) error {
 		return fmt.Errorf("all inner MiM H3 edges failed: %w", lastErr)
 	}
 
-	cands := ScanH3Endpoints(ctx, cfg.Identity, cfg.SNI, cfg.STUNPreamble, 24, 3, 8, 3000*time.Millisecond)
+	cands := ScanH3EndpointsWithControl(ctx, cfg.Identity, cfg.SNI, cfg.STUNPreamble, cfg.Control, 24, 3, 8, 3000*time.Millisecond)
 	if len(cands) == 0 {
 		return fmt.Errorf("no reachable QUIC H3 endpoint across MASQUE ports")
 	}
@@ -173,7 +173,7 @@ func normalizeH2Endpoint(ep string) string {
 	// If an H3 QUIC UDP port (2408/500/1701/4500) was carried over from H3 failover,
 	// rewrite it to TCP/443 so H2 fallback does not waste 10s dialing a UDP-only port.
 	switch port {
-	case "2408", "500", "1701", "4500", "854", "859", "864", "878", "880", "890", "891", "894", "903", "908", "928", "934", "939", "942", "943", "945", "946", "955", "968", "987", "988", "1002", "1010", "1014", "1018", "1070", "1074", "1180", "1387", "1843", "2371", "2506", "3138", "3476", "3581", "3854", "4177", "4198", "4233", "5279", "5956", "7103", "7152", "7156", "7281", "7559", "8319", "8742", "8854", "8886":
+	case "2408", "500", "1701", "4500", "4443", "8443", "8095", "854", "859", "864", "878", "880", "890", "891", "894", "903", "908", "928", "934", "939", "942", "943", "945", "946", "955", "968", "987", "988", "1002", "1010", "1014", "1018", "1070", "1074", "1180", "1387", "1843", "2371", "2506", "3138", "3476", "3581", "3854", "4177", "4198", "4233", "5279", "5956", "7103", "7152", "7156", "7281", "7559", "8319", "8742", "8854", "8886":
 		return net.JoinHostPort(host, "443")
 	default:
 		return ep

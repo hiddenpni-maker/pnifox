@@ -41,6 +41,16 @@ type FragmentConn struct {
 	fragmented bool
 }
 
+func (f *FragmentConn) CloseWrite() error {
+	type closeWriter interface {
+		CloseWrite() error
+	}
+	if cw, ok := f.Conn.(closeWriter); ok {
+		return cw.CloseWrite()
+	}
+	return nil
+}
+
 // WrapFragmentConn wraps conn with ClientHello anti-DPI splitting if cfg.Enabled is true.
 func WrapFragmentConn(conn net.Conn, cfg FragmentConfig) net.Conn {
 	if !cfg.Enabled || conn == nil {

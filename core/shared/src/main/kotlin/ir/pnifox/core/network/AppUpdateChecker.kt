@@ -243,25 +243,33 @@ class AppUpdateChecker {
 
             // 1. Fast-path: if final file already exists and matches expected SHA-256, reuse it immediately!
             if (destFile.exists() && destFile.isFile && destFile.length() > 0L) {
-                if (!expectedSha256.isNullOrBlank()) {
-                    val existingHash = runCatching { sha256Hex(destFile) }.getOrNull()
-                    if (existingHash.equals(expectedSha256.trim(), ignoreCase = true)) {
-                        val sz = destFile.length()
-                        onProgress(sz, sz)
-                        runCatching { tmpFile.delete() }
-                        runCatching { metaFile.delete() }
-                        return@runCatching destFile
-                    } else {
-                        runCatching { destFile.delete() }
-                    }
+                if (expectedSha256.isNullOrBlank()) {
+                    error("SHA-256 checksum unavailable — refusing to reuse unverified file ${destFile.name}")
                 }
+                val existingHash = runCatching { sha256Hex(destFile) }.getOrNull()
+                if (existingHash.equals(expectedSha256.trim(), ignoreCase = true)) {
+                    val sz = destFile.length()
+                    onProgress(sz, sz)
+                    runCatching { tmpFile.delete() }
+                    runCatching { metaFile.delete() }
+                    return@runCatching destFile
+                } else {
+                    runCatching { destFile.delete() }
+                }
+            }
+            if (expectedSha256.isNullOrBlank()) {
+                error("SHA-256 checksum unavailable — refusing unverified download for ${destFile.name}")
             }
 
             // 2. Check existing partial download (.part) and verify it belongs to the same URL
             var existingBytes = if (tmpFile.exists() && tmpFile.isFile) tmpFile.length() else 0L
-            if (existingBytes > 0L && metaFile.exists()) {
-                val prevUrl = runCatching { metaFile.readText(Charsets.UTF_8).trim() }.getOrNull()
-                if (!prevUrl.isNullOrBlank() && prevUrl != url.trim()) {
+            if (existingBytes > 0L) {
+                val prevUrl = if (metaFile.exists()) {
+                    runCatching { metaFile.readText(Charsets.UTF_8).trim() }.getOrNull()
+                } else {
+                    null
+                }
+                if (prevUrl != null && prevUrl != url.trim()) {
                     runCatching { tmpFile.delete() }
                     existingBytes = 0L
                 }
@@ -306,8 +314,22 @@ class AppUpdateChecker {
                     }
                     if (!resp.isSuccessful) error("HTTP ${resp.code}: ${resp.message}")
                     val body = resp.body ?: error("Empty download response")
-                    val isPartial = resp.code == 206 && existingBytes > 0L
-                    val contentRangeTotal = resp.header("Content-Range")
+                    val contentRangeHeader = resp.header("Content-Range")
+                    val contentRangeStart = contentRangeHeader
+                        ?.substringAfter("bytes ", "")
+                        ?.substringBefore('-', "")
+                        ?.trim()
+                        ?.toLongOrNull()
+                    val isPartial = resp.code == 206 && existingBytes > 0L && contentRangeStart == existingBytes
+                    if (resp.code == 206 && existingBytes > 0L && contentRangeStart != existingBytes) {
+                        if (attempt < 2) {
+                            runCatching { tmpFile.delete() }
+                            existingBytes = 0L
+                            return@use
+                        }
+                        error("Invalid HTTP 206 Content-Range start ($contentRangeHeader != $existingBytes)")
+                    }
+                    val contentRangeTotal = contentRangeHeader
                         ?.substringAfter('/', "")
                         ?.trim()
                         ?.toLongOrNull()
@@ -339,13 +361,15 @@ class AppUpdateChecker {
                             }
                         }
                     }
-                    if (!expectedSha256.isNullOrBlank()) {
-                        val actual = sha256Hex(tmpFile)
-                        if (!actual.equals(expectedSha256.trim(), ignoreCase = true)) {
-                            runCatching { tmpFile.delete() }
-                            runCatching { metaFile.delete() }
-                            error("SHA-256 verification failed for ${destFile.name}")
+                    val actual = sha256Hex(tmpFile)
+                    if (!actual.equals(expectedSha256.trim(), ignoreCase = true)) {
+                        runCatching { tmpFile.delete() }
+                        if (isPartial && attempt < 2) {
+                            existingBytes = 0L
+                            return@use
                         }
+                        runCatching { metaFile.delete() }
+                        error("SHA-256 verification failed for ${destFile.name}")
                     }
                     if (destFile.exists()) destFile.delete()
                     if (!tmpFile.renameTo(destFile)) {
@@ -384,14 +408,14 @@ class AppUpdateChecker {
             for (abi in supportedAbis) {
                 val needle = abi.trim().lowercase()
                 if (needle.isEmpty()) continue
+                val abiRegex = Regex("(^|[-_.])${Regex.escape(needle)}([-_.]|\\.apk$)")
                 apkAssets.firstOrNull { (name, _, _) ->
-                    name.lowercase().contains(needle)
+                    abiRegex.containsMatchIn(name.lowercase())
                 }?.let { return it }
             }
-            apkAssets.firstOrNull { (name, _, _) ->
+            return apkAssets.firstOrNull { (name, _, _) ->
                 name.contains("universal", ignoreCase = true)
-            }?.let { return it }
-            return apkAssets.first()
+            }
         }
 
         fun parseSha256ForAsset(sumsContent: String, assetName: String): String? {

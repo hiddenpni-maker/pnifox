@@ -57,10 +57,12 @@ var cloudflareBypassPrefixes = []bypassPrefix{
 
 // RouteGuard tracks added Windows routes and physical NIC index so DIRECT traffic bypasses TUN cleanly.
 type RouteGuard struct {
-	physIfIndex uint32
-	addedBypass []bypassPrefix
-	splitAdded  bool
-	logf        func(format string, args ...any)
+	tunName        string
+	physIfIndex    uint32
+	addedBypass    []bypassPrefix
+	splitAdded     bool
+	ipv6SplitAdded bool
+	logf           func(format string, args ...any)
 }
 
 func wrapCreateTUNError(err error) error {
@@ -96,6 +98,11 @@ func runQuiet(name string, args ...string) error {
 }
 
 func setupOSRoutes(tunName string, mtu int, logf func(format string, args ...any)) (*RouteGuard, error) {
+	// Clear any stale split-default routes left behind by a previous crashed --tun process
+	// BEFORE calling GetBestRoute(1.1.1.1), otherwise we'd pick the dead TUN adapter itself.
+	_ = runQuiet("route", "delete", "0.0.0.0", "mask", "128.0.0.0")
+	_ = runQuiet("route", "delete", "128.0.0.0", "mask", "128.0.0.0")
+
 	gwIP, physIf, err := getPhysicalDefaultRoute()
 	if err != nil {
 		return nil, fmt.Errorf("tun: detect physical gateway: %w", err)
@@ -118,6 +125,7 @@ func setupOSRoutes(tunName string, mtu int, logf func(format string, args ...any
 		"name="+tunName, "addr=8.8.8.8", "index=2", "validate=no")
 
 	rg := &RouteGuard{
+		tunName:     tunName,
 		physIfIndex: physIf,
 		logf:        logf,
 	}
@@ -146,7 +154,22 @@ func setupOSRoutes(tunName string, mtu int, logf func(format string, args ...any
 		return nil, fmt.Errorf("tun: add 128.0.0.0/1 route: %w", err)
 	}
 	rg.splitAdded = true
-	logf("[+] Windows TUN routes active (physical gw=%s if=%d -> tun=%s if=%d)", gwIP, physIf, tunName, tunIface.Index)
+	// Also capture IPv6 traffic & DNS into TUN on dual-stack hosts so real IPv6 never leaks to the ISP.
+	if err := runQuiet("netsh", "interface", "ipv6", "set", "address",
+		"interface="+tunName, "address=fd00:233::1/126", "store=active"); err == nil {
+		_ = runQuiet("netsh", "interface", "ipv6", "set", "dnsservers",
+			"name="+tunName, "source=static", "addr=2606:4700:4700::1111", "register=none", "validate=no")
+		_ = runQuiet("netsh", "interface", "ipv6", "delete", "route", "::/1", tunName)
+		_ = runQuiet("netsh", "interface", "ipv6", "delete", "route", "8000::/1", tunName)
+		if r1 := runQuiet("netsh", "interface", "ipv6", "add", "route", "::/1", tunName, "metric=5", "store=active"); r1 == nil {
+			if r2 := runQuiet("netsh", "interface", "ipv6", "add", "route", "8000::/1", tunName, "metric=5", "store=active"); r2 == nil {
+				rg.ipv6SplitAdded = true
+			} else {
+				_ = runQuiet("netsh", "interface", "ipv6", "delete", "route", "::/1", tunName)
+			}
+		}
+	}
+	logf("[+] Windows TUN routes active (physical gw=%s if=%d -> tun=%s if=%d, ipv6=%v)", gwIP, physIf, tunName, tunIface.Index, rg.ipv6SplitAdded)
 	return rg, nil
 }
 
@@ -180,6 +203,11 @@ func (rg *RouteGuard) DirectControl() func(network, address string, c syscall.Ra
 func (rg *RouteGuard) Restore() {
 	if rg == nil {
 		return
+	}
+	if rg.ipv6SplitAdded && rg.tunName != "" {
+		_ = runQuiet("netsh", "interface", "ipv6", "delete", "route", "::/1", rg.tunName)
+		_ = runQuiet("netsh", "interface", "ipv6", "delete", "route", "8000::/1", rg.tunName)
+		rg.ipv6SplitAdded = false
 	}
 	if rg.splitAdded {
 		_ = runQuiet("route", "delete", "0.0.0.0", "mask", "128.0.0.0")

@@ -4,6 +4,7 @@ package tun
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"syscall"
@@ -18,11 +19,15 @@ var cloudflareBypassCIDRs = []string{
 
 // RouteGuard tracks added Linux routes and physical interface so DIRECT traffic bypasses TUN.
 type RouteGuard struct {
-	tunName     string
-	physDev     string
-	addedBypass []string
-	splitAdded  bool
-	logf        func(format string, args ...any)
+	tunName          string
+	physDev          string
+	addedBypass      []string
+	splitAdded       bool
+	ipv6SplitAdded   bool
+	usedResolvectl   bool
+	origResolvConf   []byte
+	replacedResolv   bool
+	logf             func(format string, args ...any)
 }
 
 func wrapCreateTUNError(err error) error {
@@ -43,19 +48,23 @@ func detectLinuxDefaultGateway() (gw, dev string, err error) {
 	if err != nil {
 		return "", "", err
 	}
-	fields := strings.Fields(string(out))
-	for i := 0; i < len(fields)-1; i++ {
-		if fields[i] == "via" && gw == "" {
-			gw = fields[i+1]
+	// Parse line-by-line so `via` and `dev` always come from the same route entry.
+	for _, line := range strings.Split(string(out), "\n") {
+		fields := strings.Fields(line)
+		var lGw, lDev string
+		for i := 0; i < len(fields)-1; i++ {
+			if fields[i] == "via" && lGw == "" {
+				lGw = fields[i+1]
+			}
+			if fields[i] == "dev" && lDev == "" {
+				lDev = fields[i+1]
+			}
 		}
-		if fields[i] == "dev" && dev == "" {
-			dev = fields[i+1]
+		if lGw != "" && lDev != "" {
+			return lGw, lDev, nil
 		}
 	}
-	if gw == "" || dev == "" {
-		return "", "", fmt.Errorf("no default IPv4 gateway found")
-	}
-	return gw, dev, nil
+	return "", "", fmt.Errorf("no default IPv4 gateway found")
 }
 
 func setupOSRoutes(tunName string, mtu int, logf func(format string, args ...any)) (*RouteGuard, error) {
@@ -85,7 +94,32 @@ func setupOSRoutes(tunName string, mtu int, logf func(format string, args ...any
 		return nil, fmt.Errorf("tun: add 128.0.0.0/1: %w", err)
 	}
 	rg.splitAdded = true
-	logf("[+] Linux TUN routes active (physical gw=%s dev=%s -> tun=%s)", gw, physDev, tunName)
+	// Capture IPv6 traffic into TUN on dual-stack Linux hosts so real IPv6 never leaks to the ISP.
+	if err := runQuiet("ip", "-6", "addr", "replace", "fd00:233::1/126", "dev", tunName); err == nil {
+		if r1 := runQuiet("ip", "-6", "route", "replace", "::/1", "dev", tunName); r1 == nil {
+			if r2 := runQuiet("ip", "-6", "route", "replace", "8000::/1", "dev", tunName); r2 == nil {
+				rg.ipv6SplitAdded = true
+			} else {
+				_ = runQuiet("ip", "-6", "route", "del", "::/1", "dev", tunName)
+			}
+		}
+	}
+	// Configure DNS on Linux so LAN/ISP resolvers never leak outside TUN.
+	if _, lpErr := exec.LookPath("resolvectl"); lpErr == nil {
+		if runQuiet("resolvectl", "dns", tunName, "1.1.1.1", "8.8.8.8", "2606:4700:4700::1111") == nil &&
+			runQuiet("resolvectl", "domain", tunName, "~.") == nil {
+			rg.usedResolvectl = true
+		}
+	}
+	if !rg.usedResolvectl {
+		if raw, rErr := os.ReadFile("/etc/resolv.conf"); rErr == nil {
+			rg.origResolvConf = raw
+			if os.WriteFile("/etc/resolv.conf", []byte("nameserver 1.1.1.1\nnameserver 8.8.8.8\n"), 0o644) == nil {
+				rg.replacedResolv = true
+			}
+		}
+	}
+	logf("[+] Linux TUN routes active (physical gw=%s dev=%s -> tun=%s, ipv6=%v, resolvectl=%v)", gw, physDev, tunName, rg.ipv6SplitAdded, rg.usedResolvectl)
 	return rg, nil
 }
 
@@ -111,6 +145,20 @@ func (rg *RouteGuard) DirectControl() func(network, address string, c syscall.Ra
 func (rg *RouteGuard) Restore() {
 	if rg == nil {
 		return
+	}
+	if rg.usedResolvectl {
+		_ = runQuiet("resolvectl", "revert", rg.tunName)
+		rg.usedResolvectl = false
+	}
+	if rg.replacedResolv && len(rg.origResolvConf) > 0 {
+		_ = os.WriteFile("/etc/resolv.conf", rg.origResolvConf, 0o644)
+		rg.replacedResolv = false
+		rg.origResolvConf = nil
+	}
+	if rg.ipv6SplitAdded {
+		_ = runQuiet("ip", "-6", "route", "del", "::/1", "dev", rg.tunName)
+		_ = runQuiet("ip", "-6", "route", "del", "8000::/1", "dev", rg.tunName)
+		rg.ipv6SplitAdded = false
 	}
 	if rg.splitAdded {
 		_ = runQuiet("ip", "route", "del", "0.0.0.0/1", "dev", rg.tunName)

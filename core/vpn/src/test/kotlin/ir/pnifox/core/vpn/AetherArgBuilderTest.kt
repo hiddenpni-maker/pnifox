@@ -343,6 +343,20 @@ class AetherArgBuilderTest {
             workDir = File("/data/local/aether"),
         )
         assertEquals("both", dualArgs[dualArgs.indexOf("--ip") + 1])
+
+        // On IPv4-only networks (hasGlobalIpv6=false), V6/BOTH auto-fall back to --ip v4
+        val v4FallbackArgs = builder.buildRunArgs(
+            appSettings = AppSettings(ipv6Enabled = true, activePreset = OneTapPreset.MASQUE_IN_MASQUE),
+            aether = AetherSettings(
+                protocol = AetherProtocol.MASQUE_IN_MASQUE,
+                ipVersion = ir.pnifox.core.model.IpVersionMode.V6,
+                scanForEndpoint = true,
+            ),
+            nativeDir = "/data/app/lib/arm64",
+            workDir = File("/data/local/aether"),
+            hasGlobalIpv6 = false,
+        )
+        assertEquals("v4", v4FallbackArgs[v4FallbackArgs.indexOf("--ip") + 1])
     }
 
     @Test

@@ -175,7 +175,7 @@ data class DesktopUiState(
     val protonServers: List<ir.pnifox.core.model.ProtonServerInfo> = emptyList(),
     val isLoggingInProton: Boolean = false,
     val protonLoginError: String = "",
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "3.3.0",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "3.3.1",
 )
 
 private data class RuntimeUiFlags(
@@ -569,6 +569,7 @@ class DesktopStateHolder {
             ActiveSectionEngine.PNIFOX_CORE -> DesktopTab.PNIFOX_CORE
             ActiveSectionEngine.OPENRUNG -> DesktopTab.OPENRUNG
             ActiveSectionEngine.PROTON -> DesktopTab.PROTON
+            ActiveSectionEngine.TUNNELBEAR -> DesktopTab.AETHER
             ActiveSectionEngine.DNS -> DesktopTab.DNS
         }
         selectTab(targetTab)
@@ -2134,6 +2135,13 @@ class DesktopStateHolder {
                 assetName = targetAssetName,
                 socksPort = socksPort,
             )
+            if (expectedSha256.isNullOrBlank()) {
+                flags.value = flags.value.copy(
+                    updateDownloadState = UpdateDownloadState.Error("امکان تایید هش SHA-256 فایل نصب وجود ندارد؛ لطفاً دستی از گیت‌هاب دانلود کنید."),
+                    statusBanner = "تایید امنیتی SHA-256 ناموفق بود — نصب خودکار لغو شد.",
+                )
+                return@launch
+            }
             val res = checker.downloadAsset(
                 url = targetUrl,
                 destFile = dest,
@@ -2165,10 +2173,13 @@ class DesktopStateHolder {
                             val appDir = if (appExe.isNotBlank()) File(appExe).parentFile else null
                             if (appDir != null && appDir.exists()) {
                                 val psScript = File(tmpDir, "apply-update.ps1")
+                                val escZip = file.absolutePath.replace("'", "''")
+                                val escDst = (appDir.parentFile?.absolutePath ?: appDir.absolutePath).replace("'", "''")
+                                val escExe = appExe.replace("'", "''")
                                 psScript.writeText(
                                     "Start-Sleep -Seconds 2\n" +
-                                        "Expand-Archive -Path '${file.absolutePath}' -DestinationPath '${appDir.parentFile?.absolutePath ?: appDir.absolutePath}' -Force\n" +
-                                        "if (Test-Path '$appExe') { Start-Process -FilePath '$appExe' -Verb RunAs }\n",
+                                        "Expand-Archive -Path '$escZip' -DestinationPath '$escDst' -Force\n" +
+                                        "if (Test-Path '$escExe') { Start-Process -FilePath '$escExe' -Verb RunAs }\n",
                                     Charsets.UTF_8,
                                 )
                                 ProcessBuilder("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", psScript.absolutePath).start()
@@ -2180,10 +2191,20 @@ class DesktopStateHolder {
                         kotlin.system.exitProcess(0)
                     } else {
                         if (isDeb && File("/usr/bin/pkexec").exists() && (File("/usr/bin/dpkg").exists() || File("/usr/bin/apt-get").exists())) {
-                            controller.disconnectSync(updateState = false)
-                            ProcessBuilder("pkexec", "sh", "-c", "dpkg -i '${file.absolutePath.replace("'", "'\"'\"'")}' || apt-get install -f -y")
+                            controller.disconnectSync(updateState = true)
+                            val proc = ProcessBuilder("pkexec", "sh", "-c", "dpkg -i '${file.absolutePath.replace("'", "'\"'\"'")}' || apt-get install -f -y")
+                                .redirectErrorStream(true)
                                 .start()
-                            setBanner("در حال نصب بسته deb... در صورت نیاز دستی: sudo dpkg -i ${file.absolutePath}")
+                            scope.launch(Dispatchers.IO) {
+                                val out = runCatching { proc.inputStream.bufferedReader().readText() }.getOrDefault("")
+                                val exitCode = runCatching { proc.waitFor() }.getOrDefault(-1)
+                                if (exitCode == 0) {
+                                    setBanner("بسته deb نصب شد — برای استفاده از نسخه جدید، برنامه را یک‌بار ببندید و باز کنید.")
+                                } else {
+                                    setBanner("نصب deb ناموفق بود (کد $exitCode). دستی نصب کنید: sudo dpkg -i ${file.absolutePath} ${out.take(120)}")
+                                }
+                            }
+                            setBanner("در حال نصب بسته deb...")
                         } else {
                             runCatching { ProcessBuilder("xdg-open", file.parentFile.absolutePath).start() }
                             setBanner("فایل آپدیت ذخیره شد: ${file.absolutePath}")
@@ -2669,8 +2690,8 @@ class DesktopStateHolder {
     fun setProtonTransportMode(mode: String) {
         val clean = when (mode.trim().lowercase()) {
             "warp-wg" -> "warp-wg"
-            "stealth-openrung" -> "stealth-openrung"
-            else -> "stealth"
+            "stealth" -> "stealth"
+            else -> "stealth-openrung"
         }
         store.updateAppSettings { it.copy(protonTransportMode = clean) }
     }
@@ -2709,12 +2730,17 @@ class DesktopStateHolder {
     }
 
     fun relaunchAsAdmin() {
-        WindowsPrivilegeHelper.relaunchAsAdministrator(dataDirPath = store.dataDir.absolutePath)
-            .onSuccess {
-                controller.disconnectSync()
-                System.exit(0)
-            }
-            .onFailure { setBanner("Could not trigger privilege elevation: ${it.message}") }
+        scope.launch(Dispatchers.IO) {
+            WindowsPrivilegeHelper.relaunchAsAdministrator(
+                waitForUacDecision = true,
+                dataDirPath = store.dataDir.absolutePath,
+            )
+                .onSuccess {
+                    controller.disconnectSync()
+                    System.exit(0)
+                }
+                .onFailure { setBanner("Elevation cancelled or failed: ${it.message}") }
+        }
     }
 
     fun pickFirstLaunchLanguage(lang: AppLanguage) {

@@ -107,7 +107,7 @@ func emitError(err error) {
 
 func newBrokerClient() *brokerapi.Client {
 	return brokerapi.NewClient(brokerapi.NewHTTPClient(20*time.Second), brokerapi.Options{
-		AppVersion: "pnifox-3.1.0",
+		AppVersion: "pnifox-3.3.1",
 	})
 }
 
@@ -311,12 +311,15 @@ func filterRelays(relays []brokerapi.RelayDescriptor, relayID, country string) [
 }
 
 func hasUsableClientID(relays []brokerapi.RelayDescriptor) bool {
+	if len(relays) == 0 {
+		return false
+	}
 	for _, r := range relays {
-		if strings.TrimSpace(r.ClientID) != "" {
-			return true
+		if strings.TrimSpace(r.ClientID) == "" {
+			return false
 		}
 	}
-	return false
+	return true
 }
 
 func runConnect(args []string) error {
@@ -422,7 +425,7 @@ func runConnect(args []string) error {
 				lastAuthErr = accErr
 				continue
 			}
-			relays = filterRelays(accResp.Relays, *relayID, reqCountry)
+			relays = filterRelays(accResp.Relays, *relayID, strings.ToUpper(strings.TrimSpace(*country)))
 			if len(relays) == 0 && strings.TrimSpace(*country) != "" {
 				lastAuthErr = fmt.Errorf("no OpenRung relays currently available for country %s", strings.ToUpper(strings.TrimSpace(*country)))
 				continue
@@ -833,8 +836,9 @@ func buildXrayConfigPool(targets []xrayTarget, socksPort, httpPort int) ([]byte,
 	if len(targets) > 1 {
 		routing["balancers"] = []map[string]any{
 			{
-				"tag":      "openrung-pool",
-				"selector": []string{"openrung-out-"},
+				"tag":         "openrung-pool",
+				"selector":    []string{"openrung-out-"},
+				"fallbackTag": "openrung-out-0",
 				"strategy": map[string]any{
 					"type": "leastPing",
 				},
@@ -867,7 +871,7 @@ func buildXrayConfigPool(targets []xrayTarget, socksPort, httpPort int) ([]byte,
 		cfg["observatory"] = map[string]any{
 			"subjectSelector":   []string{"openrung-out-"},
 			"probeURL":          "https://www.gstatic.com/generate_204",
-			"probeInterval":     "20s",
+			"probeInterval":     "12s",
 			"enableConcurrency": true,
 		}
 	}

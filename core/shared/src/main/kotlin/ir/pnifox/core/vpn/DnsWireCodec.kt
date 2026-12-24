@@ -361,6 +361,9 @@ object DnsWireCodec {
             val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
             (factory.createSocket() as SSLSocket).use { sock ->
                 sock.soTimeout = timeoutMs
+                sock.sslParameters = sock.sslParameters.apply {
+                    endpointIdentificationAlgorithm = "HTTPS"
+                }
                 sock.connect(InetSocketAddress(cleanHost, port), timeoutMs)
                 sock.startHandshake()
                 val out = sock.outputStream

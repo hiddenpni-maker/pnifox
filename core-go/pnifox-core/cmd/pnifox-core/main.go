@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -50,6 +51,18 @@ func parseList(csv string) []string {
 		}
 	}
 	return out
+}
+
+func startPsiphonWithRegionFallback(ctx context.Context, cfg psiphonexit.Config) (*psiphonexit.Exit, error) {
+	pe, err := psiphonexit.Start(ctx, cfg)
+	if err != nil && errors.Is(err, psiphonexit.ErrRegionUnavailable) && strings.TrimSpace(cfg.Country) != "" {
+		if cfg.Logf != nil {
+			cfg.Logf("[!] psiphon-exit: requested region %q is unavailable in live server list — retrying with AUTO...", strings.ToUpper(strings.TrimSpace(cfg.Country)))
+		}
+		cfg.Country = ""
+		return psiphonexit.Start(ctx, cfg)
+	}
+	return pe, err
 }
 
 func main() {
@@ -405,7 +418,7 @@ func main() {
 				mimTrace.Warp, mimTrace.IP, mimTrace.Colo, mimTrace.Loc, mimTrace.RTT.Milliseconds())
 		}
 		if *foreignIP {
-			pe, pErr := psiphonexit.Start(ctx, psiphonexit.Config{
+			pe, pErr := startPsiphonWithRegionFallback(ctx, psiphonexit.Config{
 				DataDir:        *psiphonCacheDir,
 				Country:        *countryCode,
 				UpstreamDial:   mt.DialContext,
@@ -475,7 +488,14 @@ func main() {
 			msg := strings.ToLower(err.Error())
 			return strings.Contains(msg, "connection refused") || strings.Contains(msg, "actively refused")
 		}
-		dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
+		var directCtrlPtr atomic.Pointer[func(network, address string, c syscall.RawConn) error]
+		directControl := func(network, address string, c syscall.RawConn) error {
+			if p := directCtrlPtr.Load(); p != nil && *p != nil {
+				return (*p)(network, address, c)
+			}
+			return nil
+		}
+		dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second, Control: directControl}
 
 		dialDirectAntiDPI := func(dctx context.Context, addr string) (net.Conn, error) {
 			c, err := dialer.DialContext(dctx, "tcp", addr)
@@ -545,15 +565,19 @@ func main() {
 						mCfg := masque.DefaultConfig(id, *masqueEndpoint, *masqueSNI, *masqueTransport, *stunPreamble, fragCfg, log.Printf)
 						mCfg.HandshakeVia = strings.TrimSpace(*handshakeVia)
 						mCfg.GatewayCachePath = strings.TrimSpace(*gatewayCachePath)
+						mCfg.Control = directControl
 						mt, mErr := masque.NewManagedTunnel(ctx, mCfg)
 						if mErr == nil {
 							nativeMasquePtr.Store(mt)
+							if prevFB := directFallbackPtr.Swap(nil); prevFB != nil {
+								_ = prevFB.Close()
+							}
 							log.Printf("[+] native Go MASQUE (%s) + STUN engine ACTIVE (zero Aether dependency)", strings.ToUpper(mt.ActiveTransport()))
 							if *foreignIP {
 								go func(outer *masque.ManagedTunnel) {
 									pBackoff := 5 * time.Second
 									for pAttempt := 1; ctx.Err() == nil; pAttempt++ {
-										pe, pErr := psiphonexit.Start(ctx, psiphonexit.Config{
+										pe, pErr := startPsiphonWithRegionFallback(ctx, psiphonexit.Config{
 											DataDir:        *psiphonCacheDir,
 											Country:        *countryCode,
 											UpstreamDial:   outer.DialContext,
@@ -612,7 +636,7 @@ func main() {
 						if *psiphonFallback && attempt >= 2 && fallbackStarted.CompareAndSwap(false, true) {
 							log.Printf("[!] ISP appears to block Cloudflare MASQUE; activating Layer-3 direct Psiphon CDN-fronting fallback...")
 							go func() {
-								fb, fbErr := psiphonexit.Start(ctx, psiphonexit.Config{
+								fb, fbErr := startPsiphonWithRegionFallback(ctx, psiphonexit.Config{
 									DataDir:        *psiphonCacheDir,
 									Country:        *countryCode,
 									UpstreamDial:   nil,
@@ -753,7 +777,7 @@ func main() {
 			if tunnelRequired {
 				return nil, fmt.Errorf("udp tunnel unavailable (fail-closed, no direct IP leak)")
 			}
-			d := &net.Dialer{Timeout: 5 * time.Second}
+			d := &net.Dialer{Timeout: 5 * time.Second, Control: directControl}
 			return d.DialContext(dctx, "udp", addr)
 		}
 
@@ -917,6 +941,7 @@ func main() {
 							addr,
 							primaryTimeout,
 							fallbackTimeout,
+							3*time.Second,
 							isConnRefused,
 							func(rctx context.Context, proxyAddr string) (net.Conn, error) {
 								return socks.DialViaUpstream(rctx, proxyAddr, addr)
@@ -1065,10 +1090,14 @@ func main() {
 				}()
 			}
 		}
+		socksUser := os.Getenv("PNIFOX_SOCKS_USER")
+		socksPass := os.Getenv("PNIFOX_SOCKS_PASS")
 		if hb := strings.TrimSpace(*httpBindAddr); hb != "" {
 			httpSrv := &socks.HTTPProxyServer{
 				BindAddr: hb,
 				Dial:     smartDial,
+				AuthUser: socksUser,
+				AuthPass: socksPass,
 			}
 			go func() {
 				if err := httpSrv.ListenAndServe(ctx, func(addr string) {
@@ -1079,16 +1108,14 @@ func main() {
 			}()
 		}
 
-		socksUser := os.Getenv("PNIFOX_SOCKS_USER")
-		socksPass := os.Getenv("PNIFOX_SOCKS_PASS")
 		if socksUser != "" || socksPass != "" {
-			log.Printf("[+] localhost SOCKS5 RFC 1929 auth enabled (env credentials)")
+			log.Printf("[+] localhost SOCKS5/HTTP auth enabled (env credentials)")
 		}
 		controlToken := os.Getenv("PNIFOX_CONTROL_TOKEN")
 		if controlToken == "" {
 			controlToken = socksPass
 		}
-		if cb := strings.TrimSpace(*controlBind); cb != "" && spEngine != nil {
+		if cb := strings.TrimSpace(*controlBind); cb != "" && spEngine != nil && controlToken != "" {
 			go func() {
 				if err := spEngine.ServeControl(ctx, cb, controlToken, func(addr string) {
 					log.Printf("[+] authenticated control API listening on http://%s (/status, /override)", addr)
@@ -1096,6 +1123,8 @@ func main() {
 					log.Printf("[!] control API error on %s: %v", cb, err)
 				}
 			}()
+		} else if cb := strings.TrimSpace(*controlBind); cb != "" && spEngine != nil && controlToken == "" {
+			log.Printf("[!] control API disabled on %s (missing PNIFOX_CONTROL_TOKEN / PNIFOX_SOCKS_PASS)", cb)
 		}
 
 		var tunEng *tun.Engine
@@ -1113,7 +1142,7 @@ func main() {
 			}
 			tunEng = eng
 			if ctrl := tunEng.DirectControl(); ctrl != nil {
-				dialer.Control = ctrl
+				directCtrlPtr.Store(&ctrl)
 			}
 			defer func() {
 				_ = tunEng.Close()
@@ -1127,6 +1156,7 @@ func main() {
 			SniffRawIP: true,
 			AuthUser:   socksUser,
 			AuthPass:   socksPass,
+			Logf:       log.Printf,
 		}
 
 		go func() {

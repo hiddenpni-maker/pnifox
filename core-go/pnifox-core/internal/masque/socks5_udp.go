@@ -96,12 +96,14 @@ func dialSOCKS5UDP(ctx context.Context, proxyAddr string) (*socks5UDPConn, error
 			_ = tcpConn.Close()
 			return nil, err
 		}
-		ips, rerr := net.LookupIP(string(dom))
-		if rerr != nil || len(ips) == 0 {
+		resCtx, resCancel := context.WithTimeout(ctx, 4*time.Second)
+		ipAddrs, rerr := net.DefaultResolver.LookupIPAddr(resCtx, string(dom))
+		resCancel()
+		if rerr != nil || len(ipAddrs) == 0 {
 			_ = tcpConn.Close()
 			return nil, fmt.Errorf("masque/migration: resolve relay host %q failed", string(dom))
 		}
-		relayIP = ips[0]
+		relayIP = ipAddrs[0].IP
 	default:
 		_ = tcpConn.Close()
 		return nil, fmt.Errorf("masque/migration: unsupported socks5 ATYP 0x%02x", hdr[3])
@@ -132,25 +134,44 @@ func dialSOCKS5UDP(ctx context.Context, proxyAddr string) (*socks5UDPConn, error
 		return nil, err
 	}
 
-	return &socks5UDPConn{
+	cObj := &socks5UDPConn{
 		tcpCtrl:   tcpConn,
 		udpConn:   udpConn,
 		relayAddr: &net.UDPAddr{IP: relayIP, Port: relayPort},
-	}, nil
+	}
+	// RFC 1928 §7: UDP association terminates when TCP control connection closes.
+	go func() {
+		var drain [16]byte
+		for {
+			if _, err := tcpConn.Read(drain[:]); err != nil {
+				_ = cObj.Close()
+				return
+			}
+		}
+	}()
+	return cObj, nil
 }
 
 func (c *socks5UDPConn) ReadFrom(p []byte) (int, net.Addr, error) {
 	buf := make([]byte, len(p)+64)
-	n, _, err := c.udpConn.ReadFromUDP(buf)
-	if err != nil {
-		return 0, nil, err
+	for {
+		n, fromAddr, err := c.udpConn.ReadFromUDP(buf)
+		if err != nil {
+			return 0, nil, err
+		}
+		if c.relayAddr != nil && c.relayAddr.IP != nil && !c.relayAddr.IP.Equal(fromAddr.IP) {
+			continue
+		}
+		if c.relayAddr != nil && c.relayAddr.Port > 0 && c.relayAddr.Port != fromAddr.Port {
+			continue
+		}
+		src, payload, ok := unwrapSOCKS5UDPPacket(buf[:n])
+		if !ok {
+			continue
+		}
+		copied := copy(p, payload)
+		return copied, src, nil
 	}
-	src, payload, ok := unwrapSOCKS5UDPPacket(buf[:n])
-	if !ok {
-		return 0, nil, errors.New("invalid socks5 udp header")
-	}
-	copied := copy(p, payload)
-	return copied, src, nil
 }
 
 func (c *socks5UDPConn) WriteTo(p []byte, addr net.Addr) (int, error) {
@@ -211,7 +232,7 @@ func wrapSOCKS5UDPPacket(dst *net.UDPAddr, payload []byte) ([]byte, error) {
 }
 
 func unwrapSOCKS5UDPPacket(pkt []byte) (*net.UDPAddr, []byte, bool) {
-	if len(pkt) < 10 || pkt[2] != 0x00 { // FRAG must be 0
+	if len(pkt) < 10 || pkt[0] != 0x00 || pkt[1] != 0x00 || pkt[2] != 0x00 { // RSV=0x0000, FRAG=0
 		return nil, nil, false
 	}
 	switch pkt[3] {

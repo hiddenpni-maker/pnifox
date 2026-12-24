@@ -382,6 +382,11 @@ class PniVpnService : VpnService() {
                     localSocksPort = aetherSettings.localSocksPort,
                     onStageUpdate = onStageUpdate,
                 )
+                ActiveSectionEngine.TUNNELBEAR -> processManager.startTunnelBearDaemon(
+                    appSettings = appSettings,
+                    localSocksPort = aetherSettings.localSocksPort,
+                    onStageUpdate = onStageUpdate,
+                )
                 ActiveSectionEngine.OPENRUNG -> processManager.startOpenRungDaemon(
                     appSettings = appSettings,
                     localSocksPort = aetherSettings.localSocksPort,
@@ -395,8 +400,14 @@ class PniVpnService : VpnService() {
                 )
             }
             if (coreErr != null) {
+                val isFatalAuthError = coreErr is ConnectionError.ProcessExited && (
+                    coreErr.lastLogLine.contains("auth_failed", ignoreCase = true) ||
+                        coreErr.lastLogLine.contains("authentication failed", ignoreCase = true) ||
+                        coreErr.reasonEn.contains("AUTH_FAILED", ignoreCase = true)
+                    )
                 val canAutoRetry = !userRequestedStop &&
                     autoReconnectEnabled &&
+                    !isFatalAuthError &&
                     coreErr !is ConnectionError.MissingBinary &&
                     coreErr !is ConnectionError.PermissionDenied &&
                     reconnectAttemptCount < MAX_AUTO_RECONNECT_ATTEMPTS
@@ -436,7 +447,8 @@ class PniVpnService : VpnService() {
                     appSettings.activePreset == ir.pnifox.core.model.OneTapPreset.WARP_TO_TOR
                 )) || section == ActiveSectionEngine.MHR ||
                 section == ActiveSectionEngine.OPENRUNG ||
-                section == ActiveSectionEngine.PROTON ||
+                (section == ActiveSectionEngine.PROTON && appSettings.protonTransportMode.equals("stealth-openrung", ignoreCase = true)) ||
+                (section == ActiveSectionEngine.TUNNELBEAR && !appSettings.tunnelBearTransportMode.equals("direct", ignoreCase = true)) ||
                 (section == ActiveSectionEngine.DNS &&
                     dnsSettings.engineType == DnsEngineType.CUSTOM_DNSTT &&
                     dnsSettings.innerProtocol != DnsInnerProtocol.VLESS)
@@ -445,6 +457,7 @@ class PniVpnService : VpnService() {
                     isTcpOnlyCore ||
                     section == ActiveSectionEngine.DNS ||
                     section == ActiveSectionEngine.MHR ||
+                    section == ActiveSectionEngine.PROTON ||
                     section == ActiveSectionEngine.FIREFOX_VPN ||
                     section == ActiveSectionEngine.PNIFOX_CORE
                 )
@@ -456,9 +469,12 @@ class PniVpnService : VpnService() {
                 else -> appSettings.effectiveDnsIpFor(section)
             }
             val effectiveMtu = when {
-                section == ActiveSectionEngine.GAMING && gamingSettings.mode == GamingMode.AETHER_UDP_QUIC -> gamingSettings.udpMtu
-                section == ActiveSectionEngine.PROTON -> appSettings.mtu.coerceAtMost(1280)
-                else -> appSettings.mtu
+                section == ActiveSectionEngine.GAMING && gamingSettings.mode == GamingMode.AETHER_UDP_QUIC -> gamingSettings.udpMtu.coerceAtLeast(1280)
+                // Android API 33+ VpnService.Builder.establish() rejects MTU < 1280 whenever IPv6 is attached;
+                // inner Proton WireGuard MTU (1080/1200) is enforced inside proton-bridge.
+                section == ActiveSectionEngine.PROTON -> 1280
+                section == ActiveSectionEngine.TUNNELBEAR -> 1280
+                else -> appSettings.mtu.coerceAtLeast(1280)
             }
             val pfd = buildTunInterface(
                 mtu = effectiveMtu,
@@ -553,6 +569,7 @@ class PniVpnService : VpnService() {
                 ActiveSectionEngine.PNIFOX_CORE -> if (appSettings.pnifoxCoreTurboDualExit) "PNIFOX Core v1.0.1 (Turbo 3-Lane)" else "PNIFOX Core v1.0.1 (Auto-Pilot)"
                 ActiveSectionEngine.OPENRUNG -> processManager.lastOpenRungSnapshot?.displayEndpointLabel() ?: "OpenRung (VLESS Reality)"
                 ActiveSectionEngine.PROTON -> processManager.lastProtonSnapshot?.displayEndpointLabel() ?: "Proton VPN (WARP UDP)"
+                ActiveSectionEngine.TUNNELBEAR -> processManager.lastTunnelBearSnapshot?.displayEndpointLabel() ?: "TunnelBear (OpenVPN)"
             }
 
             notifEngineLabel = if (notifIsFa) engine.displayFa else engine.displayEn
@@ -607,6 +624,56 @@ class PniVpnService : VpnService() {
             postConnectProbeJob?.cancel()
             postConnectProbeJob = serviceScope.launch {
                 delay(1100L)
+                if (section == ActiveSectionEngine.PROTON) {
+                    // 1. Plain HTTP GET 1.1.1.1:80 (bypasses DNS & TLS)
+                    val t0 = System.nanoTime()
+                    val httpRes = runCatching {
+                        RealDelaySocketProber.openSocks5TcpTunnel(
+                            socksHost = "127.0.0.1",
+                            socksPort = effectiveSocksPort,
+                            targetHost = "1.1.1.1",
+                            targetPort = 80,
+                            timeoutMs = 3000,
+                        ).use { sock ->
+                            sock.soTimeout = 3000
+                            sock.getOutputStream().write("GET / HTTP/1.1\r\nHost: 1.1.1.1\r\nConnection: close\r\n\r\n".toByteArray())
+                            sock.getOutputStream().flush()
+                            val buf = ByteArray(128)
+                            val n = sock.getInputStream().read(buf)
+                            val ms = ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
+                            if (n > 0) {
+                                val firstLine = String(buf, 0, n, Charsets.ISO_8859_1).lineSequence().firstOrNull().orEmpty().take(48)
+                                "OK ${ms}ms ($n B: $firstLine)"
+                            } else {
+                                "EOF ${ms}ms (0 B)"
+                            }
+                        }
+                    }.getOrElse { e -> "FAIL (${e.javaClass.simpleName}: ${e.message})" }
+                    logs.append("TunnelDiag", if (httpRes.startsWith("OK")) LogLevel.INFO else LogLevel.WARN, "HTTP 1.1.1.1:80 via :$effectiveSocksPort -> $httpRes")
+
+                    // 2. Real TLS handshake 1.1.1.1:443
+                    val t1 = System.nanoTime()
+                    val tlsRes = runCatching {
+                        RealDelaySocketProber.openSocks5TcpTunnel(
+                            socksHost = "127.0.0.1",
+                            socksPort = effectiveSocksPort,
+                            targetHost = "1.1.1.1",
+                            targetPort = 443,
+                            timeoutMs = 3500,
+                        ).use { raw ->
+                            raw.soTimeout = 3500
+                            val ssl = (javax.net.ssl.SSLSocketFactory.getDefault() as javax.net.ssl.SSLSocketFactory)
+                                .createSocket(raw, "cloudflare-dns.com", 443, true) as javax.net.ssl.SSLSocket
+                            ssl.use { s ->
+                                s.soTimeout = 3500
+                                s.startHandshake()
+                                val ms = ((System.nanoTime() - t1) / 1_000_000L).toInt().coerceAtLeast(1)
+                                "OK ${ms}ms (${s.session.protocol} / ${s.session.cipherSuite})"
+                            }
+                        }
+                    }.getOrElse { e -> "FAIL (${e.javaClass.simpleName}: ${e.message})" }
+                    logs.append("TunnelDiag", if (tlsRes.startsWith("OK")) LogLevel.INFO else LogLevel.WARN, "TLS 1.1.1.1:443 via :$effectiveSocksPort -> $tlsRes")
+                }
                 val probeDnsSettings = when {
                     section == ActiveSectionEngine.DNS -> dnsSettings
                     section == ActiveSectionEngine.GAMING && gamingSettings.mode == GamingMode.DNS_ANTI_SANCTION ->
@@ -636,6 +703,28 @@ class PniVpnService : VpnService() {
                         LogLevel.WARN,
                         "Active tunnel real delay probe timed out (no HTTP response from upstream). Verify server/nameserver/credentials and ISP filtering.",
                     )
+                    if (!isDnsChangerOnly) {
+                        val diagTargets = if (section == ActiveSectionEngine.PROTON) {
+                            listOf("10.2.0.1" to 53, "1.1.1.1" to 53)
+                        } else {
+                            listOf("1.1.1.1" to 443)
+                        }
+                        diagTargets.forEach { (host, port) ->
+                            val t0 = System.nanoTime()
+                            val res = runCatching {
+                                RealDelaySocketProber.openSocks5TcpTunnel(
+                                    socksHost = "127.0.0.1",
+                                    socksPort = effectiveSocksPort,
+                                    targetHost = host,
+                                    targetPort = port,
+                                    timeoutMs = 2500,
+                                ).use { }
+                                val ms = ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
+                                "OK (${ms}ms)"
+                            }.getOrElse { e -> "FAIL (${e.message ?: e.javaClass.simpleName})" }
+                            logs.append("TunnelDiag", LogLevel.WARN, "raw TCP $host:$port via :$effectiveSocksPort -> $res")
+                        }
+                    }
                 }
                 if (discoveredExitIp.isBlank() && !isDnsChangerOnly) {
                     RealDelaySocketProber.fetchExitIpViaSocks5("127.0.0.1", effectiveSocksPort)?.let { (ip, loc) ->
@@ -683,7 +772,7 @@ class PniVpnService : VpnService() {
     ): ParcelFileDescriptor? = runCatching {
         val builder = Builder()
             .setSession("pnifox")
-            .setMtu(mtu.coerceIn(1200, 1500))
+            .setMtu(mtu.coerceIn(if (dnsOnlyMode) 1200 else 1280, 1500))
             .addAddress("10.233.233.1", 30)
             .addDnsServer(dnsServer)
 
@@ -754,6 +843,17 @@ class PniVpnService : VpnService() {
             if (ipv6Enabled) {
                 builder.addAddress("fd00:233::1", 126)
                 builder.addRoute("::", 0)
+                if (allowLan) {
+                    listOf("fc00::" to 7, "fe80::" to 10).forEach { (addr, prefix) ->
+                        runCatching { builder.excludeRoute(IpPrefix(InetAddress.getByName(addr), prefix)) }
+                    }
+                }
+            } else {
+                // Capture IPv6 into TUN so dual-stack ISP networks cannot bypass the VPN and leak real IPv6.
+                runCatching {
+                    builder.addAddress("fd00:233::1", 126)
+                    builder.addRoute("::", 0)
+                }
             }
         }
 
@@ -782,6 +882,14 @@ class PniVpnService : VpnService() {
         }
 
         builder.establish()
+    }.onFailure { err ->
+        if (::logs.isInitialized) {
+            logs.append(
+                "VPN",
+                LogLevel.ERROR,
+                "buildTunInterface failed (mtu=$mtu, dnsOnly=$dnsOnlyMode): ${err.javaClass.simpleName}: ${err.message}",
+            )
+        }
     }.getOrNull()
 
     private fun resolveCaptivePortalPackages(): Set<String> {
@@ -961,6 +1069,7 @@ class PniVpnService : VpnService() {
                 )
                 val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
                     flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    putExtra(EXTRA_TARGET_SECTION, activeSectionState.name)
                 }
                 val contentPending = launchIntent?.let {
                     PendingIntent.getActivity(
@@ -1054,6 +1163,8 @@ class PniVpnService : VpnService() {
         runCatching { tcpOnlySanitizer?.stop() }
         tcpOnlySanitizer = null
         if (::processManager.isInitialized) {
+            processManager.activeSocketProtector = null
+            processManager.activeDatagramProtector = null
             runCatching { processManager.stopAll() }
         }
         runCatching { tunInterface?.close() }
@@ -1062,8 +1173,10 @@ class PniVpnService : VpnService() {
             vpnStateHolder.updateState(TunnelState.Disconnected)
         }
         val stopOnMain = {
-            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
-            runCatching { stopSelf() }
+            if (!isRunning) {
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+                runCatching { stopSelf() }
+            }
         }
         if (Looper.myLooper() == Looper.getMainLooper()) {
             stopOnMain()
@@ -1096,6 +1209,8 @@ class PniVpnService : VpnService() {
         runCatching { tcpOnlySanitizer?.stop() }
         tcpOnlySanitizer = null
         if (::processManager.isInitialized) {
+            processManager.activeSocketProtector = null
+            processManager.activeDatagramProtector = null
             runCatching { processManager.stopAll() }
         }
         runCatching { tunInterface?.close() }
@@ -1109,6 +1224,7 @@ class PniVpnService : VpnService() {
         const val ACTION_START = "ir.pnifox.core.vpn.START"
         const val ACTION_STOP = "ir.pnifox.core.vpn.STOP"
         const val EXTRA_SECTION = "section"
+        const val EXTRA_TARGET_SECTION = "extra_target_section"
         private const val CHANNEL_ID = "pnifox_vpn_channel"
         private const val NOTIF_ID = 2001
         private const val MAX_AUTO_RECONNECT_ATTEMPTS = 6

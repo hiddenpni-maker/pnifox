@@ -29,17 +29,28 @@ object GlobalDnsCatalog {
         GlobalDnsPreset("begzar", "Begzar (185.55.226.26)", "بگذر (185.55.226.26)", "185.55.226.26", "185.55.226.26", isDomestic = true),
     )
 
+    /**
+     * Engines shown in per-engine DNS settings. Direct DNS configuration is consumed by AETHER
+     * (`--dns`), SERVER (Xray/sing-box `dns`), and FIREFOX_VPN (`config.json` `dns.servers`);
+     * other engines inherit system/tunnel-level DNS (`VpnService` / `MapDNS` / internal tunnel DNS).
+     */
     val configurableEngines: List<ActiveSectionEngine> = listOf(
         ActiveSectionEngine.AETHER,
         ActiveSectionEngine.PNIFOX_CORE,
         ActiveSectionEngine.OPENRUNG,
         ActiveSectionEngine.FIREFOX_VPN,
         ActiveSectionEngine.PROTON,
+        ActiveSectionEngine.TUNNELBEAR,
         ActiveSectionEngine.SERVER,
         ActiveSectionEngine.MHR,
     )
 
     private val ipv4Regex = Regex("^(\\d{1,3}\\.){3}\\d{1,3}$")
+
+    private fun isValidIpv4(raw: String): Boolean {
+        if (!ipv4Regex.matches(raw)) return false
+        return raw.split('.').all { (it.toIntOrNull() ?: 999) in 0..255 }
+    }
 
     /**
      * Converts a DoH/DoT/host:port or plain IP into a plain IPv4 literal for cores/APIs
@@ -48,22 +59,28 @@ object GlobalDnsCatalog {
     fun toPlainIp(raw: String, fallback: String = "1.1.1.1"): String {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return fallback
-        if (ipv4Regex.matches(trimmed)) return trimmed
-        val lower = trimmed.lowercase()
+        if (isValidIpv4(trimmed)) return trimmed
         (foreignPresets + domesticPresets).firstOrNull { it.endpoint.equals(trimmed, ignoreCase = true) }?.let {
             return it.fallbackIp
         }
-        return when {
-            "adguard" in lower -> "94.140.14.14"
-            "dns.google" in lower || "8.8.8.8" in lower -> "8.8.8.8"
-            "quad9" in lower || "9.9.9.9" in lower -> "9.9.9.9"
-            "cloudflare" in lower || "1.1.1.1" in lower -> "1.1.1.1"
-            "nextdns" in lower -> "45.90.28.0"
-            "shecan" in lower -> "178.22.122.100"
-            else -> {
-                val hostPart = trimmed.substringAfter("://").substringBefore('/').substringBefore(':').trim()
-                if (ipv4Regex.matches(hostPart)) hostPart else fallback
-            }
+        val hostPart = trimmed.substringAfter("://").substringBefore('/').substringBefore('?').trim()
+        val bareHost = if (hostPart.startsWith('[') && hostPart.contains(']')) {
+            hostPart.substringAfter('[').substringBefore(']')
+        } else if (hostPart.count { it == ':' } == 1) {
+            hostPart.substringBefore(':')
+        } else {
+            hostPart
+        }.lowercase()
+        if (isValidIpv4(bareHost)) return bareHost
+        return when (bareHost) {
+            "dns.adguard-dns.com", "dns.adguard.com" -> "94.140.14.14"
+            "unfiltered.adguard-dns.com" -> "94.140.14.140"
+            "family.adguard-dns.com" -> "94.140.14.15"
+            "dns.google" -> "8.8.8.8"
+            "dns.quad9.net" -> "9.9.9.9"
+            "cloudflare-dns.com", "one.one.one.one" -> "1.1.1.1"
+            "free.shecan.ir" -> "178.22.122.100"
+            else -> fallback
         }
     }
 }

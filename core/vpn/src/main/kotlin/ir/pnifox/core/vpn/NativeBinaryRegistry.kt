@@ -107,6 +107,7 @@ class NativeBinaryRegistry @Inject constructor(
         ActiveSectionEngine.PNIFOX_CORE -> CoreEngine.PNIFOX_CORE
         ActiveSectionEngine.OPENRUNG -> CoreEngine.OPENRUNG
         ActiveSectionEngine.PROTON -> CoreEngine.PROTON
+        ActiveSectionEngine.TUNNELBEAR -> CoreEngine.OPENVPN
     }
 
     fun verifyRequiredBinaries(
@@ -191,6 +192,9 @@ class NativeBinaryRegistry @Inject constructor(
                 ActiveSectionEngine.OPENRUNG -> {
                     add(NativeBinaryId.OPENRUNG)
                     add(NativeBinaryId.XRAY)
+                }
+                ActiveSectionEngine.TUNNELBEAR -> {
+                    add(NativeBinaryId.SING_BOX)
                 }
             }
         }

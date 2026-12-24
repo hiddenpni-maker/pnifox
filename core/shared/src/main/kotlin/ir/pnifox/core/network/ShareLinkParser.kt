@@ -160,14 +160,48 @@ object ShareLinkParser {
     }
 
     private fun parseSingBoxOutbounds(obj: JsonObject, groupId: String, now: Long): List<ProxyProfile> {
+        val results = mutableListOf<ProxyProfile>()
+        // sing-box 1.11+/1.14+ stores WireGuard configs under top-level `endpoints[]`
+        val endpoints = (obj["endpoints"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+        for (ep in endpoints) {
+            val type = ep["type"]?.jsonPrimitive?.content?.lowercase().orEmpty()
+            if (type != "wireguard") continue
+            val peer = (ep["peers"] as? JsonArray)?.firstOrNull() as? JsonObject
+            val server = peer?.get("address")?.jsonPrimitive?.content?.trim()
+                ?: ep["server"]?.jsonPrimitive?.content?.trim()
+                ?: ""
+            val port = peer?.get("port")?.jsonPrimitive?.intOrNull
+                ?: ep["server_port"]?.jsonPrimitive?.intOrNull
+                ?: 2408
+            if (server.isBlank() || port !in 1..65535) continue
+            val privKey = ep["private_key"]?.jsonPrimitive?.content.orEmpty()
+            val pubKey = peer?.get("public_key")?.jsonPrimitive?.content.orEmpty()
+            val tag = ep["tag"]?.jsonPrimitive?.content?.trim()?.ifBlank { null }
+                ?: "WireGuard • $server:$port"
+            val fingerprintId = "$groupId|WIREGUARD|$server|$port|$privKey|$tag"
+            results += ProxyProfile(
+                id = UUID.nameUUIDFromBytes(fingerprintId.toByteArray()).toString(),
+                groupId = groupId,
+                name = tag,
+                protocol = ProxyProtocol.WIREGUARD,
+                address = server,
+                port = port,
+                secret = privKey,
+                realityPublicKey = pubKey,
+                transport = "wireguard",
+                rawUri = "",
+                updatedAtEpochMs = now,
+            )
+        }
+
         val outbounds = (obj["outbounds"] as? JsonArray)?.mapNotNull { it as? JsonObject }
             ?: if (obj.containsKey("type") && obj.containsKey("server")) listOf(obj) else emptyList()
-        if (outbounds.isEmpty()) return emptyList()
-        // Distinguish Sing-box ("type") from Xray ("protocol")
-        if (outbounds.none { it["type"] != null && it["protocol"] == null }) return emptyList()
+        if (outbounds.isEmpty() || outbounds.none { it["type"] != null && it["protocol"] == null }) {
+            return results
+        }
 
         val skipTypes = setOf("direct", "block", "dns", "selector", "urltest", "url-test")
-        return outbounds.mapNotNull { ob ->
+        results += outbounds.mapNotNull { ob ->
             val type = ob["type"]?.jsonPrimitive?.content?.lowercase().orEmpty()
             if (type.isBlank() || type in skipTypes) return@mapNotNull null
             val server = ob["server"]?.jsonPrimitive?.content?.trim().orEmpty()
@@ -242,6 +276,7 @@ object ShareLinkParser {
                 updatedAtEpochMs = now,
             )
         }
+        return results
     }
 
     private fun parseXrayJsonObject(obj: JsonObject, groupId: String, now: Long): ProxyProfile? {
@@ -347,7 +382,7 @@ object ShareLinkParser {
         }
 
         for (rawLine in lines) {
-            val commentStripped = rawLine.trimEnd()
+            val commentStripped = stripYamlInlineComment(rawLine).trimEnd()
             val trimmed = commentStripped.trim()
             if (trimmed.isEmpty() || trimmed.startsWith("#")) continue
             if (!started) {
@@ -403,6 +438,32 @@ object ShareLinkParser {
         }
         flushCur()
         return results
+    }
+
+    private fun stripYamlInlineComment(line: String): String {
+        var inSingle = false
+        var inDouble = false
+        var i = 0
+        while (i < line.length) {
+            val ch = line[i]
+            when {
+                inSingle -> if (ch == '\'') inSingle = false
+                inDouble -> {
+                    if (ch == '\\' && i + 1 < line.length) {
+                        i++
+                    } else if (ch == '"') {
+                        inDouble = false
+                    }
+                }
+                ch == '\'' -> inSingle = true
+                ch == '"' -> inDouble = true
+                ch == '#' && (i == 0 || line[i - 1] == ' ' || line[i - 1] == '\t') -> {
+                    return line.substring(0, i)
+                }
+            }
+            i++
+        }
+        return line
     }
 
     private fun parseInlineClashObject(inside: String): MutableMap<String, String> {

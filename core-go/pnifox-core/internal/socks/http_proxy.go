@@ -3,6 +3,8 @@ package socks
 import (
 	"bufio"
 	"context"
+	"crypto/subtle"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"net"
@@ -17,6 +19,8 @@ import (
 type HTTPProxyServer struct {
 	BindAddr string
 	Dial     DialFunc
+	AuthUser string
+	AuthPass string
 
 	mu       sync.Mutex
 	listener net.Listener
@@ -74,6 +78,24 @@ func (s *HTTPProxyServer) handleConn(ctx context.Context, c net.Conn) {
 	req, err := http.ReadRequest(br)
 	if err != nil {
 		return
+	}
+	if s.AuthUser != "" || s.AuthPass != "" {
+		okAuth := false
+		hdr := req.Header.Get("Proxy-Authorization")
+		if strings.HasPrefix(hdr, "Basic ") {
+			if raw, decErr := base64.StdEncoding.DecodeString(strings.TrimSpace(hdr[6:])); decErr == nil {
+				parts := strings.SplitN(string(raw), ":", 2)
+				if len(parts) == 2 &&
+					subtle.ConstantTimeCompare([]byte(parts[0]), []byte(s.AuthUser)) == 1 &&
+					subtle.ConstantTimeCompare([]byte(parts[1]), []byte(s.AuthPass)) == 1 {
+					okAuth = true
+				}
+			}
+		}
+		if !okAuth {
+			_, _ = io.WriteString(c, "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"pnifox\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+			return
+		}
 	}
 
 	if strings.EqualFold(req.Method, http.MethodConnect) {

@@ -132,9 +132,15 @@ func (e *Engine) ControlHandler(bearerToken string) http.Handler {
 	mux := http.NewServeMux()
 	checkAuth := func(w http.ResponseWriter, r *http.Request) bool {
 		if bearerToken == "" {
-			return true
+			http.Error(w, "control token not configured", http.StatusForbidden)
+			return false
 		}
-		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		auth := r.Header.Get("Authorization")
+		if !strings.HasPrefix(auth, "Bearer ") {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return false
+		}
+		got := strings.TrimPrefix(auth, "Bearer ")
 		if subtle.ConstantTimeCompare([]byte(got), []byte(bearerToken)) != 1 {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return false

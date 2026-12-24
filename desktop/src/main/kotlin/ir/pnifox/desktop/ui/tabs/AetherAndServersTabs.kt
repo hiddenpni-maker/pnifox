@@ -463,7 +463,7 @@ fun AetherDesktopTab(
 
         // 3. Quick One-Tap Country Flag Strip (always colorful vector flags!)
         item {
-            val quickCodes = remember { listOf("AUTO", "DE", "NL", "US", "GB", "FR", "FI", "SE", "CA", "TR") }
+            val quickCodes = remember { listOf("AUTO", "DE", "NL", "US", "GB", "FR", "FI", "SE", "CA", "CH") }
             val quickRegions = remember { quickCodes.map { PnifoxRegionsCatalog.findByCode(it) }.distinctBy { it.code } }
             DesktopCard(padding = 12.dp) {
                 Row(
@@ -473,7 +473,7 @@ fun AetherDesktopTab(
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = dtr("Exit Country (All ${PnifoxRegionsCatalog.regions.size - 1} flags)", "انتخاب کشور خروجی (${PnifoxRegionsCatalog.regions.size - 1} کشور)"),
+                            text = dtr("Exit Country (All ${PnifoxRegionsCatalog.psiphonOnly().size - 1} flags)", "انتخاب کشور خروجی (${PnifoxRegionsCatalog.psiphonOnly().size - 1} کشور)"),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -498,7 +498,7 @@ fun AetherDesktopTab(
                     DesktopDropdownButton(
                         label = dtr("All Countries", "همه کشورها"),
                         selectedText = if (isFa) activeRegion.nameFa else activeRegion.nameEn,
-                        options = PnifoxRegionsCatalog.regions,
+                        options = PnifoxRegionsCatalog.psiphonOnly(),
                         selectedItem = activeRegion,
                         optionLabel = { r -> if (isFa) r.nameFa else r.nameEn },
                         onSelect = { reg ->
@@ -869,7 +869,7 @@ fun AetherDesktopTab(
                                     DesktopDropdownButton(
                                         label = dtr("Country", "کشور"),
                                         selectedText = if (isFa) activeRegion.nameFa else activeRegion.nameEn,
-                                        options = PnifoxRegionsCatalog.regions,
+                                        options = PnifoxRegionsCatalog.psiphonOnly(),
                                         selectedItem = activeRegion,
                                         optionLabel = { r -> if (isFa) r.nameFa else r.nameEn },
                                         onSelect = { reg ->

@@ -224,6 +224,7 @@ class WindowsVpnController(
         section: ActiveSectionEngine,
         fastScan: Boolean = false,
         forceFreshScan: Boolean = false,
+        fromAutoRecovery: Boolean = false,
     ) {
         store.updateAppSettings { it.copy(activeSection = section) }
         val persisted = store.stateFlow.value
@@ -296,8 +297,9 @@ class WindowsVpnController(
                 if (section != ActiveSectionEngine.FIREFOX_VPN) {
                     killOrphanedFirefoxWindows()
                 }
-                val gatewaySocksPort = resolveGatewaySocksPort(aether.localSocksPort, mhr)
-                val gatewayHttpPort = resolveGatewayHttpPort(app.httpProxyPort, gatewaySocksPort, mhr)
+                val reserveFirefoxPanel = section == ActiveSectionEngine.FIREFOX_VPN
+                val gatewaySocksPort = resolveGatewaySocksPort(aether.localSocksPort, mhr, reserveFirefoxPanel)
+                val gatewayHttpPort = resolveGatewayHttpPort(app.httpProxyPort, gatewaySocksPort, mhr, reserveFirefoxPanel)
                 val internalSocksPort = when (section) {
                     ActiveSectionEngine.MHR -> {
                         val safeMhrHttp = mhr.listenPort.coerceIn(1024, 65535)
@@ -536,6 +538,14 @@ class WindowsVpnController(
                             },
                         )
                     }
+                    ActiveSectionEngine.TUNNELBEAR -> {
+                        ConnectionError.ProcessExited(
+                            exitCode = -1,
+                            lastLogLine = "TunnelBear OpenVPN tab is currently Android-only",
+                            reasonEn = "TunnelBear (OpenVPN) is ready on Android. Desktop UI support will follow once verified.",
+                            reasonFa = "بخش TunnelBear (OpenVPN) فعلاً روی اندروید فعال است؛ نسخه دسکتاپ پس از تست اندروید اضافه می‌شود.",
+                        )
+                    }
                     ActiveSectionEngine.OPENRUNG -> {
                         activeEndpointLabel = "OpenRung (VLESS Reality)"
                         startOpenRung(
@@ -593,7 +603,7 @@ class WindowsVpnController(
                     logs.append("Controller", LogLevel.ERROR, "Core failed: ${lastLogLine.ifBlank { err.toString() }}")
                     disconnectSync(updateState = false)
                     emitTunnelError(section, err)
-                    if (!fastScan && !userRequestedDisconnect && app.autoReconnectOnNetworkChange && isRetryableConnectionError(err)) {
+                    if (!fromAutoRecovery && !fastScan && !userRequestedDisconnect && app.autoReconnectOnNetworkChange && isRetryableConnectionError(err)) {
                         scheduleAutoRecovery(section, lastLogLine.ifBlank { err.toString() })
                     }
                     return@withLock
@@ -674,6 +684,10 @@ class WindowsVpnController(
                     }
                     gatewayFile.writeText(gatewayJson, Charsets.UTF_8)
 
+                    if (userRequestedDisconnect) {
+                        disconnectSync(updateState = false)
+                        return@withLock
+                    }
                     val gwProc = ProcessBuilder(sbExe.absolutePath, "run", "-c", gatewayFile.absolutePath)
                         .directory(sbExe.parentFile)
                         .redirectErrorStream(true)
@@ -712,6 +726,10 @@ class WindowsVpnController(
                             logs.append(gwTag, LogLevel.ERROR, "Gateway failed: ${gwErr.reasonEn}")
                             disconnectSync(updateState = false)
                             emitTunnelError(section, gwErr)
+                            return@withLock
+                        }
+                        if (userRequestedDisconnect) {
+                            disconnectSync(updateState = false)
                             return@withLock
                         }
                         activeHttpGatewayPort = gatewayHttpPort
@@ -846,6 +864,10 @@ class WindowsVpnController(
         // AetherArgBuilder only forces --peer when manual endpointIp is set; when blank, Aether runs --scan (needs >15s).
         val hasManualPeer = finalAether.endpointIp.isNotBlank()
         val usingCachedAttempt = !forceFreshScan && hasManualPeer && !psiphonStandalone
+        val hasGlobalIpv6 = AetherArgBuilder.hasRoutableGlobalIpv6()
+        if (!hasGlobalIpv6 && (finalAether.ipVersion != ir.pnifox.core.model.IpVersionMode.V4 || innerApp.ipv6Enabled)) {
+            logs.append("AETHER", LogLevel.WARN, "No native IPv6 route detected on this network — auto-switching Aether scan to IPv4 (saved preference preserved).")
+        }
         val args = argBuilder.buildRunArgs(
             appSettings = innerApp,
             aether = finalAether,
@@ -855,6 +877,7 @@ class WindowsVpnController(
             routesFile = routesFile,
             exposeLocalHttpProxy = false,
             forceFreshScan = forceFreshScan,
+            hasGlobalIpv6 = hasGlobalIpv6,
         )
 
         val cmd = listOf(bin.absolutePath) + args
@@ -1223,6 +1246,7 @@ class WindowsVpnController(
                 routesFile = routesFile,
                 exposeLocalHttpProxy = false,
                 forceFreshScan = false,
+                hasGlobalIpv6 = AetherArgBuilder.hasRoutableGlobalIpv6(),
             )
             val cmd = listOf(bin.absolutePath) + args
             val pb = ProcessBuilder(cmd).directory(bin.parentFile).redirectErrorStream(true)
@@ -2067,7 +2091,8 @@ class WindowsVpnController(
                 val gwDead = expectedGateway && (gatewayProcess?.let { !it.isAlive } ?: false)
                 val bridgeDead = expectedBridge && (firefoxBridgeProcess?.let { !it.isAlive } ?: false)
                 val secDead = secondaryProcess?.let { !it.isAlive } ?: false
-                if (coreDead || gwDead || bridgeDead || secDead) {
+                val extraDead = extraDnsttProcesses.any { !it.isAlive }
+                if (coreDead || gwDead || bridgeDead || secDead || extraDead) {
                     logs.append("Watchdog", LogLevel.WARN, "Core/Gateway process exited unexpectedly — auto-reconnecting...")
                     if (section == ActiveSectionEngine.AETHER) {
                         resetAutoCachedEndpointIfUnpinned()
@@ -2098,7 +2123,7 @@ class WindowsVpnController(
                             connectJob.set(
                                 scope.launch {
                                     runCatching { prev?.join() }
-                                    executeConnection(section, forceFreshScan = true)
+                                    executeConnection(section, forceFreshScan = true, fromAutoRecovery = true)
                                 },
                             )
                             return@launch
@@ -2150,7 +2175,7 @@ class WindowsVpnController(
                 if (section == ActiveSectionEngine.AETHER) {
                     resetAutoCachedEndpointIfUnpinned()
                 }
-                executeConnection(section, forceFreshScan = true)
+                executeConnection(section, forceFreshScan = true, fromAutoRecovery = true)
                 if (_tunnelState.value is TunnelState.Connected) return@launch
                 if (attempt >= 5) {
                     logs.append("Watchdog", LogLevel.WARN, "Paused auto-retries after 5 attempts; will auto-retry when network changes.")
@@ -2255,6 +2280,7 @@ class WindowsVpnController(
             dataDir = dataDir,
             enableBridge = false,
             ensureResilientDns = true,
+            preferredDns = store.stateFlow.value.appSettings.effectiveDnsFor(ActiveSectionEngine.FIREFOX_VPN),
         )
         val proc = runCatching {
             ProcessBuilder(bin.absolutePath, "-plain", "-data-dir", dataDir.absolutePath)
@@ -2357,6 +2383,7 @@ class WindowsVpnController(
             enableBridge = app.firefoxIrancellBridgeEnabled,
             bridgeSocksAddr = "127.0.0.1:$bridgePort",
             ensureResilientDns = true,
+            preferredDns = app.effectiveDnsFor(ActiveSectionEngine.FIREFOX_VPN),
         )
 
         val proc = runCatching {
@@ -2482,19 +2509,27 @@ class WindowsVpnController(
             val orReader = orProc.inputStream.bufferedReader()
             var orReadyLine: String? = null
             val orDeadline = System.currentTimeMillis() + 30_000L
-            while (System.currentTimeMillis() < orDeadline) {
-                val ln = runCatching { orReader.readLine() }.getOrNull() ?: break
-                val t = ln.trim()
-                if (t.isEmpty()) continue
-                logs.append("Proton-OpenRung", LogLevel.INFO, t)
-                if (t.startsWith("{") && t.endsWith("}")) {
-                    if (t.contains("\"status\":\"ready\"") || t.contains("\"status\": \"ready\"")) {
-                        orReadyLine = t
-                        break
-                    } else if (t.contains("\"status\":\"error\"") || t.contains("\"status\": \"error\"")) {
-                        break
+            val orReadWatchdog = scope.launch {
+                delay(32_000L)
+                if (orProc.isAlive) killProcessTree(orProc)
+            }
+            try {
+                while (System.currentTimeMillis() < orDeadline) {
+                    val ln = runCatching { orReader.readLine() }.getOrNull() ?: break
+                    val t = ln.trim()
+                    if (t.isEmpty()) continue
+                    logs.append("Proton-OpenRung", LogLevel.INFO, t)
+                    if (t.startsWith("{") && t.endsWith("}")) {
+                        if (t.contains("\"status\":\"ready\"") || t.contains("\"status\": \"ready\"")) {
+                            orReadyLine = t
+                            break
+                        } else if (t.contains("\"status\":\"error\"") || t.contains("\"status\": \"error\"")) {
+                            break
+                        }
                     }
                 }
+            } finally {
+                orReadWatchdog.cancel()
             }
             if (orReadyLine == null || !orCfgFile.exists()) {
                 killProcessTree(orProc)
@@ -2569,18 +2604,26 @@ class WindowsVpnController(
         val reader = bridgeProc.inputStream.bufferedReader()
         var jsonLine: String? = null
         val deadline = System.currentTimeMillis() + 30_000L
-        while (System.currentTimeMillis() < deadline) {
-            val line = runCatching { reader.readLine() }.getOrNull() ?: break
-            val trimmed = line.trim()
-            if (trimmed.isEmpty()) continue
-            logs.append("Proton", LogLevel.INFO, trimmed)
-            if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
-                jsonLine = trimmed
-                if (trimmed.contains("\"status\":\"ready\"") || trimmed.contains("\"status\": \"ready\"") ||
-                    trimmed.contains("\"status\":\"error\"") || trimmed.contains("\"status\": \"error\"")) {
-                    break
+        val bridgeReadWatchdog = scope.launch {
+            delay(32_000L)
+            if (bridgeProc.isAlive) killProcessTree(bridgeProc)
+        }
+        try {
+            while (System.currentTimeMillis() < deadline) {
+                val line = runCatching { reader.readLine() }.getOrNull() ?: break
+                val trimmed = line.trim()
+                if (trimmed.isEmpty()) continue
+                logs.append("Proton", LogLevel.INFO, trimmed)
+                if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+                    jsonLine = trimmed
+                    if (trimmed.contains("\"status\":\"ready\"") || trimmed.contains("\"status\": \"ready\"") ||
+                        trimmed.contains("\"status\":\"error\"") || trimmed.contains("\"status\": \"error\"")) {
+                        break
+                    }
                 }
             }
+        } finally {
+            bridgeReadWatchdog.cancel()
         }
 
         val parsed = jsonLine?.let {
@@ -3179,6 +3222,7 @@ class WindowsVpnController(
                 routesFile = null,
                 exposeLocalHttpProxy = false,
                 forceFreshScan = false,
+                hasGlobalIpv6 = AetherArgBuilder.hasRoutableGlobalIpv6(),
             )
             val cleanCmd = listOf(aetherBin.absolutePath) + cleanArgs
             killOrphanedPsiphonWindows()
@@ -3193,14 +3237,16 @@ class WindowsVpnController(
             if (cleanProc != null) {
                 extraDnsttProcesses.add(cleanProc)
                 pumpProcessOutput("PNIFOX-CleanExit", cleanProc) {}
-                if (includePsiphonCleanExit) {
+                // Always include Psiphon (:10826) as backup behind Opera (:10828) when CleanExit is active
+                // so Global Clean Exit never deadlocks while OperaVPN is registering through Psiphon.
+                if (includePsiphonCleanExit || useOperaCleanExit) {
                     cleanUpstreams.add("127.0.0.1:$cleanLanePort")
                 }
                 // Always warm-wait for Psiphon when Global Foreign IP is ON (even in Auto Opera+Psiphon mode)
                 // or when Opera VPN needs Psiphon (:10826) as its -api-proxy to bypass IR code=801 registration block.
                 val shouldAwaitCleanExit = app.pnifoxCoreGlobalForeignIp || useOperaCleanExit
                 if (shouldAwaitCleanExit) {
-                    val waitMs = if (app.pnifoxCoreGlobalForeignIp) 8_000L else 4_000L
+                    val waitMs = if (app.pnifoxCoreGlobalForeignIp) 15_000L else 10_000L
                     val readyErr = awaitSocksReady("PNIFOX-CleanExit", cleanProc, cleanLanePort, timeoutMs = waitMs)
                     logs.append(
                         "PNIFOX-Core",
@@ -3359,17 +3405,17 @@ class WindowsVpnController(
         }
     }
 
-    private fun resolveGatewaySocksPort(configured: Int, mhr: MhrSettings): Int {
+    private fun resolveGatewaySocksPort(configured: Int, mhr: MhrSettings, reserveFirefoxPanel: Boolean = false): Int {
         var port = configured.coerceIn(1024, 65535)
-        while (port == 19090 || port == mhr.listenPort || port == mhr.socks5Port) {
+        while (port == 19090 || port == mhr.listenPort || port == mhr.socks5Port || (reserveFirefoxPanel && port == 10820)) {
             port++
         }
         return port
     }
 
-    private fun resolveGatewayHttpPort(configuredHttp: Int, socksPort: Int, mhr: MhrSettings): Int {
+    private fun resolveGatewayHttpPort(configuredHttp: Int, socksPort: Int, mhr: MhrSettings, reserveFirefoxPanel: Boolean = false): Int {
         var port = configuredHttp.coerceIn(1024, 65535)
-        while (port == socksPort || port == 19090 || port == mhr.listenPort || port == mhr.socks5Port) {
+        while (port == socksPort || port == 19090 || port == mhr.listenPort || port == mhr.socks5Port || (reserveFirefoxPanel && port == 10820)) {
             port++
         }
         return port
@@ -3445,6 +3491,7 @@ class WindowsVpnController(
             ActiveSectionEngine.PNIFOX_CORE -> CoreEngine.PNIFOX_CORE
             ActiveSectionEngine.OPENRUNG -> CoreEngine.OPENRUNG
             ActiveSectionEngine.PROTON -> CoreEngine.PROTON
+            ActiveSectionEngine.TUNNELBEAR -> CoreEngine.OPENVPN
             ActiveSectionEngine.DNS -> when (dns.engineType) {
                 DnsEngineType.AUTO_TUNNEL -> CoreEngine.AETHER
                 DnsEngineType.DNS_CHANGER -> CoreEngine.XRAY

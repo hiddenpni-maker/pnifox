@@ -230,7 +230,7 @@ pnifox/
 
 ```bash
 # Run Go core tests (pnifox-core)
-(cd core-go/pnifox-core && go test ./...)
+(cd core-go/pnifox-core && go test -tags PSIPHON_DISABLE_QUIC ./...)
 
 # Run JVM shared & desktop unit tests
 ./gradlew :core:model:test :core:shared:test :desktop:test

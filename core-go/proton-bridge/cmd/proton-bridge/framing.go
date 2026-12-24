@@ -70,11 +70,17 @@ func (ts *tunSafeState) wgToTunSafeData(wgPacket []byte) []byte {
 }
 
 func (ts *tunSafeState) onRecvPacket(t byte, wgPacket []byte) {
-	if t == tunSafeNormalType && len(wgPacket) >= wgDataHeaderSize && wgPacket[0] == wgDataPrefix {
-		copy(ts.recvPrefix, wgPacket[:wgDataPrefixSize])
-		_ = binary.Read(bytes.NewReader(wgPacket[wgDataPrefixSize:wgDataHeaderSize]), binary.LittleEndian, &ts.recvCount)
+	if t == tunSafeNormalType {
+		if len(wgPacket) >= wgDataHeaderSize && wgPacket[0] == wgDataPrefix {
+			copy(ts.recvPrefix, wgPacket[:wgDataPrefixSize])
+			_ = binary.Read(bytes.NewReader(wgPacket[wgDataPrefixSize:wgDataHeaderSize]), binary.LittleEndian, &ts.recvCount)
+			ts.recvCount++
+		}
+		return
 	}
-	ts.recvCount++
+	if t == tunSafeDataType {
+		ts.recvCount++
+	}
 }
 
 func (ts *tunSafeState) prepareWgPacket(t byte, payloadSize int) ([]byte, int, error) {
@@ -93,9 +99,10 @@ func (ts *tunSafeState) prepareWgPacket(t byte, payloadSize int) ([]byte, int, e
 }
 
 type FrameWriter struct {
-	mu      sync.Mutex
-	w       io.Writer
-	tunsafe *tunSafeState
+	mu            sync.Mutex
+	w             io.Writer
+	tunsafe       *tunSafeState
+	lastFrameType byte
 }
 
 func NewFrameWriter(w io.Writer) *FrameWriter {
@@ -105,14 +112,32 @@ func NewFrameWriter(w io.Writer) *FrameWriter {
 func (fw *FrameWriter) WritePacket(pkt []byte) error {
 	fw.mu.Lock()
 	defer fw.mu.Unlock()
-	_, err := fw.w.Write(fw.tunsafe.wgToTunSafe(pkt))
+	framed := fw.tunsafe.wgToTunSafe(pkt)
+	if len(framed) > 0 {
+		fw.lastFrameType = framed[0] >> 6
+	}
+	_, err := fw.w.Write(framed)
 	return err
 }
 
+func (fw *FrameWriter) WritePacketWithMeta(pkt []byte) (byte, error) {
+	fw.mu.Lock()
+	defer fw.mu.Unlock()
+	framed := fw.tunsafe.wgToTunSafe(pkt)
+	var ft byte
+	if len(framed) > 0 {
+		ft = framed[0] >> 6
+		fw.lastFrameType = ft
+	}
+	_, err := fw.w.Write(framed)
+	return ft, err
+}
+
 type FrameReader struct {
-	mu      sync.Mutex
-	r       io.Reader
-	tunsafe *tunSafeState
+	mu            sync.Mutex
+	r             io.Reader
+	tunsafe       *tunSafeState
+	lastFrameType byte
 }
 
 func NewFrameReader(r io.Reader) *FrameReader {
@@ -120,28 +145,46 @@ func NewFrameReader(r io.Reader) *FrameReader {
 }
 
 func (fr *FrameReader) ReadPacket(buf []byte) (int, error) {
+	n, _, err := fr.ReadPacketWithMeta(buf)
+	return n, err
+}
+
+func (fr *FrameReader) ReadPacketWithMeta(buf []byte) (int, byte, error) {
 	fr.mu.Lock()
 	defer fr.mu.Unlock()
 	var hdr [tunSafeHeaderSize]byte
 	if _, err := io.ReadFull(fr.r, hdr[:]); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	t := hdr[0] >> 6
 	size := (int(hdr[0])&0x3F)<<8 | int(hdr[1])
 	if size == 0 {
-		return 0, fmt.Errorf("zero-length TunSafe frame")
+		return 0, t, fmt.Errorf("zero-length TunSafe frame")
 	}
 	wgPacket, offset, err := fr.tunsafe.prepareWgPacket(t, size)
 	if err != nil {
-		return 0, err
+		return 0, t, err
 	}
 	if _, err := io.ReadFull(fr.r, wgPacket[offset:]); err != nil {
-		return 0, err
+		return 0, t, err
+	}
+	if len(wgPacket) > len(buf) {
+		return 0, t, fmt.Errorf("buffer too small: %d > %d", len(wgPacket), len(buf))
 	}
 	fr.tunsafe.onRecvPacket(t, wgPacket)
-	if len(wgPacket) > len(buf) {
-		return 0, fmt.Errorf("buffer too small: %d > %d", len(wgPacket), len(buf))
-	}
+	fr.lastFrameType = t
 	copy(buf, wgPacket)
-	return len(wgPacket), nil
+	return len(wgPacket), t, nil
+}
+
+func inspectWgHeader(pkt []byte) (wgType byte, ridx uint32, ctr uint64) {
+	if len(pkt) == 0 {
+		return 0, 0, 0
+	}
+	wgType = pkt[0]
+	if len(pkt) >= wgDataHeaderSize && wgType == wgDataPrefix {
+		ridx = binary.LittleEndian.Uint32(pkt[4:8])
+		ctr = binary.LittleEndian.Uint64(pkt[8:16])
+	}
+	return wgType, ridx, ctr
 }

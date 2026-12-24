@@ -35,6 +35,8 @@ type Server struct {
 	// Optional RFC 1929 username/password authentication (supplied via env, never argv).
 	AuthUser string
 	AuthPass string
+	// Optional bounded diagnostic logger (used for UDP ASSOCIATE visibility).
+	Logf func(format string, args ...any)
 
 	mu       sync.Mutex
 	listener net.Listener
@@ -414,6 +416,12 @@ func DialViaSocks5(ctx context.Context, proxyAddr, targetAddr string) (net.Conn,
 
 // DialViaHTTPConnect establishes a TCP tunnel through an upstream HTTP CONNECT proxy (e.g. Opera VPN).
 func DialViaHTTPConnect(ctx context.Context, proxyAddr, targetAddr string) (net.Conn, error) {
+	for i := 0; i < len(targetAddr); i++ {
+		c := targetAddr[i]
+		if c <= 0x20 || c == 0x7f {
+			return nil, fmt.Errorf("upstream http connect: invalid control/whitespace char in target")
+		}
+	}
 	d := &net.Dialer{Timeout: 10 * time.Second}
 	conn, err := d.DialContext(ctx, "tcp", proxyAddr)
 	if err != nil {
@@ -468,6 +476,13 @@ type bufferedConn struct {
 
 func (b *bufferedConn) Read(p []byte) (int, error) {
 	return b.br.Read(p)
+}
+
+func (b *bufferedConn) CloseWrite() error {
+	if cw, ok := b.Conn.(closeWriter); ok {
+		return cw.CloseWrite()
+	}
+	return nil
 }
 
 // DialViaUpstream dials targetAddr through either an HTTP CONNECT proxy ("http://host:port")

@@ -27,6 +27,23 @@ const (
 	defaultRemoteServerListPub  = "MIICIDANBgkqhkiG9w0BAQEFAAOCAg0AMIICCAKCAgEAt7Ls+/39r+T6zNW7GiVpJfzq/xvL9SBH5rIFnk0RXYEYavax3WS6HOD35eTAqn8AniOwiH+DOkvgSKF2caqk/y1dfq47Pdymtwzp9ikpB1C5OfAysXzBiwVJlCdajBKvBZDerV1cMvRzCKvKwRmvDmHgphQQ7WfXIGbRbmmk6opMBh3roE42KcotLFtqp0RRwLtcBRNtCdsrVsjiI1Lqz/lH+T61sGjSjQ3CHMuZYSQJZo/KrvzgQXpkaCTdbObxHqb6/+i1qaVOfEsvjoiyzTxJADvSytVtcTjijhPEV6XskJVHE1Zgl+7rATr/pDQkw6DPCNBS1+Y6fy7GstZALQXwEDN/qhQI9kWkHijT8ns+i1vGg00Mk/6J75arLhqcodWsdeG/M/moWgqQAnlZAGVtJI1OgeF5fsPpXu4kctOfuZlGjVZXQNW34aOzm8r8S0eVZitPlbhcPiR4gT/aSMz/wd8lZlzZYsje/Jr8u/YtlwjjreZrGRmG8KMOzukV3lLmMppXFMvl4bxv6YFEmIuTsOhbLTwFgh7KYNjodLj/LsqRVfwz31PgWQFTEPICV7GCvgVlPRxnofqKSjgTWI4mxDhBpVcATvaoBl1L/6WLbFvBsoAUBItWwctO2xalKxF5szhGm8lccoc5MZr8kfE0uxMgsxz4er68iCID+rsCAQM="
 )
 
+// ErrRegionUnavailable is returned immediately when Psiphon reports its live AvailableEgressRegions
+// and the requested non-empty Country code is absent (e.g. TR), preventing a 45s silent timeout.
+var ErrRegionUnavailable = errors.New("psiphon-exit: requested egress region is unavailable")
+
+func containsRegion(regions []string, want string) bool {
+	w := strings.ToUpper(strings.TrimSpace(want))
+	if w == "" {
+		return true
+	}
+	for _, r := range regions {
+		if strings.EqualFold(strings.TrimSpace(r), w) {
+			return true
+		}
+	}
+	return false
+}
+
 // Config configures the embedded Psiphon-over-MASQUE clean foreign-IP exit.
 type Config struct {
 	DataDir        string
@@ -44,9 +61,34 @@ type Exit struct {
 	closeOnce sync.Once
 }
 
+var (
+	psiphonStartMu sync.Mutex
+	psiphonActive  atomic.Bool
+)
+
 // Start launches an embedded Psiphon controller chained through cfg.UpstreamDial (outer MASQUE)
 // and waits until a clean foreign-IP tunnel and local SOCKS5 port are ready.
 func Start(ctx context.Context, cfg Config) (*Exit, error) {
+	psiphonStartMu.Lock()
+	if psiphonActive.Load() {
+		psiphonStartMu.Unlock()
+		return nil, errors.New("psiphon-exit: another embedded Psiphon controller is already active")
+	}
+	psiphonActive.Store(true)
+	released := false
+	releaseActive := func() {
+		if !released {
+			released = true
+			psiphonActive.Store(false)
+		}
+	}
+	psiphonStartMu.Unlock()
+	defer func() {
+		// Release only if controller goroutine was not started.
+		if !released {
+			// Caller clears `released = true` right before launching controller goroutine.
+		}
+	}()
 	logf := cfg.Logf
 	if logf == nil {
 		logf = func(string, ...any) {}
@@ -57,9 +99,11 @@ func Start(ctx context.Context, cfg Config) (*Exit, error) {
 	}
 	absDataDir, err := filepath.Abs(dataDir)
 	if err != nil {
+		releaseActive()
 		return nil, fmt.Errorf("psiphon-exit: resolve data dir: %w", err)
 	}
 	if err := os.MkdirAll(absDataDir, 0o700); err != nil {
+		releaseActive()
 		return nil, fmt.Errorf("psiphon-exit: create data dir: %w", err)
 	}
 	timeout := cfg.ConnectTimeout
@@ -91,12 +135,15 @@ func Start(ctx context.Context, cfg Config) (*Exit, error) {
 			logf("[psiphon-exit] internal MASQUE SOCKS5 bridge listening on %s", addr)
 		case bErr := <-bridgeErr:
 			cancel()
+			releaseActive()
 			return nil, fmt.Errorf("psiphon-exit: start MASQUE bridge: %w", bErr)
 		case <-time.After(3 * time.Second):
 			cancel()
+			releaseActive()
 			return nil, errors.New("psiphon-exit: timed out starting internal MASQUE bridge")
 		case <-ctx.Done():
 			cancel()
+			releaseActive()
 			return nil, ctx.Err()
 		}
 	}
@@ -123,6 +170,7 @@ func Start(ctx context.Context, cfg Config) (*Exit, error) {
 	cfgBytes, err := json.Marshal(rawCfg)
 	if err != nil {
 		cancel()
+		releaseActive()
 		return nil, fmt.Errorf("psiphon-exit: marshal config: %w", err)
 	}
 
@@ -130,6 +178,8 @@ func Start(ctx context.Context, cfg Config) (*Exit, error) {
 	var tunnelUp atomic.Bool
 	readyCh := make(chan struct{})
 	var readyOnce sync.Once
+	unavailableRegionCh := make(chan string, 1)
+	var unavailableOnce sync.Once
 	checkReady := func() {
 		if socksPort.Load() > 0 && tunnelUp.Load() {
 			readyOnce.Do(func() { close(readyCh) })
@@ -146,6 +196,18 @@ func Start(ctx context.Context, cfg Config) (*Exit, error) {
 			return
 		}
 		switch msg.NoticeType {
+		case "AvailableEgressRegions":
+			var d struct {
+				Regions []string `json:"regions"`
+			}
+			if json.Unmarshal(msg.Data, &d) == nil && len(d.Regions) > 0 {
+				logf("[psiphon-exit] available egress regions: %s", strings.Join(d.Regions, ","))
+				if country != "" && !containsRegion(d.Regions, country) {
+					unavailableOnce.Do(func() {
+						unavailableRegionCh <- strings.Join(d.Regions, ",")
+					})
+				}
+			}
 		case "ListeningSocksProxyPort":
 			var d struct {
 				Port int `json:"port"`
@@ -168,32 +230,39 @@ func Start(ctx context.Context, cfg Config) (*Exit, error) {
 		}
 	})); err != nil {
 		cancel()
+		releaseActive()
 		return nil, fmt.Errorf("psiphon-exit: set notice writer: %w", err)
 	}
 
 	pCfg, err := psiphon.LoadConfig(cfgBytes)
 	if err != nil {
 		cancel()
+		releaseActive()
 		return nil, fmt.Errorf("psiphon-exit: load config: %w", err)
 	}
 	if err := pCfg.Commit(true); err != nil {
 		cancel()
+		releaseActive()
 		return nil, fmt.Errorf("psiphon-exit: commit config: %w", err)
 	}
 	if err := psiphon.OpenDataStore(pCfg); err != nil {
 		cancel()
+		releaseActive()
 		return nil, fmt.Errorf("psiphon-exit: open datastore: %w", err)
 	}
 	controller, err := psiphon.NewController(pCfg)
 	if err != nil {
 		psiphon.CloseDataStore()
 		cancel()
+		releaseActive()
 		return nil, fmt.Errorf("psiphon-exit: new controller: %w", err)
 	}
 
 	done := make(chan struct{})
+	released = true // Ownership transfers to goroutine below (released after CloseDataStore)
 	go func() {
 		defer close(done)
+		defer psiphonActive.Store(false)
 		defer psiphon.CloseDataStore()
 		controller.Run(runCtx)
 	}()
@@ -215,20 +284,41 @@ func Start(ctx context.Context, cfg Config) (*Exit, error) {
 			socksAddr: addr,
 			done:      done,
 		}, nil
+	case avail := <-unavailableRegionCh:
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+		}
+		return nil, fmt.Errorf("%w: %s (available: %s)", ErrRegionUnavailable, country, avail)
 	case <-done:
 		cancel()
 		return nil, errors.New("psiphon-exit: controller exited before establishing tunnel")
 	case <-waitTimer.C:
 		cancel()
 		select {
+		case avail := <-unavailableRegionCh:
+		cancel()
+		select {
 		case <-done:
+		case <-time.After(2 * time.Second):
+		}
+		return nil, fmt.Errorf("%w: %s (available: %s)", ErrRegionUnavailable, country, avail)
+	case <-done:
 		case <-time.After(2 * time.Second):
 		}
 		return nil, fmt.Errorf("psiphon-exit: timed out after %s waiting for foreign-IP tunnel", timeout)
 	case <-ctx.Done():
 		cancel()
 		select {
+		case avail := <-unavailableRegionCh:
+		cancel()
+		select {
 		case <-done:
+		case <-time.After(2 * time.Second):
+		}
+		return nil, fmt.Errorf("%w: %s (available: %s)", ErrRegionUnavailable, country, avail)
+	case <-done:
 		case <-time.After(2 * time.Second):
 		}
 		return nil, ctx.Err()

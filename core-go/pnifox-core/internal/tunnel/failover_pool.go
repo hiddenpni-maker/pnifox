@@ -291,6 +291,7 @@ func (p *EndpointPool) PriorityDialForHost(
 	bgCtx context.Context,
 	targetAddr string,
 	perAttemptTimeout time.Duration,
+	fallbackAttemptTimeout time.Duration,
 	warmupRetryDelay time.Duration,
 	isFastFail func(error) bool,
 	dialOne func(ctx context.Context, addr string) (net.Conn, error),
@@ -338,8 +339,12 @@ func (p *EndpointPool) PriorityDialForHost(
 	for _, ep := range tryList {
 		attemptCtx := ctx
 		var cancel context.CancelFunc
-		if perAttemptTimeout > 0 {
-			attemptCtx, cancel = context.WithTimeout(ctx, perAttemptTimeout)
+		attemptTimeout := perAttemptTimeout
+		if ep != primary && fallbackAttemptTimeout > 0 {
+			attemptTimeout = fallbackAttemptTimeout
+		}
+		if attemptTimeout > 0 {
+			attemptCtx, cancel = context.WithTimeout(ctx, attemptTimeout)
 		}
 		conn, err := dialOne(attemptCtx, ep)
 		if cancel != nil {
@@ -379,6 +384,13 @@ func (p *EndpointPool) PriorityDialForHost(
 				// Isolate failing host to backup (sticky IP for this site for hostFallbackTTL).
 				nowFail := time.Now()
 				if hostKey != "" {
+					if len(p.hostFallbacks) > 512 {
+						for hk, exp := range p.hostFallbacks {
+							if nowFail.After(exp) {
+								delete(p.hostFallbacks, hk)
+							}
+						}
+					}
 					p.hostFallbacks[hostKey] = nowFail.Add(p.hostFallbackTTL)
 					p.primaryFailHosts[hostKey] = nowFail
 				}

@@ -36,7 +36,8 @@ if (Test-Path $resolvedManifest) { Remove-Item $resolvedManifest -Force }
 
 $writeFallbackManifest = {
     $manifestTemplate = Get-Content (Join-Path $PSScriptRoot "pnifox-admin.manifest") -Raw
-    $asmVer = ($appVersion -replace '[^0-9.]', '') + ".0"
+    $baseVer = ($appVersion -split '-', 2)[0]
+    $asmVer = ($baseVer -replace '[^0-9.]', '') + ".0"
     $manifestContent = [Regex]::Replace($manifestTemplate, 'version="\d+\.\d+\.\d+\.\d+"', "version=`"$asmVer`"", 1)
     [System.IO.File]::WriteAllText($resolvedManifest, $manifestContent, [System.Text.UTF8Encoding]::new($false))
 }

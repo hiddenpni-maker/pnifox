@@ -17,6 +17,7 @@ import java.net.InetSocketAddress
 import java.util.concurrent.TimeUnit
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
+import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
 data class EchBootstrapResult(
@@ -126,10 +127,13 @@ object EchBootstrapResolver {
 
     private fun fetchViaDot(dotIp: String, domain: String): String? = runCatching {
         val query = LocalDpiDesyncServer.buildDnsARecordQuery(domain, txId = 0x6501, qType = 65)
-        val factory = SSLSocketFactory.getDefault()
-        factory.createSocket().use { sock ->
-            sock.connect(InetSocketAddress(InetAddress.getByName(dotIp), 853), 2_500)
+        val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+        (factory.createSocket(dotIp, 853) as SSLSocket).use { sock ->
             sock.soTimeout = 2_500
+            sock.sslParameters = sock.sslParameters.apply {
+                endpointIdentificationAlgorithm = "HTTPS"
+            }
+            sock.startHandshake()
             val out = DataOutputStream(sock.getOutputStream())
             out.writeShort(query.size)
             out.write(query)

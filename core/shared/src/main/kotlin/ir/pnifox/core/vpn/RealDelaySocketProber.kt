@@ -123,6 +123,7 @@ object RealDelaySocketProber {
             tls.soTimeout = timeoutMs
             val params = tls.sslParameters
             params.serverNames = listOf(SNIHostName(sniHost))
+            params.endpointIdentificationAlgorithm = "HTTPS"
             tls.sslParameters = params
             val hsStartNs = System.nanoTime()
             tls.startHandshake()
@@ -205,6 +206,7 @@ object RealDelaySocketProber {
                     tlsSock.soTimeout = timeoutMs
                     val params = tlsSock.sslParameters
                     params.serverNames = listOf(SNIHostName(h))
+                    params.endpointIdentificationAlgorithm = "HTTPS"
                     tlsSock.sslParameters = params
                     tlsSock.startHandshake()
                     val tStart = System.nanoTime()
@@ -242,6 +244,9 @@ object RealDelaySocketProber {
         var colo = ""
         ssl.use { tls ->
             tls.soTimeout = timeoutMs
+            tls.sslParameters = tls.sslParameters.apply {
+                endpointIdentificationAlgorithm = "HTTPS"
+            }
             tls.startHandshake()
             val httpReq = "GET /cdn-cgi/trace HTTP/1.1\r\nHost: 1.1.1.1\r\nConnection: close\r\n\r\n"
             tls.outputStream.write(httpReq.toByteArray(Charsets.US_ASCII))
@@ -283,6 +288,9 @@ object RealDelaySocketProber {
                 var colo = ""
                 ssl.use { tls ->
                     tls.soTimeout = timeoutMs
+                    tls.sslParameters = tls.sslParameters.apply {
+                        endpointIdentificationAlgorithm = "HTTPS"
+                    }
                     tls.startHandshake()
                     val httpReq = "GET /cdn-cgi/trace HTTP/1.1\r\nHost: $httpHost\r\nConnection: close\r\n\r\n"
                     tls.outputStream.write(httpReq.toByteArray(Charsets.US_ASCII))

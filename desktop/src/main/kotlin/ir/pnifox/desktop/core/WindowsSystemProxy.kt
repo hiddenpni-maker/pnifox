@@ -165,18 +165,30 @@ class WindowsSystemProxy(
     }
 
     private fun buildLinuxUserCmd(args: Array<out String>): List<String> {
-        val pkexecUid = System.getenv("PKEXEC_UID")?.trim().orEmpty()
+        val targetUid = System.getenv("PKEXEC_UID")?.trim()?.takeIf { it.isNotEmpty() && it.all { ch -> ch.isDigit() } && it != "0" }
+            ?: System.getenv("SUDO_UID")?.trim()?.takeIf { it.isNotEmpty() && it.all { ch -> ch.isDigit() } && it != "0" }
+            ?: ""
         val isRoot = System.getProperty("user.name").equals("root", ignoreCase = true)
-        if (isRoot && pkexecUid.isNotEmpty() && pkexecUid.all { it.isDigit() } && pkexecUid != "0") {
-            val dbusAddr = "unix:path=/run/user/$pkexecUid/bus"
+        if (isRoot && targetUid.isNotEmpty()) {
+            val userHome = runCatching {
+                java.io.File("/etc/passwd").useLines { lines ->
+                    lines.firstOrNull { line ->
+                        val parts = line.split(':')
+                        parts.size >= 6 && parts[2] == targetUid
+                    }?.split(':')?.getOrNull(5)
+                }
+            }.getOrNull().orEmpty()
+            val dbusAddr = System.getenv("DBUS_SESSION_BUS_ADDRESS")?.takeIf { it.isNotBlank() }
+                ?: "unix:path=/run/user/$targetUid/bus"
             return buildList {
                 add("runuser")
                 add("-u")
-                add("#$pkexecUid")
+                add("#$targetUid")
                 add("--")
                 add("env")
+                if (userHome.isNotBlank()) add("HOME=$userHome")
                 add("DBUS_SESSION_BUS_ADDRESS=$dbusAddr")
-                add("XDG_RUNTIME_DIR=/run/user/$pkexecUid")
+                add("XDG_RUNTIME_DIR=/run/user/$targetUid")
                 addAll(args)
             }
         }
@@ -312,29 +324,36 @@ class WindowsSystemProxy(
         }
 
         val prevGnomeMode = backup?.linuxGnomeMode?.takeIf { it.isNotBlank() } ?: "none"
-        runDesktopCmd("gsettings", "set", "org.gnome.system.proxy", "mode", prevGnomeMode)
+        var allOk = true
+        val gnomeModeOk = runDesktopCmd("gsettings", "set", "org.gnome.system.proxy", "mode", prevGnomeMode)
+        if (!gnomeModeOk && backup?.linuxGnomeMode != null) allOk = false
         if (prevGnomeMode == "manual") {
-            backup?.linuxGnomeHttpHost?.let { runDesktopCmd("gsettings", "set", "org.gnome.system.proxy.http", "host", it) }
-            backup?.linuxGnomeHttpPort?.takeIf { it.isNotBlank() }?.let { runDesktopCmd("gsettings", "set", "org.gnome.system.proxy.http", "port", it) }
-            backup?.linuxGnomeHttpsHost?.let { runDesktopCmd("gsettings", "set", "org.gnome.system.proxy.https", "host", it) }
-            backup?.linuxGnomeHttpsPort?.takeIf { it.isNotBlank() }?.let { runDesktopCmd("gsettings", "set", "org.gnome.system.proxy.https", "port", it) }
-            backup?.linuxGnomeIgnoreHosts?.takeIf { it.isNotBlank() }?.let { runDesktopCmd("gsettings", "set", "org.gnome.system.proxy", "ignore-hosts", it) }
+            backup?.linuxGnomeHttpHost?.let { if (!runDesktopCmd("gsettings", "set", "org.gnome.system.proxy.http", "host", it)) allOk = false }
+            backup?.linuxGnomeHttpPort?.takeIf { it.isNotBlank() }?.let { if (!runDesktopCmd("gsettings", "set", "org.gnome.system.proxy.http", "port", it)) allOk = false }
+            backup?.linuxGnomeHttpsHost?.let { if (!runDesktopCmd("gsettings", "set", "org.gnome.system.proxy.https", "host", it)) allOk = false }
+            backup?.linuxGnomeHttpsPort?.takeIf { it.isNotBlank() }?.let { if (!runDesktopCmd("gsettings", "set", "org.gnome.system.proxy.https", "port", it)) allOk = false }
+            backup?.linuxGnomeIgnoreHosts?.takeIf { it.isNotBlank() }?.let { if (!runDesktopCmd("gsettings", "set", "org.gnome.system.proxy", "ignore-hosts", it)) allOk = false }
         }
 
         val kdeTools = listOfNotNull(backup?.linuxKdeTool).ifEmpty { listOf("kwriteconfig6", "kwriteconfig5") }
         val prevKdeType = backup?.linuxKdeProxyType?.takeIf { it.isNotBlank() } ?: "0"
+        var kdeRestored = false
         kdeTools.forEach { tool ->
             if (runDesktopCmd(tool, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "ProxyType", prevKdeType)) {
+                kdeRestored = true
                 if (prevKdeType == "1") {
-                    backup?.linuxKdeHttpProxy?.let { runDesktopCmd(tool, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "httpProxy", it) }
-                    backup?.linuxKdeHttpsProxy?.let { runDesktopCmd(tool, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "httpsProxy", it) }
-                    backup?.linuxKdeNoProxyFor?.let { runDesktopCmd(tool, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "NoProxyFor", it) }
+                    backup?.linuxKdeHttpProxy?.let { if (!runDesktopCmd(tool, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "httpProxy", it)) allOk = false }
+                    backup?.linuxKdeHttpsProxy?.let { if (!runDesktopCmd(tool, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "httpsProxy", it)) allOk = false }
+                    backup?.linuxKdeNoProxyFor?.let { if (!runDesktopCmd(tool, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "NoProxyFor", it)) allOk = false }
                 }
                 runDesktopCmd("dbus-send", "--type=signal", "/KIO/Scheduler", "org.kde.KIO.Scheduler.reparseSlaveConfiguration", "string:")
             }
         }
-        runCatching { backupFile.delete() }
-        return true
+        if (backup?.linuxKdeTool != null && !kdeRestored) allOk = false
+        if (allOk) {
+            runCatching { backupFile.delete() }
+        }
+        return allOk
     }
 
     private companion object {

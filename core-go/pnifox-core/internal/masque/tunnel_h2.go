@@ -39,6 +39,12 @@ type TunnelH2 struct {
 	tunDev      tun.Device
 	tnet        *netstack.Net
 
+	fcMu              sync.Mutex
+	fcCond            *sync.Cond
+	sendConnWin       int64
+	sendStreamWin     int64
+	peerInitStreamWin int64
+
 	txPackets atomic.Int64
 	rxPackets atomic.Int64
 	txBytes    atomic.Int64
@@ -96,7 +102,7 @@ func ConnectH2(ctx context.Context, cfg Config) (*TunnelH2, error) {
 		rawConn, err = cfg.CustomTCPDial(dialCtx, "tcp", endpoint)
 	} else {
 		logf("[masque/h2] dialing tcp %s (sni=%q, fragment=%v)", endpoint, cfg.SNI, cfg.FragConfig.Enabled)
-		dialer := &net.Dialer{Timeout: timeout, KeepAlive: 25 * time.Second}
+		dialer := &net.Dialer{Timeout: timeout, KeepAlive: 25 * time.Second, Control: cfg.Control}
 		rawConn, err = dialer.DialContext(dialCtx, "tcp", endpoint)
 	}
 	if err != nil {
@@ -110,14 +116,19 @@ func ConnectH2(ctx context.Context, cfg Config) (*TunnelH2, error) {
 	if cfg.CustomTCPDial == nil {
 		wrappedConn = antidpi.WrapFragmentConn(rawConn, cfg.FragConfig)
 	}
+	peerVerifier, pinErr := makePeerPubKeyVerifierStrict(cfg.Identity.MasquePeerPubKey)
+	if pinErr != nil {
+		_ = rawConn.Close()
+		return nil, pinErr
+	}
 	tlsCfg := &tls.Config{
-		ServerName:         strings.TrimSpace(cfg.SNI), // empty string omits SNI extension cleanly
-		Certificates:       []tls.Certificate{clientCert},
-		NextProtos:         []string{"h2"},
-		MinVersion:         tls.VersionTLS13,
+		ServerName:            strings.TrimSpace(cfg.SNI), // empty string omits SNI extension cleanly
+		Certificates:          []tls.Certificate{clientCert},
+		NextProtos:            []string{"h2"},
+		MinVersion:            tls.VersionTLS13,
 		InsecureSkipVerify:    true, // Cloudflare MASQUE uses enrolled SPKI pinning instead of WebPKI
-		VerifyPeerCertificate: makePeerPubKeyVerifier(cfg.Identity.MasquePeerPubKey),
-		CurvePreferences:   []tls.CurveID{tls.CurveP256, tls.CurveP384, tls.CurveP521},
+		VerifyPeerCertificate: peerVerifier,
+		CurvePreferences:      []tls.CurveID{tls.CurveP256, tls.CurveP384, tls.CurveP521},
 	}
 
 	tlsConn := tls.Client(wrappedConn, tlsCfg)
@@ -151,6 +162,18 @@ func ConnectH2(ctx context.Context, cfg Config) (*TunnelH2, error) {
 		return nil, fmt.Errorf("masque/h2: write conn window update: %w", err)
 	}
 
+	// RFC 9113 default outbound send windows (connection + stream 1)
+	var sendConnWin int64 = 65535
+	var sendStreamWin int64 = 65535
+	var peerInitStreamWin int64 = 65535
+	applyServerSettings := func(sf *http2.SettingsFrame) {
+		if val, ok := sf.Value(http2.SettingInitialWindowSize); ok {
+			delta := int64(val) - peerInitStreamWin
+			peerInitStreamWin = int64(val)
+			sendStreamWin += delta
+		}
+	}
+
 	// RFC 8441: MUST wait for server's initial SETTINGS (advertising ENABLE_CONNECT_PROTOCOL)
 	// and acknowledge it BEFORE sending an Extended CONNECT (:protocol=connect-ip) request.
 	gotServerSettings := false
@@ -163,6 +186,7 @@ func ConnectH2(ctx context.Context, cfg Config) (*TunnelH2, error) {
 		switch frame := f.(type) {
 		case *http2.SettingsFrame:
 			if !frame.IsAck() {
+				applyServerSettings(frame)
 				if err := fr.WriteSettingsAck(); err != nil {
 					_ = tlsConn.Close()
 					return nil, fmt.Errorf("masque/h2: write settings ack: %w", err)
@@ -174,6 +198,11 @@ func ConnectH2(ctx context.Context, cfg Config) (*TunnelH2, error) {
 				_ = fr.WritePing(true, frame.Data)
 			}
 		case *http2.WindowUpdateFrame:
+			if frame.StreamID == 0 {
+				sendConnWin += int64(frame.Increment)
+			} else if frame.StreamID == 1 {
+				sendStreamWin += int64(frame.Increment)
+			}
 		case *http2.GoAwayFrame:
 			_ = tlsConn.Close()
 			return nil, fmt.Errorf("masque/h2: goaway before settings (code=%v)", frame.ErrCode)
@@ -226,6 +255,7 @@ func ConnectH2(ctx context.Context, cfg Config) (*TunnelH2, error) {
 		switch frame := f.(type) {
 		case *http2.SettingsFrame:
 			if !frame.IsAck() {
+				applyServerSettings(frame)
 				_ = fr.WriteSettingsAck()
 			}
 		case *http2.PingFrame:
@@ -233,6 +263,11 @@ func ConnectH2(ctx context.Context, cfg Config) (*TunnelH2, error) {
 				_ = fr.WritePing(true, frame.Data)
 			}
 		case *http2.WindowUpdateFrame:
+			if frame.StreamID == 0 {
+				sendConnWin += int64(frame.Increment)
+			} else if frame.StreamID == 1 {
+				sendStreamWin += int64(frame.Increment)
+			}
 		case *http2.HeadersFrame:
 			if frame.StreamID == 1 {
 				hdrBlock.Write(frame.HeaderBlockFragment())
@@ -285,15 +320,19 @@ func ConnectH2(ctx context.Context, cfg Config) (*TunnelH2, error) {
 
 	runCtx, cancel := context.WithCancel(context.Background())
 	t := &TunnelH2{
-		endpoint:    endpoint,
-		connectedAt: time.Now(),
-		cancel:      cancel,
-		tlsConn:     tlsConn,
-		framer:      fr,
-		tunDev:      tunDev,
-		tnet:        tnet,
-		done:        make(chan struct{}),
+		endpoint:          endpoint,
+		connectedAt:       time.Now(),
+		cancel:            cancel,
+		tlsConn:           tlsConn,
+		framer:            fr,
+		tunDev:            tunDev,
+		tnet:              tnet,
+		sendConnWin:       sendConnWin,
+		sendStreamWin:     sendStreamWin,
+		peerInitStreamWin: peerInitStreamWin,
+		done:              make(chan struct{}),
 	}
+	t.fcCond = sync.NewCond(&t.fcMu)
 
 	t.lastRxUnix.Store(time.Now().UnixNano())
 	go t.txLoop(runCtx, mtu)
@@ -352,6 +391,11 @@ func (t *TunnelH2) Close() error {
 		if t.cancel != nil {
 			t.cancel()
 		}
+		if t.fcCond != nil {
+			t.fcMu.Lock()
+			t.fcCond.Broadcast()
+			t.fcMu.Unlock()
+		}
 		if t.tunDev != nil {
 			_ = t.tunDev.Close()
 		}
@@ -361,6 +405,33 @@ func (t *TunnelH2) Close() error {
 		close(t.done)
 	})
 	return nil
+}
+
+func (t *TunnelH2) reserveSendWindow(ctx context.Context, want int) int {
+	t.fcMu.Lock()
+	defer t.fcMu.Unlock()
+	for {
+		if ctx.Err() != nil || t.closed.Load() {
+			return 0
+		}
+		avail := t.sendConnWin
+		if t.sendStreamWin < avail {
+			avail = t.sendStreamWin
+		}
+		if avail > 0 {
+			n := want
+			if int64(n) > avail {
+				n = int(avail)
+			}
+			if n > h2MaxDataChunk {
+				n = h2MaxDataChunk
+			}
+			t.sendConnWin -= int64(n)
+			t.sendStreamWin -= int64(n)
+			return n
+		}
+		t.fcCond.Wait()
+	}
 }
 
 func (t *TunnelH2) txLoop(ctx context.Context, mtu int) {
@@ -384,11 +455,18 @@ func (t *TunnelH2) txLoop(ctx context.Context, mtu int) {
 		pkt := bufs[0][:sizes[0]]
 		capsule := encodeDatagramCapsule(pkt)
 
-		t.writeMu.Lock()
-		err = writeH2DataChunked(t.framer, 1, capsule)
-		t.writeMu.Unlock()
-		if err != nil {
-			return
+		for off := 0; off < len(capsule); {
+			chunkLen := t.reserveSendWindow(ctx, len(capsule)-off)
+			if chunkLen <= 0 {
+				return
+			}
+			t.writeMu.Lock()
+			err = t.framer.WriteData(1, false, capsule[off:off+chunkLen])
+			t.writeMu.Unlock()
+			if err != nil {
+				return
+			}
+			off += chunkLen
 		}
 		t.txPackets.Add(1)
 		t.txBytes.Add(int64(len(pkt)))
@@ -453,8 +531,26 @@ func (t *TunnelH2) rxLoop(ctx context.Context) {
 				_ = t.framer.WritePing(true, frame.Data)
 				t.writeMu.Unlock()
 			}
+		case *http2.WindowUpdateFrame:
+			t.fcMu.Lock()
+			if frame.StreamID == 0 {
+				t.sendConnWin += int64(frame.Increment)
+				t.fcCond.Broadcast()
+			} else if frame.StreamID == 1 {
+				t.sendStreamWin += int64(frame.Increment)
+				t.fcCond.Broadcast()
+			}
+			t.fcMu.Unlock()
 		case *http2.SettingsFrame:
 			if !frame.IsAck() {
+				if val, ok := frame.Value(http2.SettingInitialWindowSize); ok {
+					t.fcMu.Lock()
+					delta := int64(val) - t.peerInitStreamWin
+					t.peerInitStreamWin = int64(val)
+					t.sendStreamWin += delta
+					t.fcCond.Broadcast()
+					t.fcMu.Unlock()
+				}
 				t.writeMu.Lock()
 				_ = t.framer.WriteSettingsAck()
 				t.writeMu.Unlock()

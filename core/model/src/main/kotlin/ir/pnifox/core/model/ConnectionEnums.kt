@@ -19,6 +19,7 @@ enum class ActiveSectionEngine(val titleEn: String, val titleFa: String) {
     PNIFOX_CORE("PNIFOX Core (Auto-Pilot)", "هسته PNIFOX"),
     OPENRUNG("OpenRung (VLESS Reality)", "موتور OpenRung"),
     PROTON("Proton VPN (WARP UDP)", "پروتون VPN"),
+    TUNNELBEAR("TunnelBear (OpenVPN)", "تانل‌بیر (OpenVPN)"),
 }
 
 @Serializable
@@ -53,6 +54,7 @@ enum class CoreEngine(val displayEn: String, val displayFa: String, val binaryNa
     PNIFOX_CORE("PNIFOX Core v1.0.1", "هسته اختصاصی PNIFOX", "libpnifoxcore.so"),
     OPENRUNG("OpenRung Relay", "رله OpenRung", "libopenrung.so"),
     PROTON("Proton VPN", "پروتون VPN", "libprotonbridge.so"),
+    OPENVPN("OpenVPN / TunnelBear", "تانل‌بیر (OpenVPN)", "libpnisingbox.so"),
     LOCAL_DESYNC("Local DPI Desync", "ضدDPI محلی (بدون سرور)", null),
     SERVERLESS("Serverless Fragment", "بدون سرور", null),
 }

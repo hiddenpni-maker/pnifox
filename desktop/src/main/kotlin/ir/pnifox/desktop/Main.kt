@@ -132,28 +132,20 @@ fun main(args: Array<String>) {
         }
     }
     application {
-    val holder = remember { DesktopStateHolder() }
+    // Acquire single-instance lock BEFORE constructing DesktopStateHolder()/WindowsVpnController(),
+    // so a second launch never wipes live temp configs or resets the active instance's system proxy.
     val instanceLock = remember {
-        var lock = WindowsSecurityHelper.acquireSingleInstanceLock(holder.store.dataDir)
+        val defaultDir = ir.pnifox.desktop.storage.WindowsStore.defaultDataDir()
+        var lock = WindowsSecurityHelper.acquireSingleInstanceLock(defaultDir)
         if (lock == null && args.contains("--elevated-attempt")) {
             repeat(15) {
                 if (lock != null) return@repeat
                 Thread.sleep(120L)
-                lock = WindowsSecurityHelper.acquireSingleInstanceLock(holder.store.dataDir)
+                lock = WindowsSecurityHelper.acquireSingleInstanceLock(defaultDir)
             }
         }
         lock
     }
-    val state by holder.uiState.collectAsState()
-    var windowVisible by remember { mutableStateOf(true) }
-    val mainWindowState = rememberWindowState(width = 1120.dp, height = 760.dp)
-    var restoreRequestTick by remember { mutableStateOf(0) }
-    val restoreMainWindow = {
-        windowVisible = true
-        mainWindowState.isMinimized = false
-        restoreRequestTick++
-    }
-
     if (instanceLock == null) {
         Window(
             onCloseRequest = { exitApplication() },
@@ -168,6 +160,17 @@ fun main(args: Array<String>) {
             )
         }
         return@application
+    }
+
+    val holder = remember { DesktopStateHolder() }
+    val state by holder.uiState.collectAsState()
+    var windowVisible by remember { mutableStateOf(true) }
+    val mainWindowState = rememberWindowState(width = 1120.dp, height = 760.dp)
+    var restoreRequestTick by remember { mutableStateOf(0) }
+    val restoreMainWindow = {
+        windowVisible = true
+        mainWindowState.isMinimized = false
+        restoreRequestTick++
     }
 
     val logoPainter = remember {

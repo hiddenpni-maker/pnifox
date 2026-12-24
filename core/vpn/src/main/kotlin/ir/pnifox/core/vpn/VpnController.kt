@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -333,7 +334,6 @@ class VpnController @Inject constructor(
     fun disconnect() {
         logs.append("Controller", LogLevel.INFO, "Disconnecting tunnel.")
         val wasConnecting = stateHolder.tunnelState.value is TunnelState.Connecting
-        processManager.stopAll()
         if (PniVpnService.isRunning || wasConnecting) {
             val stopVpn = Intent(context, PniVpnService::class.java).apply {
                 action = PniVpnService.ACTION_STOP
@@ -345,6 +345,9 @@ class VpnController @Inject constructor(
                 action = PniProxyService.ACTION_STOP
             }
             runCatching { context.startService(stopProxy) }
+        }
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            runCatching { processManager.stopAll() }
         }
         stateHolder.updateState(TunnelState.Disconnected)
     }

@@ -303,7 +303,8 @@ fun HomeRoute(
             val isGoalFastDaily = !isAkamaiStandalone && !state.aetherSettings.psiphonEnabled &&
                 !state.aetherSettings.torEnabled &&
                 state.aetherSettings.protocol != AetherProtocol.WIREGUARD_OVER_MASQUE &&
-                state.aetherSettings.protocol != AetherProtocol.WARP_IN_WARP
+                state.aetherSettings.protocol != AetherProtocol.WARP_IN_WARP &&
+                state.aetherSettings.protocol != AetherProtocol.MASQUE_IN_MASQUE
             val isGoalCountryUnblock = !isAkamaiStandalone && state.aetherSettings.psiphonEnabled
             val isGoalDualHop = !isAkamaiStandalone && !state.aetherSettings.psiphonEnabled &&
                 !state.aetherSettings.torEnabled && state.aetherSettings.protocol == AetherProtocol.WIREGUARD_OVER_MASQUE
@@ -742,7 +743,7 @@ fun HomeRoute(
                             }
                         }
                         Text(
-                            text = tr("All ${PnifoxRegionsCatalog.regions.size - 1} flags →", "همه ${PnifoxRegionsCatalog.regions.size - 1} کشور ←"),
+                            text = tr("All ${PnifoxRegionsCatalog.psiphonOnly().size - 1} flags →", "همه ${PnifoxRegionsCatalog.psiphonOnly().size - 1} کشور ←"),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
@@ -1593,6 +1594,7 @@ fun HomeRoute(
             selectedCode = state.aetherSettings.psiphonExitCountry,
             onSelect = { reg -> viewModel.selectRegion(reg.code) },
             onDismiss = { showRegionPicker = false },
+            highlightPsiphonAvailability = true,
         )
     }
 

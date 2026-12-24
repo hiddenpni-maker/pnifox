@@ -69,4 +69,20 @@ class CloudflareWorkerDeployerTest {
         assertTrue(altTls.contains("@104.16.132.229:8443?"))
         assertTrue(altTls.contains("security=tls"))
     }
+
+    @Test
+    fun `worker module generator escapes literals, enforces ws path, and guards domain length`() {
+        val js = CloudflareWorkerDeployer.generateWorkerModuleJs(
+            uuid = "11111111-2222-3333-4444-555555555555",
+            wsPath = "/ws-\"quote\"",
+            defaultProxyIp = "[2001:db8::1]:443",
+        )
+        assertTrue(js.contains("url.pathname !== DEFAULT_WS_PATH"))
+        assertTrue(js.contains("const DEFAULT_WS_PATH = \"/ws-\\\"quote\\\"\";"))
+        assertTrue(js.contains("if (i >= b.byteLength) return { ok: false };"))
+        assertTrue(js.contains("if (port <= 0) return { ok: false };"))
+        assertTrue(js.contains("if (t.startsWith('['))"))
+        assertTrue(js.contains("if (!r.ok) continue;"))
+        assertTrue(js.contains(".catch(() => safeClose(ws))"))
+    }
 }

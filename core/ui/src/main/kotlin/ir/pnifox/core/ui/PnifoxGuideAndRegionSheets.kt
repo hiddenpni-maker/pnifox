@@ -49,15 +49,19 @@ fun RegionPickerSheet(
     selectedCode: String,
     onSelect: (RegionOption) -> Unit,
     onDismiss: () -> Unit,
+    highlightPsiphonAvailability: Boolean = false,
 ) {
     val isFa = LocalAppLanguage.current == AppLanguage.PERSIAN
     var query by remember { mutableStateOf("") }
-    val filtered = remember(query) {
+    val baseList = remember(highlightPsiphonAvailability) {
+        if (highlightPsiphonAvailability) PnifoxRegionsCatalog.psiphonOnly() else PnifoxRegionsCatalog.regions
+    }
+    val filtered = remember(query, baseList) {
         val q = query.trim()
         if (q.isEmpty()) {
-            PnifoxRegionsCatalog.regions
+            baseList
         } else {
-            PnifoxRegionsCatalog.regions.filter {
+            baseList.filter {
                 it.nameEn.contains(q, ignoreCase = true) ||
                     it.nameFa.contains(q, ignoreCase = true) ||
                     it.code.contains(q, ignoreCase = true)
@@ -131,13 +135,20 @@ fun RegionPickerSheet(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = if (region.code == "AUTO") {
-                                        tr("Best available latency", "سریع‌ترین مسیر در دسترس")
-                                    } else {
-                                        "${region.nameEn} • Code: ${region.code}"
+                                    text = when {
+                                        region.code == "AUTO" -> tr("Best available latency", "سریع‌ترین مسیر در دسترس")
+                                        highlightPsiphonAvailability && !region.psiphonSupported -> tr(
+                                            "Dynamic in Psiphon • auto-falls back if unavailable",
+                                            "موقت در سایفون • اگر نبود خودکار سریع‌ترین می‌شود",
+                                        )
+                                        else -> "${region.nameEn} • Code: ${region.code}"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (highlightPsiphonAvailability && !region.psiphonSupported) {
+                                        MaterialTheme.colorScheme.tertiary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )

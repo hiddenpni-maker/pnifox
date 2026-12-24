@@ -72,6 +72,28 @@ class LocalDpiDesyncServer(
     }
 
     private val dohClient = OkHttpClient.Builder()
+        .socketFactory(object : javax.net.SocketFactory() {
+            private val delegate = getDefault()
+            private fun protect(sock: Socket): Socket {
+                protectTcpSocket?.invoke(sock)
+                return sock
+            }
+            override fun createSocket(): Socket = protect(delegate.createSocket())
+            override fun createSocket(host: String, port: Int): Socket =
+                protect(Socket()).apply { connect(InetSocketAddress(host, port), 3_000) }
+            override fun createSocket(host: String, port: Int, localHost: InetAddress, localPort: Int): Socket =
+                protect(Socket()).apply {
+                    bind(InetSocketAddress(localHost, localPort))
+                    connect(InetSocketAddress(host, port), 3_000)
+                }
+            override fun createSocket(host: InetAddress, port: Int): Socket =
+                protect(Socket()).apply { connect(InetSocketAddress(host, port), 3_000) }
+            override fun createSocket(address: InetAddress, port: Int, localAddress: InetAddress, localPort: Int): Socket =
+                protect(Socket()).apply {
+                    bind(InetSocketAddress(localAddress, localPort))
+                    connect(InetSocketAddress(address, port), 3_000)
+                }
+        })
         .connectTimeout(3, TimeUnit.SECONDS)
         .readTimeout(3, TimeUnit.SECONDS)
         .callTimeout(4, TimeUnit.SECONDS)
@@ -86,10 +108,17 @@ class LocalDpiDesyncServer(
         if (running.getAndSet(true)) return
         val jobScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope = jobScope
-        val bindAddr = InetAddress.getByName(bindHost)
-        val srv = ServerSocket().apply {
-            reuseAddress = true
-            bind(InetSocketAddress(bindAddr, listenPort), 256)
+        val srv = try {
+            val bindAddr = InetAddress.getByName(bindHost)
+            ServerSocket().apply {
+                reuseAddress = true
+                bind(InetSocketAddress(bindAddr, listenPort), 256)
+            }
+        } catch (t: Throwable) {
+            running.set(false)
+            runCatching { jobScope.cancel() }
+            scope = null
+            throw t
         }
         serverSocket = srv
         onLog("Local DPI Desync active on $bindHost:${srv.localPort} (TLS Record+SNI Split + DoH Anti-Poison)")
@@ -111,6 +140,7 @@ class LocalDpiDesyncServer(
         runCatching {
             dohClient.dispatcher.cancelAll()
             dohClient.connectionPool.evictAll()
+            dohClient.dispatcher.executorService.shutdown()
         }
         dnsCache.clear()
         onLog("Local DPI Desync stopped.")
@@ -181,11 +211,11 @@ class LocalDpiDesyncServer(
             }
 
             val remote = Socket()
+            upstream = remote
             protectTcpSocket?.invoke(remote)
             remote.tcpNoDelay = true
             remote.soTimeout = 30_000
             remote.connect(InetSocketAddress(resolvedAddr, targetPort), 6_000)
-            upstream = remote
 
             output.write(buildSocksReply(0x00))
             output.flush()
@@ -316,7 +346,9 @@ class LocalDpiDesyncServer(
         val now = System.currentTimeMillis()
         if (cached != null && cached.expiresAtMs > now) return cached.address
 
-        val cleanPreferred = preferCleanDns.substringBefore(':').trim()
+        val rawPreferred = preferCleanDns.trim()
+        val preferredIsDoh = rawPreferred.startsWith("https://", ignoreCase = true)
+        val cleanPreferred = if (preferredIsDoh) "" else rawPreferred.substringBefore(':').trim()
         val isCustomAntiSanctionDns = cleanPreferred.isNotBlank() &&
             cleanPreferred !in setOf("1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4")
 

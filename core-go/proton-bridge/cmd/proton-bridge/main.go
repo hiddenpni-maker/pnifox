@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -68,6 +69,8 @@ type cachedServer struct {
 	Load        int     `json:"load"`
 	Score       float64 `json:"score"`
 	EntryIP     string  `json:"entry_ip"`
+	WGIP        string  `json:"wg_ip,omitempty"`
+	WGPort      int     `json:"wg_port,omitempty"`
 	StealthIP   string  `json:"stealth_ip"`
 	StealthPort int     `json:"stealth_port"`
 	PublicKey   string  `json:"public_key"`
@@ -320,6 +323,16 @@ func (c *apiClient) fetchServers(ctx context.Context, maxTier int) ([]cachedServ
 			if srv.Status != 1 || srv.X25519PublicKey == "" || srv.EntryIP == "" {
 				continue
 			}
+			wgIP := srv.EntryIP
+			wgPort := 51820
+			if ep, ok := srv.EntryPerProtocol["WireGuardUDP"]; ok {
+				if ep.IPv4 != "" {
+					wgIP = ep.IPv4
+				}
+				if len(ep.Ports) > 0 && ep.Ports[0] > 0 {
+					wgPort = ep.Ports[0]
+				}
+			}
 			stealthIP := srv.EntryIP
 			stealthPort := 443
 			if ep, ok := srv.EntryPerProtocol["WireGuardTLS"]; ok {
@@ -339,6 +352,8 @@ func (c *apiClient) fetchServers(ctx context.Context, maxTier int) ([]cachedServ
 				Load:        ls.Load,
 				Score:       ls.Score,
 				EntryIP:     srv.EntryIP,
+				WGIP:        wgIP,
+				WGPort:      wgPort,
 				StealthIP:   stealthIP,
 				StealthPort: stealthPort,
 				PublicKey:   srv.X25519PublicKey,
@@ -360,25 +375,29 @@ func buildSingBoxWireGuardConfig(srv cachedServer, privKey, peerAddr string, pee
 }
 
 func buildSingBoxWireGuardConfigWithSchema(srv cachedServer, privKey, peerAddr string, peerPort, socksPort, mtu int, schema string) ([]byte, error) {
+	if mtu <= 0 {
+		mtu = 1280
+	}
 	var dnsServer map[string]any
 	if strings.EqualFold(strings.TrimSpace(schema), "v11") {
 		dnsServer = map[string]any{
 			"tag":     "proton-dns",
-			"address": "udp://10.2.0.1",
+			"address": "tcp://8.8.8.8:53",
 			"detour":  "proton-wg",
 		}
 	} else {
 		dnsServer = map[string]any{
-			"tag":    "proton-dns",
-			"type":   "udp",
-			"server": "10.2.0.1",
-			"detour": "proton-wg",
+			"tag":         "proton-dns",
+			"type":        "tcp",
+			"server":      "8.8.8.8",
+			"server_port": 53,
+			"detour":      "proton-wg",
 		}
 	}
 	cfg := map[string]any{
-		"log": map[string]any{"level": "warn"},
+		"log": map[string]any{"level": "debug"},
 		"dns": map[string]any{
-			"servers": []map[string]any{dnsServer},
+			"servers":  []map[string]any{dnsServer},
 			"strategy": "ipv4_only",
 			"final":    "proton-dns",
 		},
@@ -394,15 +413,16 @@ func buildSingBoxWireGuardConfigWithSchema(srv cachedServer, privKey, peerAddr s
 			{
 				"type":        "wireguard",
 				"tag":         "proton-wg",
+				"system":      false,
 				"mtu":         mtu,
 				"address":     []string{"10.2.0.2/32"},
 				"private_key": privKey,
 				"peers": []map[string]any{
 					{
-						"address":     peerAddr,
-						"port":        peerPort,
-						"public_key":  srv.PublicKey,
-						"allowed_ips": []string{"0.0.0.0/0", "::/0"},
+						"address":                       peerAddr,
+						"port":                          peerPort,
+						"public_key":                    srv.PublicKey,
+						"allowed_ips":                   []string{"0.0.0.0/0"},
 						"persistent_keepalive_interval": 25,
 					},
 				},
@@ -412,12 +432,18 @@ func buildSingBoxWireGuardConfigWithSchema(srv cachedServer, privKey, peerAddr s
 			{"type": "direct", "tag": "direct"},
 		},
 		"route": map[string]any{
-			"final": "proton-wg",
+			"final":                   "proton-wg",
+			"default_domain_resolver": "proton-dns",
 			"rules": []map[string]any{
 				{"action": "sniff"},
 				{
-					"ip_is_private": true,
-					"outbound":      "direct",
+					"ip_version": 6,
+					"action":     "reject",
+				},
+				{
+					"ip_cidr":  []string{"10.2.0.1/32", "8.8.8.8/32"},
+					"action":   "route",
+					"outbound": "proton-wg",
 				},
 			},
 		},
@@ -436,7 +462,7 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 	}
 	localPort := udpConn.LocalAddr().(*net.UDPAddr).Port
 
-	if sni == "" && strings.TrimSpace(dialProxy) == "" {
+	if sni == "" {
 		sni = stealthSNIs[0]
 		if ip := net.ParseIP(serverIP).To4(); ip != nil {
 			idx := (int(ip[2])*256 + int(ip[3])) % len(stealthSNIs)
@@ -493,19 +519,28 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 	var lastPeer *net.UDPAddr
 
 	var connMu sync.Mutex
+	var reconnMu sync.Mutex
+	var writeMu sync.Mutex
 	curConn, curW, curR := tc, fw, fr
 
-	reconnect := func() error {
+	reconnect := func(failedConn net.Conn) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		reconnMu.Lock()
+		defer reconnMu.Unlock()
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		connMu.Lock()
-		defer connMu.Unlock()
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if curConn != failedConn {
+			connMu.Unlock()
+			return nil
 		}
-		if curConn != nil {
-			_ = curConn.Close()
+		old := curConn
+		connMu.Unlock()
+		if old != nil {
+			_ = old.Close()
 		}
 		nc, nw, nr, err := dialTLS(ctx)
 		if err != nil {
@@ -515,7 +550,9 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 			_ = nc.Close()
 			return ctx.Err()
 		}
+		connMu.Lock()
 		curConn, curW, curR = nc, nw, nr
+		connMu.Unlock()
 		return nil
 	}
 
@@ -530,6 +567,39 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 	}()
 
 	var txCount, rxCount int
+	var lastRxNano atomic.Int64
+	var txSinceRx atomic.Int64
+	lastRxNano.Store(time.Now().UnixNano())
+
+	// Watchdog: break silent half-open TLS stalls when tx keeps flowing with zero rx.
+	go func() {
+		ticker := time.NewTicker(3 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				pending := txSinceRx.Load()
+				if pending < 4 {
+					continue
+				}
+				stallFor := time.Since(time.Unix(0, lastRxNano.Load()))
+				if stallFor >= 10*time.Second {
+					fmt.Fprintf(os.Stderr, "[stealth-watchdog] %s rx stalled (%d tx with no rx for %v), reconnecting\n", target, pending, stallFor.Round(time.Millisecond))
+					txSinceRx.Store(0)
+					lastRxNano.Store(time.Now().UnixNano())
+					connMu.Lock()
+					c := curConn
+					connMu.Unlock()
+					if c != nil {
+						_ = c.Close()
+					}
+				}
+			}
+		}
+	}()
+
 	go func() {
 		buf := make([]byte, 65535)
 		for {
@@ -543,19 +613,32 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 			peerMu.Unlock()
 
 			connMu.Lock()
-			w := curW
+			c, w := curConn, curW
 			connMu.Unlock()
-			if err := w.WritePacket(buf[:n]); err != nil {
+			writeMu.Lock()
+			ft, werr := w.WritePacketWithMeta(buf[:n])
+			writeMu.Unlock()
+			err = werr
+			if err != nil {
 				fmt.Fprintf(os.Stderr, "[stealth-tx-err] %s: %v\n", target, err)
-				if recErr := reconnect(); recErr == nil {
+				if recErr := reconnect(c); recErr == nil {
 					connMu.Lock()
-					_ = curW.WritePacket(buf[:n])
+					nw := curW
 					connMu.Unlock()
+					writeMu.Lock()
+					_, _ = nw.WritePacketWithMeta(buf[:n])
+					writeMu.Unlock()
 				}
 			} else {
 				txCount++
-				if txCount <= 20 {
-					fmt.Fprintf(os.Stderr, "[stealth-tx] %s pkt#%d len=%d wgType=%d\n", target, txCount, n, buf[0])
+				txSinceRx.Add(1)
+				if txCount <= 25 && n > 0 {
+					wgType, ridx, ctr := inspectWgHeader(buf[:n])
+					if wgType == wgDataPrefix {
+						fmt.Fprintf(os.Stderr, "[stealth-tx] %s pkt#%d len=%d t=%d wgType=%d ridx=%08x ctr=%d\n", target, txCount, n, ft, wgType, ridx, ctr)
+					} else {
+						fmt.Fprintf(os.Stderr, "[stealth-tx] %s pkt#%d len=%d t=%d wgType=%d\n", target, txCount, n, ft, wgType)
+					}
 				}
 			}
 		}
@@ -565,21 +648,33 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 		buf := make([]byte, 65535)
 		for {
 			connMu.Lock()
-			r := curR
+			c, r := curConn, curR
 			connMu.Unlock()
-			n, err := r.ReadPacket(buf)
+			if c != nil {
+				_ = c.SetReadDeadline(time.Now().Add(45 * time.Second))
+			}
+			n, ft, err := r.ReadPacketWithMeta(buf)
 			if err != nil {
 				if ctx.Err() != nil {
 					return
 				}
 				fmt.Fprintf(os.Stderr, "[stealth-rx-err] %s: %v\n", target, err)
-				time.Sleep(500 * time.Millisecond)
-				_ = reconnect()
+				time.Sleep(300 * time.Millisecond)
+				_ = reconnect(c)
+				lastRxNano.Store(time.Now().UnixNano())
+				txSinceRx.Store(0)
 				continue
 			}
 			rxCount++
-			if rxCount <= 20 {
-				fmt.Fprintf(os.Stderr, "[stealth-rx] %s pkt#%d len=%d wgType=%d\n", target, rxCount, n, buf[0])
+			lastRxNano.Store(time.Now().UnixNano())
+			txSinceRx.Store(0)
+			if rxCount <= 25 && n > 0 {
+				wgType, ridx, ctr := inspectWgHeader(buf[:n])
+				if wgType == wgDataPrefix {
+					fmt.Fprintf(os.Stderr, "[stealth-rx] %s pkt#%d len=%d t=%d wgType=%d ridx=%08x ctr=%d\n", target, rxCount, n, ft, wgType, ridx, ctr)
+				} else {
+					fmt.Fprintf(os.Stderr, "[stealth-rx] %s pkt#%d len=%d t=%d wgType=%d\n", target, rxCount, n, ft, wgType)
+				}
 			}
 			peerMu.RLock()
 			p := lastPeer
@@ -595,7 +690,15 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 
 func buildSingBoxWarpWGConfig(srv cachedServer, privKeyB64 string, warpSocksPort, localSocksPort, mtu int, schema string) ([]byte, error) {
 	if mtu <= 0 {
-		mtu = 1180
+		mtu = 1080
+	}
+	wgAddr := strings.TrimSpace(srv.WGIP)
+	if wgAddr == "" {
+		wgAddr = srv.EntryIP
+	}
+	wgPort := srv.WGPort
+	if wgPort <= 0 {
+		wgPort = 51820
 	}
 	if warpSocksPort <= 0 {
 		warpSocksPort = 10850
@@ -603,24 +706,25 @@ func buildSingBoxWarpWGConfig(srv cachedServer, privKeyB64 string, warpSocksPort
 	var dnsServer map[string]any
 	if strings.EqualFold(strings.TrimSpace(schema), "v11") {
 		dnsServer = map[string]any{
-			"tag":     "cf-dns-tcp",
-			"address": "tcp://1.1.1.1",
+			"tag":     "proton-dns",
+			"address": "tcp://8.8.8.8:53",
 			"detour":  "proton-wg",
 		}
 	} else {
 		dnsServer = map[string]any{
-			"tag":    "cf-dns-tcp",
-			"type":   "tcp",
-			"server": "1.1.1.1",
-			"detour": "proton-wg",
+			"tag":         "proton-dns",
+			"type":        "tcp",
+			"server":      "8.8.8.8",
+			"server_port": 53,
+			"detour":      "proton-wg",
 		}
 	}
 	cfg := map[string]any{
-		"log": map[string]any{"level": "warn"},
+		"log": map[string]any{"level": "debug"},
 		"dns": map[string]any{
 			"servers":  []any{dnsServer},
 			"strategy": "ipv4_only",
-			"final":    "cf-dns-tcp",
+			"final":    "proton-dns",
 		},
 		"inbounds": []any{
 			map[string]any{
@@ -634,16 +738,17 @@ func buildSingBoxWarpWGConfig(srv cachedServer, privKeyB64 string, warpSocksPort
 			map[string]any{
 				"type":        "wireguard",
 				"tag":         "proton-wg",
+				"system":      false,
 				"mtu":         mtu,
 				"address":     []string{"10.2.0.2/32"},
 				"private_key": privKeyB64,
 				"detour":      "warp-socks",
 				"peers": []any{
 					map[string]any{
-						"address":                       srv.EntryIP,
-						"port":                          51820,
+						"address":                       wgAddr,
+						"port":                          wgPort,
 						"public_key":                    srv.PublicKey,
-						"allowed_ips":                   []string{"0.0.0.0/0", "::/0"},
+						"allowed_ips":                   []string{"0.0.0.0/0"},
 						"persistent_keepalive_interval": 25,
 					},
 				},
@@ -651,11 +756,12 @@ func buildSingBoxWarpWGConfig(srv cachedServer, privKeyB64 string, warpSocksPort
 		},
 		"outbounds": []any{
 			map[string]any{
-				"type":        "socks",
-				"tag":         "warp-socks",
-				"server":      "127.0.0.1",
-				"server_port": warpSocksPort,
-				"version":     "5",
+				"type":         "socks",
+				"tag":          "warp-socks",
+				"server":       "127.0.0.1",
+				"server_port":  warpSocksPort,
+				"version":      "5",
+				"udp_fragment": true,
 			},
 			map[string]any{
 				"type": "direct",
@@ -663,9 +769,12 @@ func buildSingBoxWarpWGConfig(srv cachedServer, privKeyB64 string, warpSocksPort
 			},
 		},
 		"route": map[string]any{
-			"final": "proton-wg",
+			"final":                   "proton-wg",
+			"default_domain_resolver": "proton-dns",
 			"rules": []any{
 				map[string]any{"action": "sniff"},
+				map[string]any{"ip_version": 6, "action": "reject"},
+				map[string]any{"ip_cidr": []string{"10.2.0.1/32", "8.8.8.8/32"}, "action": "route", "outbound": "proton-wg"},
 			},
 		},
 	}
@@ -738,9 +847,15 @@ func main() {
 		if err != nil {
 			emitErr(err.Error())
 		}
-		_ = writeJSONFile(filepath.Join(*stateDir, "session.json"), sess)
-		_ = writeJSONFile(filepath.Join(*stateDir, "wg_cert.json"), cert)
-		_ = writeJSONFile(filepath.Join(*stateDir, "servers.json"), serverCacheFile{UpdatedAt: time.Now().UTC(), Servers: servers})
+		if err := writeJSONFile(filepath.Join(*stateDir, "session.json"), sess); err != nil {
+			emitErr("failed saving session.json: " + err.Error())
+		}
+		if err := writeJSONFile(filepath.Join(*stateDir, "wg_cert.json"), cert); err != nil {
+			emitErr("failed saving wg_cert.json: " + err.Error())
+		}
+		if err := writeJSONFile(filepath.Join(*stateDir, "servers.json"), serverCacheFile{UpdatedAt: time.Now().UTC(), Servers: servers}); err != nil {
+			emitErr("failed saving servers.json: " + err.Error())
+		}
 		emit(map[string]any{
 			"status":          "ok",
 			"username":        sess.Username,
@@ -815,7 +930,7 @@ func main() {
 		serverName := fs.String("server", "", "specific server name (e.g. NL-FREE#1)")
 		mode := fs.String("mode", "warp-wg", "warp-wg, stealth, or wireguard")
 		warpSocksPort := fs.Int("warp-socks-port", 10850, "local WARP MASQUE SOCKS5 port for warp-wg mode")
-		sbSchema := fs.String("singbox-schema", "v14", "sing-box DNS schema: v14 (desktop) or v11 (android)")
+		sbSchema := fs.String("singbox-schema", "v14", "sing-box DNS schema: v14 (default) or v11 (legacy)")
 		sni := fs.String("sni", "", "optional TLS SNI for stealth")
 		dialProxy := fs.String("dial-proxy", "", "optional SOCKS5 upstream proxy for chaining")
 		_ = fs.Parse(os.Args[2:])
@@ -849,12 +964,19 @@ func main() {
 			}
 		}
 		if len(candidates) == 0 {
+			if wantSrv != "" {
+				emitErr("requested Proton server not found: " + wantSrv)
+			}
+			if wantCC != "" && wantCC != "AUTO" {
+				emitErr("no Proton servers available for requested country: " + wantCC)
+			}
 			candidates = append(candidates, sc.Servers[0])
 		}
 		m := strings.ToLower(strings.TrimSpace(*mode))
 		if m == "warp-wg" || m == "warp" {
 			picked := &candidates[0]
-			raw, err := buildSingBoxWarpWGConfig(*picked, cert.PrivateKeyBase64, *warpSocksPort, *socksPort, 1180, *sbSchema)
+			// Keep inner WG MTU at 1080 so WG(32B)+IP/UDP(28B)+MASQUE(1B) = 1141B fits inside every QUIC H3 datagram without DatagramTooLargeError.
+			raw, err := buildSingBoxWarpWGConfig(*picked, cert.PrivateKeyBase64, *warpSocksPort, *socksPort, 1080, *sbSchema)
 			if err != nil {
 				emitErr(err.Error())
 			}
@@ -873,7 +995,15 @@ func main() {
 		}
 		if m == "wireguard" || m == "direct" {
 			picked := &candidates[0]
-			raw, err := buildSingBoxWireGuardConfigWithSchema(*picked, cert.PrivateKeyBase64, picked.EntryIP, 51820, *socksPort, 1320, *sbSchema)
+			wgIP := strings.TrimSpace(picked.WGIP)
+			if wgIP == "" {
+				wgIP = picked.EntryIP
+			}
+			wgPort := picked.WGPort
+			if wgPort <= 0 {
+				wgPort = 51820
+			}
+			raw, err := buildSingBoxWireGuardConfigWithSchema(*picked, cert.PrivateKeyBase64, wgIP, wgPort, *socksPort, 1200, *sbSchema)
 			if err != nil {
 				emitErr(err.Error())
 			}
@@ -899,6 +1029,10 @@ func main() {
 			errCh     <-chan error
 			cancel    context.CancelFunc
 			err       error
+		}
+		// Avoid flooding an upstream SOCKS5 relay (OpenRung) with 25 simultaneous TLS dials.
+		if strings.TrimSpace(*dialProxy) != "" && len(candidates) > 6 {
+			candidates = candidates[:6]
 		}
 		resCh := make(chan raceRes, len(candidates))
 		for _, cand := range candidates {
@@ -950,7 +1084,7 @@ func main() {
 			emitErr(fmt.Sprintf("all %d stealth candidates failed: %v", len(candidates), lastErr))
 		}
 		defer winCancel()
-		raw, err := buildSingBoxWireGuardConfigWithSchema(*picked, cert.PrivateKeyBase64, "127.0.0.1", localPort, *socksPort, 1320, *sbSchema)
+		raw, err := buildSingBoxWireGuardConfigWithSchema(*picked, cert.PrivateKeyBase64, "127.0.0.1", localPort, *socksPort, 1200, *sbSchema)
 		if err != nil {
 			emitErr(err.Error())
 		}

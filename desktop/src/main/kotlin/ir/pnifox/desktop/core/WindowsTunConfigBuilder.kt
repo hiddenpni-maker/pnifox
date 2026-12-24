@@ -52,10 +52,8 @@ object WindowsTunConfigBuilder {
         // so pnifox-core / aether QUIC UDP sockets stay pinned directly to the physical NIC and never
         // get hijacked or re-NATted when pnifox-tun activates.
         excludeCidrs += listOf(
-            "162.159.192.0/24",
-            "162.159.193.0/24",
-            "162.159.198.0/24",
-            "162.159.199.0/24",
+            "162.159.192.0/20",
+            "188.114.96.0/21",
         )
         val ipv4Regex = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
         val ipv6Regex = Regex("""^[0-9a-fA-F:]+(%[^/\s]+)?$""")
@@ -272,6 +270,7 @@ object WindowsTunConfigBuilder {
                                 putJsonArray("process_name") {
                                     perAppSplit.names.forEach { add(JsonPrimitive(it)) }
                                 }
+                                put("action", "route")
                                 put("outbound", perAppOutbound)
                             },
                         )
@@ -282,6 +281,7 @@ object WindowsTunConfigBuilder {
                                 putJsonArray("process_path") {
                                     perAppSplit.paths.forEach { add(JsonPrimitive(it)) }
                                 }
+                                put("action", "route")
                                 put("outbound", perAppOutbound)
                             },
                         )
@@ -292,6 +292,7 @@ object WindowsTunConfigBuilder {
                                 putJsonArray("process_path_regex") {
                                     perAppSplit.dirRegexes.forEach { add(JsonPrimitive(it)) }
                                 }
+                                put("action", "route")
                                 put("outbound", perAppOutbound)
                             },
                         )
@@ -437,28 +438,38 @@ object WindowsTunConfigBuilder {
     private fun buildSingBoxDnsServer(raw: String, detourTag: String?): JsonObject {
         val clean = raw.trim().ifBlank { "1.1.1.1" }
         var dohPath: String? = null
+        fun splitHostPortSafe(raw: String, defaultPort: Int): Pair<String, Int> {
+            val s = raw.trim()
+            if (s.startsWith('[') && s.contains(']')) {
+                val h = s.substringAfter('[').substringBefore(']')
+                val p = s.substringAfter(']').removePrefix(":").toIntOrNull()?.takeIf { it in 1..65535 } ?: defaultPort
+                return h to p
+            }
+            if (s.count { it == ':' } > 1) {
+                return s to defaultPort
+            }
+            return s.substringBefore(':') to (s.substringAfter(':', "").toIntOrNull()?.takeIf { it in 1..65535 } ?: defaultPort)
+        }
         val (type, host, port) = when {
             clean.startsWith("https://", ignoreCase = true) -> {
                 val uri = runCatching { java.net.URI(clean) }.getOrNull()
-                val rawHost = uri?.host?.takeIf { it.isNotBlank() }
-                    ?: clean.removePrefix("https://").substringBefore('/').substringBefore(':')
+                val rawHost = uri?.host?.removePrefix("[")?.removeSuffix("]")?.takeIf { it.isNotBlank() }
+                    ?: splitHostPortSafe(clean.removePrefix("https://").substringBefore('/'), 443).first
                 val rawPort = uri?.port?.takeIf { it in 1..65535 }
-                    ?: clean.removePrefix("https://").substringBefore('/').substringAfter(':', "").toIntOrNull()
-                    ?: 443
+                    ?: splitHostPortSafe(clean.removePrefix("https://").substringBefore('/'), 443).second
                 dohPath = uri?.rawPath?.takeIf { it.isNotBlank() && it != "/" }
                 Triple("https", rawHost, rawPort)
             }
             clean.startsWith("quic://", ignoreCase = true) -> {
-                val u = clean.removePrefix("quic://").substringBefore('/')
-                Triple("quic", u.substringBefore(':'), u.substringAfter(':', "").toIntOrNull() ?: 853)
+                val (h, p) = splitHostPortSafe(clean.removePrefix("quic://").substringBefore('/'), 853)
+                Triple("quic", h, p)
             }
             clean.startsWith("tls://", ignoreCase = true) -> {
-                val u = clean.removePrefix("tls://").substringBefore('/')
-                Triple("tls", u.substringBefore(':'), u.substringAfter(':', "").toIntOrNull() ?: 853)
+                val (h, p) = splitHostPortSafe(clean.removePrefix("tls://").substringBefore('/'), 853)
+                Triple("tls", h, p)
             }
             else -> {
-                val rawHost = clean.substringBefore(':')
-                val rawPort = clean.substringAfter(':', "").toIntOrNull() ?: 53
+                val (rawHost, rawPort) = splitHostPortSafe(clean, 53)
                 // OpenRung & many volunteer relays block outbound port 53 (both UDP & TCP).
                 // Auto-upgrade IP-literal DoH resolvers (1.1.1.1 / 8.8.8.8 / 9.9.9.9) to HTTPS/443
                 // when routed through socks-out so DNS never times out on port 53.
@@ -533,6 +544,7 @@ object WindowsTunConfigBuilder {
         )
         rules += buildJsonObject {
             putJsonArray("process_name") { processBypass.forEach { add(JsonPrimitive(it)) } }
+            put("action", "route")
             put("outbound", "direct")
         }
         rules += buildJsonObject { put("action", "sniff") }
@@ -542,6 +554,7 @@ object WindowsTunConfigBuilder {
             if (rejectQuic) {
                 rules += buildJsonObject { put("protocol", "quic"); put("action", "reject") }
                 rules += buildJsonObject {
+                    put("network", "udp")
                     putJsonArray("ip_cidr") {
                         add(JsonPrimitive("8.8.8.8/32"))
                         add(JsonPrimitive("8.8.4.4/32"))
@@ -584,6 +597,7 @@ object WindowsTunConfigBuilder {
             rules += buildJsonObject {
                 if (directCidrs.isNotEmpty()) putJsonArray("ip_cidr") { directCidrs.forEach { add(JsonPrimitive(it)) } }
                 if (directHosts.isNotEmpty()) putJsonArray("domain_suffix") { directHosts.forEach { add(JsonPrimitive(it)) } }
+                put("action", "route")
                 put("outbound", "direct")
             }
         }
@@ -643,12 +657,14 @@ object WindowsTunConfigBuilder {
                     if (exact.isNotEmpty()) putJsonArray("domain") { exact.distinct().forEach { add(JsonPrimitive(it)) } }
                     if (keywords.isNotEmpty()) putJsonArray("domain_keyword") { keywords.distinct().forEach { add(JsonPrimitive(it)) } }
                     if (cidrs.isNotEmpty()) putJsonArray("ip_cidr") { cidrs.distinct().forEach { add(JsonPrimitive(it)) } }
+                    put("action", "route")
                     put("outbound", "direct")
                 }
             }
             if (appSettings.bypassPrivateLanEnabled) {
                 rules += buildJsonObject {
                     put("ip_is_private", true)
+                    put("action", "route")
                     put("outbound", "direct")
                 }
             }
