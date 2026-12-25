@@ -2567,6 +2567,7 @@ class WindowsVpnController(
             )
         }
 
+        val mode = AppSettings.normalizeProtonTransportMode(app.protonTransportMode)
         val protonProto = app.effectiveProtonProtocol()
         val protonChain = app.effectiveProtonChain()
 

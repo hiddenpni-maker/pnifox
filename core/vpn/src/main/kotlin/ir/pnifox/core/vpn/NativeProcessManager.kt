@@ -2748,6 +2748,7 @@ class NativeProcessManager @Inject constructor(
             )
         }
 
+        val mode = AppSettings.normalizeProtonTransportMode(appSettings.protonTransportMode)
         val protonProto = appSettings.effectiveProtonProtocol()
         val protonChain = appSettings.effectiveProtonChain()
 
