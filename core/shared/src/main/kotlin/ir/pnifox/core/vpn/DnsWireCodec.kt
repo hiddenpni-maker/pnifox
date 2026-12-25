@@ -66,6 +66,8 @@ object DnsWireCodec {
         val clean = ip.trim()
         if (clean.isEmpty()) return false
         return clean.startsWith("10.10.34.") ||
+            clean.startsWith("10.10.35.") ||
+            clean.startsWith("10.10.36.") ||
             clean == "0.0.0.0" ||
             clean == "127.0.0.1" ||
             clean == "127.0.0.53" ||
@@ -566,6 +568,34 @@ object DnsWireCodec {
                 if (outcome != null && outcome.isCleanResolved && !outcome.firstIpv4.isNullOrBlank()) {
                     return outcome.firstIpv4
                 }
+            }
+        }
+        return null
+    }
+
+    /**
+     * Resolves a clean (non-poisoned) IPv4 for [domain] directly over encrypted IP-literal
+     * DoH / DoT providers (Cloudflare 1.1.1.1 / 1.0.0.1, Quad9 9.9.9.9, then Google 8.8.8.8)
+     * so ISPs that reset Google DoH (8.8.8.8:443) or poison UDP/53 cannot block bootstrap lookups.
+     */
+    fun resolveCleanIpv4Direct(
+        domain: String,
+        timeoutMs: Int = 2500,
+    ): String? {
+        val trimmed = domain.trim()
+        if (trimmed.isBlank()) return null
+        if (Regex("^\\d{1,3}(\\.\\d{1,3}){3}$").matches(trimmed)) return trimmed
+        val attempts = listOf(
+            { probeDohWire("https://1.1.1.1/dns-query", trimmed, timeoutMs = timeoutMs) },
+            { probeDohWire("https://1.0.0.1/dns-query", trimmed, timeoutMs = timeoutMs) },
+            { probeDohWire("https://9.9.9.9/dns-query", trimmed, timeoutMs = timeoutMs) },
+            { probeDotWire("1.1.1.1", trimmed, timeoutMs = timeoutMs) },
+            { probeDohWire("https://8.8.8.8/dns-query", trimmed, timeoutMs = timeoutMs) },
+        )
+        for (attempt in attempts) {
+            val outcome = runCatching { attempt() }.getOrNull()
+            if (outcome != null && outcome.isCleanResolved && !outcome.firstIpv4.isNullOrBlank()) {
+                return outcome.firstIpv4
             }
         }
         return null

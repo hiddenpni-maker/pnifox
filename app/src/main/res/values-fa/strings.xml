@@ -3,6 +3,7 @@
     <string name="widget_label_aether">pnifox • رفع فیلتر (WARP/سایفون)</string>
     <string name="widget_label_firefox">pnifox • فایرفاکس VPN</string>
     <string name="widget_label_proton">pnifox • پروتون VPN</string>
+    <string name="widget_label_tunnelbear">pnifox • تانل‌بیر</string>
     <string name="widget_label_servers">pnifox • سرورها (VLESS/WG)</string>
     <string name="widget_label_openrung">pnifox • اوپن‌رانگ</string>
     <string name="widget_label_pnifox_core">pnifox • هسته MASQUE</string>

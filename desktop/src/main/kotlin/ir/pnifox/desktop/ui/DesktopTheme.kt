@@ -16,6 +16,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -66,6 +67,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -92,6 +94,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -116,6 +119,8 @@ import ir.pnifox.core.model.ConnectionError
 import ir.pnifox.core.model.CountryFlagHelper
 import ir.pnifox.core.model.LogEntry
 import ir.pnifox.core.model.LogLevel
+import ir.pnifox.core.model.BackgroundPatternPref
+import ir.pnifox.core.model.CustomThemePalette
 import ir.pnifox.core.model.ThemeModePref
 import ir.pnifox.core.model.TrafficFormatters
 import ir.pnifox.core.model.TunnelState
@@ -123,8 +128,22 @@ import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.sin
 
+data class ResolvedDesktopPalette(
+    val bgMain: Color = Color(0xFF101319),
+    val cardSurface: Color = Color(0xFF1A212E).copy(alpha = 0.88f),
+    val cardBorder: Color = Color(0xFF2C3545).copy(alpha = 0.78f),
+    val drawerBg: Color = Color(0xFF121720),
+    val iconTint: Color = Color(0xFF32D5EE),
+    val primary: Color = Color(0xFF278CFF),
+    val textPrimary: Color = Color(0xFFF4F6FA),
+    val textSecondary: Color = Color(0xFFB0BAC8),
+    val isDark: Boolean = true,
+    val pattern: BackgroundPatternPref = BackgroundPatternPref.SOFT_GRADIENT,
+)
+
 val LocalDesktopLanguage = staticCompositionLocalOf { AppLanguage.ENGLISH }
 val LocalDesktopDarkMode = staticCompositionLocalOf { true }
+val LocalDesktopPalette = staticCompositionLocalOf { ResolvedDesktopPalette() }
 
 @Composable
 fun dtr(en: String, fa: String): String =
@@ -161,32 +180,170 @@ private val desktopVazirmatnFamily: FontFamily = runCatching {
     )
 }.getOrDefault(FontFamily.SansSerif)
 
+fun resolveDesktopPalette(
+    isDark: Boolean,
+    accent: AccentColorPref,
+    palette: CustomThemePalette,
+): ResolvedDesktopPalette {
+    val preset = palette.preset
+    val primary = Color(accent.colorHex)
+    val usePresetColorsDirectly = (isDark && !preset.preferLight) || (!isDark && preset.preferLight)
+
+    val baseBg = when {
+        palette.customBgHex != 0L -> Color(palette.customBgHex)
+        usePresetColorsDirectly -> Color(preset.bgHex)
+        isDark -> DesktopSpatialTokens.BgMain
+        else -> Color(0xFFF3F6FB)
+    }
+    val baseCard = when {
+        palette.customCardHex != 0L -> Color(palette.customCardHex)
+        usePresetColorsDirectly -> Color(preset.cardHex)
+        isDark -> DesktopSpatialTokens.BgSecondary
+        else -> Color.White
+    }
+    val baseDrawer = when {
+        palette.customDrawerHex != 0L -> Color(palette.customDrawerHex)
+        usePresetColorsDirectly -> Color(preset.drawerHex)
+        isDark -> DesktopSpatialTokens.RailBg
+        else -> Color(0xFFE9EFF8)
+    }
+    val baseBorder = when {
+        palette.customBorderHex != 0L -> Color(palette.customBorderHex)
+        usePresetColorsDirectly -> Color(preset.borderHex)
+        isDark -> DesktopSpatialTokens.BorderSubtle
+        else -> Color(0xFFD5DEE9)
+    }
+    val baseIcon = when {
+        palette.customIconHex != 0L -> Color(palette.customIconHex)
+        else -> Color(preset.iconHex)
+    }
+
+    val effectiveDark = baseBg.luminance() < 0.45f
+    val cardDark = baseCard.luminance() < 0.45f
+    val cardAlpha = if (cardDark && palette.pattern != BackgroundPatternPref.SOLID) 0.90f else 1f
+
+    return ResolvedDesktopPalette(
+        bgMain = baseBg,
+        cardSurface = baseCard.copy(alpha = cardAlpha),
+        cardBorder = baseBorder.copy(alpha = if (cardDark) 0.78f else 0.72f),
+        drawerBg = baseDrawer,
+        iconTint = baseIcon,
+        primary = primary,
+        textPrimary = if (cardDark) DesktopSpatialTokens.TextPrimary else Color(0xFF0F172A),
+        textSecondary = if (cardDark) DesktopSpatialTokens.TextSecondary else Color(0xFF475569),
+        isDark = effectiveDark,
+        pattern = palette.pattern,
+    )
+}
+
+@Composable
+fun DesktopThemedBackground(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val palette = LocalDesktopPalette.current
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(palette.bgMain),
+    ) {
+        when (palette.pattern) {
+            BackgroundPatternPref.SOLID -> Unit
+            BackgroundPatternPref.SOFT_GRADIENT -> {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                palette.primary.copy(alpha = if (palette.isDark) 0.16f else 0.10f),
+                                Color.Transparent,
+                            ),
+                            center = Offset(size.width * 0.15f, size.height * 0.10f),
+                            radius = size.maxDimension * 0.55f,
+                        ),
+                        center = Offset(size.width * 0.15f, size.height * 0.10f),
+                        radius = size.maxDimension * 0.55f,
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                palette.iconTint.copy(alpha = if (palette.isDark) 0.12f else 0.08f),
+                                Color.Transparent,
+                            ),
+                            center = Offset(size.width * 0.88f, size.height * 0.82f),
+                            radius = size.maxDimension * 0.50f,
+                        ),
+                        center = Offset(size.width * 0.88f, size.height * 0.82f),
+                        radius = size.maxDimension * 0.50f,
+                    )
+                }
+            }
+            BackgroundPatternPref.SUBTLE_GRID -> {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val step = 30.dp.toPx()
+                    val lineColor = palette.cardBorder.copy(alpha = if (palette.isDark) 0.22f else 0.30f)
+                    var x = 0f
+                    while (x <= size.width) {
+                        drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
+                        x += step
+                    }
+                    var y = 0f
+                    while (y <= size.height) {
+                        drawLine(lineColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+                        y += step
+                    }
+                }
+            }
+            BackgroundPatternPref.DOT_MATRIX -> {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val step = 22.dp.toPx()
+                    val dotColor = palette.iconTint.copy(alpha = if (palette.isDark) 0.18f else 0.22f)
+                    var y = step / 2f
+                    while (y < size.height) {
+                        var x = step / 2f
+                        while (x < size.width) {
+                            drawCircle(dotColor, radius = 1.6f, center = Offset(x, y))
+                            x += step
+                        }
+                        y += step
+                    }
+                }
+            }
+        }
+        CompositionLocalProvider(LocalContentColor provides palette.textPrimary) {
+            content()
+        }
+    }
+}
+
 @Composable
 fun PnifoxDesktopTheme(
     language: AppLanguage,
     themeMode: ThemeModePref,
     accent: AccentColorPref,
+    themePalette: CustomThemePalette = CustomThemePalette(),
     content: @Composable () -> Unit,
 ) {
-    val primary = Color(accent.colorHex)
     val dark = themeMode != ThemeModePref.LIGHT
-    val secondaryAccent = if (accent == AccentColorPref.TEAL) DesktopSpatialTokens.AccentBlue else DesktopSpatialTokens.AccentCyan
-    val colorScheme = if (dark) {
+    val resolved = remember(dark, accent, themePalette) {
+        resolveDesktopPalette(isDark = dark, accent = accent, palette = themePalette)
+    }
+    val primary = resolved.primary
+    val colorScheme = if (resolved.isDark) {
         darkColorScheme(
             primary = primary,
             onPrimary = Color.White,
             primaryContainer = primary.copy(alpha = 0.22f),
             onPrimaryContainer = Color(0xFFE3F0FF),
-            secondary = secondaryAccent,
+            secondary = resolved.iconTint,
             onSecondary = Color(0xFF041C24),
             tertiary = DesktopSpatialTokens.Success,
-            background = DesktopSpatialTokens.BgMain,
-            surface = DesktopSpatialTokens.BgSecondary,
-            surfaceVariant = DesktopSpatialTokens.SurfaceElevated,
-            onBackground = DesktopSpatialTokens.TextPrimary,
-            onSurface = DesktopSpatialTokens.TextPrimary,
-            onSurfaceVariant = DesktopSpatialTokens.TextSecondary,
-            outline = DesktopSpatialTokens.BorderSubtle,
+            background = resolved.bgMain,
+            surface = resolved.cardSurface,
+            surfaceVariant = resolved.drawerBg,
+            onBackground = resolved.textPrimary,
+            onSurface = resolved.textPrimary,
+            onSurfaceVariant = resolved.textSecondary,
+            outline = resolved.cardBorder,
             error = DesktopSpatialTokens.Error,
             onError = Color(0xFF280509),
         )
@@ -196,16 +353,16 @@ fun PnifoxDesktopTheme(
             onPrimary = Color.White,
             primaryContainer = primary.copy(alpha = 0.13f),
             onPrimaryContainer = Color(0xFF0D2F59),
-            secondary = Color(0xFF0891B2),
+            secondary = resolved.iconTint,
             onSecondary = Color.White,
             tertiary = Color(0xFF10B981),
-            background = Color(0xFFF3F6FB),
-            surface = Color.White,
-            surfaceVariant = Color(0xFFEAEFF7),
-            onBackground = Color(0xFF0F172A),
-            onSurface = Color(0xFF0F172A),
-            onSurfaceVariant = Color(0xFF475569),
-            outline = Color(0xFFD5DEE9),
+            background = resolved.bgMain,
+            surface = resolved.cardSurface,
+            surfaceVariant = resolved.drawerBg,
+            onBackground = resolved.textPrimary,
+            onSurface = resolved.textPrimary,
+            onSurfaceVariant = resolved.textSecondary,
+            outline = resolved.cardBorder,
             error = Color(0xFFDC2626),
             onError = Color.White,
         )
@@ -232,7 +389,8 @@ fun PnifoxDesktopTheme(
     val dir = if (language == AppLanguage.PERSIAN) LayoutDirection.Rtl else LayoutDirection.Ltr
     CompositionLocalProvider(
         LocalDesktopLanguage provides language,
-        LocalDesktopDarkMode provides dark,
+        LocalDesktopDarkMode provides resolved.isDark,
+        LocalDesktopPalette provides resolved,
         LocalLayoutDirection provides dir,
     ) {
         MaterialTheme(
@@ -246,20 +404,21 @@ fun PnifoxDesktopTheme(
 @Composable
 fun DesktopCard(
     modifier: Modifier = Modifier,
-    containerColor: Color = if (LocalDesktopDarkMode.current) DesktopSpatialTokens.GlassSurface else MaterialTheme.colorScheme.surface,
-    borderColor: Color = if (LocalDesktopDarkMode.current) DesktopSpatialTokens.BorderSubtle.copy(alpha = 0.72f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
+    containerColor: Color = LocalDesktopPalette.current.cardSurface,
+    borderColor: Color = LocalDesktopPalette.current.cardBorder,
     padding: Dp = 16.dp,
     highlighted: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val palette = LocalDesktopPalette.current
     val border = if (highlighted) {
         BorderStroke(
             width = 1.25.dp,
             brush = Brush.linearGradient(
                 listOf(
                     MaterialTheme.colorScheme.primary.copy(alpha = 0.78f),
-                    DesktopSpatialTokens.AccentCyan.copy(alpha = 0.52f),
-                    MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                    palette.iconTint.copy(alpha = 0.56f),
+                    palette.cardBorder.copy(alpha = 0.35f),
                 ),
             ),
         )
@@ -933,7 +1092,7 @@ fun DesktopFoxMascot(
                             Text(
                                 text = if (copiedReport) dtr("Copied ✓", "کپی شد ✓") else dtr("Copy Full Report", "کپی گزارش کامل خطا"),
                                 style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -1000,7 +1159,7 @@ fun DesktopFoxMascot(
                     }
                     if (onDismissTunSuggestion != null) {
                         TextButton(onClick = onDismissTunSuggestion) {
-                            Text(dtr("Hide", "بستن"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            Text(dtr("Hide", "بستن"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -1180,10 +1339,10 @@ fun DesktopTelemetryBar(
                     .clip(RoundedCornerShape(14.dp))
                     .clickable(enabled = isConnected && !isTestingPing, onClick = onRetestPing),
                 shape = RoundedCornerShape(14.dp),
-                color = if (LocalDesktopDarkMode.current) DesktopSpatialTokens.GlassSurface else MaterialTheme.colorScheme.surface,
+                color = LocalDesktopPalette.current.cardSurface,
                 border = BorderStroke(
                     width = 1.dp,
-                    color = if (isConnected) pingTint.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
+                    color = if (isConnected) pingTint.copy(alpha = 0.55f) else LocalDesktopPalette.current.cardBorder,
                 ),
             ) {
                 Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1259,8 +1418,8 @@ private fun TelemetryMiniTile(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(14.dp),
-        color = if (LocalDesktopDarkMode.current) DesktopSpatialTokens.GlassSurface else MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
+        color = LocalDesktopPalette.current.cardSurface,
+        border = BorderStroke(1.dp, LocalDesktopPalette.current.cardBorder),
     ) {
         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(shape = CircleShape, color = tint.copy(alpha = 0.16f), modifier = Modifier.size(30.dp)) {

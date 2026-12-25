@@ -378,12 +378,31 @@ object WindowsTunConfigBuilder {
                     ParsedRuleKind.IP_OR_CIDR -> Unit
                 }
             }
-            if (suffixes.isNotEmpty() || exact.isNotEmpty() || keywords.isNotEmpty() || regexes.isNotEmpty()) {
+            // Emit separate rule objects per match field — in sing-box, multiple fields in one rule are ANDed!
+            if (suffixes.isNotEmpty()) {
                 rules += buildJsonObject {
-                    if (exact.isNotEmpty()) putJsonArray("domain") { exact.distinct().forEach { add(JsonPrimitive(it)) } }
-                    if (suffixes.isNotEmpty()) putJsonArray("domain_suffix") { suffixes.distinct().forEach { add(JsonPrimitive(it)) } }
-                    if (keywords.isNotEmpty()) putJsonArray("domain_keyword") { keywords.distinct().forEach { add(JsonPrimitive(it)) } }
-                    if (regexes.isNotEmpty()) putJsonArray("domain_regex") { regexes.distinct().forEach { add(JsonPrimitive(it)) } }
+                    putJsonArray("domain_suffix") { suffixes.distinct().forEach { add(JsonPrimitive(it)) } }
+                    put("action", "route")
+                    put("server", "dns-direct")
+                }
+            }
+            if (exact.isNotEmpty()) {
+                rules += buildJsonObject {
+                    putJsonArray("domain") { exact.distinct().forEach { add(JsonPrimitive(it)) } }
+                    put("action", "route")
+                    put("server", "dns-direct")
+                }
+            }
+            if (keywords.isNotEmpty()) {
+                rules += buildJsonObject {
+                    putJsonArray("domain_keyword") { keywords.distinct().forEach { add(JsonPrimitive(it)) } }
+                    put("action", "route")
+                    put("server", "dns-direct")
+                }
+            }
+            if (regexes.isNotEmpty()) {
+                rules += buildJsonObject {
+                    putJsonArray("domain_regex") { regexes.distinct().forEach { add(JsonPrimitive(it)) } }
                     put("action", "route")
                     put("server", "dns-direct")
                 }
@@ -593,13 +612,51 @@ object WindowsTunConfigBuilder {
                 else -> directHosts += target
             }
         }
-        if (directCidrs.isNotEmpty() || directHosts.isNotEmpty()) {
+        // Emit separate rule objects for ip_cidr and domain_suffix (sing-box ANDs fields in one rule!)
+        if (directCidrs.isNotEmpty()) {
             rules += buildJsonObject {
-                if (directCidrs.isNotEmpty()) putJsonArray("ip_cidr") { directCidrs.forEach { add(JsonPrimitive(it)) } }
-                if (directHosts.isNotEmpty()) putJsonArray("domain_suffix") { directHosts.forEach { add(JsonPrimitive(it)) } }
+                putJsonArray("ip_cidr") { directCidrs.distinct().forEach { add(JsonPrimitive(it)) } }
                 put("action", "route")
                 put("outbound", "direct")
             }
+        }
+        if (directHosts.isNotEmpty()) {
+            rules += buildJsonObject {
+                putJsonArray("domain_suffix") { directHosts.distinct().forEach { add(JsonPrimitive(it)) } }
+                put("action", "route")
+                put("outbound", "direct")
+            }
+        }
+
+        fun normalizeCidr(raw: String): String = when {
+            raw.contains('/') -> raw
+            raw.contains(':') -> "$raw/128"
+            else -> "$raw/32"
+        }
+
+        fun appendActionRules(
+            suffixes: List<String>,
+            exact: List<String>,
+            keywords: List<String>,
+            regexes: List<String>,
+            cidrs: List<String>,
+            action: String,
+            outbound: String? = null,
+        ) {
+            fun addRule(field: String, values: List<String>) {
+                val clean = values.distinct()
+                if (clean.isEmpty()) return
+                rules += buildJsonObject {
+                    putJsonArray(field) { clean.forEach { add(JsonPrimitive(it)) } }
+                    put("action", action)
+                    if (outbound != null) put("outbound", outbound)
+                }
+            }
+            addRule("domain_suffix", suffixes)
+            addRule("domain", exact)
+            addRule("domain_keyword", keywords)
+            addRule("domain_regex", regexes)
+            addRule("ip_cidr", cidrs)
         }
 
         if (appSettings.blockAdsEnabled || appSettings.customBlockRules.isNotBlank()) {
@@ -607,6 +664,7 @@ object WindowsTunConfigBuilder {
             val suffixes = mutableListOf<String>()
             val exact = mutableListOf<String>()
             val keywords = mutableListOf<String>()
+            val regexes = mutableListOf<String>()
             val cidrs = mutableListOf<String>()
             if (appSettings.blockAdsEnabled) {
                 suffixes += PnifoxRulesetsCatalog.adBlockDomains
@@ -617,19 +675,11 @@ object WindowsTunConfigBuilder {
                     ParsedRuleKind.DOMAIN_SUFFIX -> suffixes += entry.value
                     ParsedRuleKind.DOMAIN_EXACT -> exact += entry.value
                     ParsedRuleKind.DOMAIN_KEYWORD -> keywords += entry.value
-                    ParsedRuleKind.IP_OR_CIDR -> cidrs += if (entry.value.contains('/')) entry.value else "${entry.value}/32"
-                    ParsedRuleKind.DOMAIN_REGEX -> Unit
+                    ParsedRuleKind.DOMAIN_REGEX -> regexes += entry.value
+                    ParsedRuleKind.IP_OR_CIDR -> cidrs += normalizeCidr(entry.value)
                 }
             }
-            if (suffixes.isNotEmpty() || exact.isNotEmpty() || keywords.isNotEmpty() || cidrs.isNotEmpty()) {
-                rules += buildJsonObject {
-                    if (suffixes.isNotEmpty()) putJsonArray("domain_suffix") { suffixes.distinct().forEach { add(JsonPrimitive(it)) } }
-                    if (exact.isNotEmpty()) putJsonArray("domain") { exact.distinct().forEach { add(JsonPrimitive(it)) } }
-                    if (keywords.isNotEmpty()) putJsonArray("domain_keyword") { keywords.distinct().forEach { add(JsonPrimitive(it)) } }
-                    if (cidrs.isNotEmpty()) putJsonArray("ip_cidr") { cidrs.distinct().forEach { add(JsonPrimitive(it)) } }
-                    put("action", "reject")
-                }
-            }
+            appendActionRules(suffixes, exact, keywords, regexes, cidrs, action = "reject")
         }
 
         val customDirect = PnifoxRulesetsCatalog.parseCustomRules(appSettings.customDirectRules)
@@ -637,6 +687,7 @@ object WindowsTunConfigBuilder {
             val suffixes = mutableListOf<String>()
             val exact = mutableListOf<String>()
             val keywords = mutableListOf<String>()
+            val regexes = mutableListOf<String>()
             val cidrs = mutableListOf<String>()
             if (appSettings.bypassIranEnabled) {
                 suffixes += "ir"
@@ -647,20 +698,11 @@ object WindowsTunConfigBuilder {
                     ParsedRuleKind.DOMAIN_SUFFIX -> suffixes += entry.value
                     ParsedRuleKind.DOMAIN_EXACT -> exact += entry.value
                     ParsedRuleKind.DOMAIN_KEYWORD -> keywords += entry.value
-                    ParsedRuleKind.IP_OR_CIDR -> cidrs += if (entry.value.contains('/')) entry.value else "${entry.value}/32"
-                    ParsedRuleKind.DOMAIN_REGEX -> Unit
+                    ParsedRuleKind.DOMAIN_REGEX -> regexes += entry.value
+                    ParsedRuleKind.IP_OR_CIDR -> cidrs += normalizeCidr(entry.value)
                 }
             }
-            if (suffixes.isNotEmpty() || exact.isNotEmpty() || keywords.isNotEmpty() || cidrs.isNotEmpty()) {
-                rules += buildJsonObject {
-                    if (suffixes.isNotEmpty()) putJsonArray("domain_suffix") { suffixes.distinct().forEach { add(JsonPrimitive(it)) } }
-                    if (exact.isNotEmpty()) putJsonArray("domain") { exact.distinct().forEach { add(JsonPrimitive(it)) } }
-                    if (keywords.isNotEmpty()) putJsonArray("domain_keyword") { keywords.distinct().forEach { add(JsonPrimitive(it)) } }
-                    if (cidrs.isNotEmpty()) putJsonArray("ip_cidr") { cidrs.distinct().forEach { add(JsonPrimitive(it)) } }
-                    put("action", "route")
-                    put("outbound", "direct")
-                }
-            }
+            appendActionRules(suffixes, exact, keywords, regexes, cidrs, action = "route", outbound = "direct")
             if (appSettings.bypassPrivateLanEnabled) {
                 rules += buildJsonObject {
                     put("ip_is_private", true)

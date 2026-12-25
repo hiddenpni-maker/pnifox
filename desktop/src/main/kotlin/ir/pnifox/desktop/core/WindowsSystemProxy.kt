@@ -1,5 +1,7 @@
 package ir.pnifox.desktop.core
 
+import ir.pnifox.core.model.ParsedRuleKind
+import ir.pnifox.core.model.PnifoxRulesetsCatalog
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -42,10 +44,43 @@ class WindowsSystemProxy(
         return restore()
     }
 
-    fun apply(httpPort: Int, bypassIran: Boolean): Result<Unit> = runCatching {
+    private fun buildExtraBypassHosts(bypassIran: Boolean, customDirectRules: String): List<String> {
+        val out = linkedSetOf<String>()
+        if (bypassIran) {
+            out += "*.ir"
+            // Core Iranian non-.ir sites for direct WinINET/Linux bypass; full list is also enforced by sing-box gateway.
+            listOf(
+                "digikala.com", "aparat.com", "filimo.com", "torob.com", "varzesh3.com",
+                "eitaa.com", "bale.ai", "snapp.cab", "snapp.market", "arvancloud.com",
+                "zarinpal.com", "sheypoor.com", "soft98.ir", "zoomit.ir", "fidibo.com",
+            ).forEach { host ->
+                out += host
+                out += "*.$host"
+            }
+        }
+        PnifoxRulesetsCatalog.parseCustomRules(customDirectRules).forEach { entry ->
+            when (entry.kind) {
+                ParsedRuleKind.DOMAIN_SUFFIX -> {
+                    val clean = entry.value.removePrefix(".")
+                    if (clean.isNotBlank()) {
+                        out += clean
+                        out += "*.$clean"
+                    }
+                }
+                ParsedRuleKind.DOMAIN_EXACT -> if (entry.value.isNotBlank()) out += entry.value
+                ParsedRuleKind.IP_OR_CIDR -> {
+                    if (!entry.value.contains('/')) out += entry.value
+                }
+                ParsedRuleKind.DOMAIN_KEYWORD, ParsedRuleKind.DOMAIN_REGEX -> Unit
+            }
+        }
+        return out.toList()
+    }
+
+    fun apply(httpPort: Int, bypassIran: Boolean, customDirectRules: String = ""): Result<Unit> = runCatching {
         stateDir.mkdirs()
         if (!WindowsPrivilegeHelper.isWindows()) {
-            applyLinuxProxy(httpPort, bypassIran)
+            applyLinuxProxy(httpPort, bypassIran, customDirectRules)
             isApplied = true
             return@runCatching
         }
@@ -62,8 +97,10 @@ class WindowsSystemProxy(
         val rfc172 = (16..31).joinToString(";") { "172.$it.*" }
         val overrideList = buildString {
             append("localhost;127.*;10.*;$rfc172;192.168.*;<local>")
-            if (bypassIran) {
-                append(";*.ir")
+            for (item in buildExtraBypassHosts(bypassIran, customDirectRules)) {
+                if (length + item.length + 1 > 1800) break
+                append(';')
+                append(item)
             }
         }
         try {
@@ -264,8 +301,9 @@ class WindowsSystemProxy(
         runCatching { backupFile.writeText(json.encodeToString(backup), Charsets.UTF_8) }
     }
 
-    private fun applyLinuxProxy(httpPort: Int, bypassIran: Boolean) {
+    private fun applyLinuxProxy(httpPort: Int, bypassIran: Boolean, customDirectRules: String = "") {
         captureLinuxBackupIfNeeded()
+        val extraBypass = buildExtraBypassHosts(bypassIran, customDirectRules).take(60)
 
         val gnomeIgnore = buildList {
             add("'localhost'")
@@ -274,7 +312,7 @@ class WindowsSystemProxy(
             add("'10.0.0.0/8'")
             add("'172.16.0.0/12'")
             add("'192.168.0.0/16'")
-            if (bypassIran) add("'*.ir'")
+            extraBypass.forEach { add("'$it'") }
         }.joinToString(", ", "[", "]")
         val gnomeCommands = listOf(
             arrayOf("gsettings", "set", "org.gnome.system.proxy", "mode", "manual"),
@@ -293,7 +331,7 @@ class WindowsSystemProxy(
             add("10.0.0.0/8")
             add("172.16.0.0/12")
             add("192.168.0.0/16")
-            if (bypassIran) add("*.ir")
+            extraBypass.forEach { add(it) }
         }.joinToString(",")
         val kdeApplied = listOf("kwriteconfig6", "kwriteconfig5").any { tool ->
             val ok = listOf(

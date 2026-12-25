@@ -488,7 +488,7 @@ private fun LocalProbeRow(probe: LocalSiteProbeResult, isFa: Boolean) {
                     text = "${probe.latencyMs}ms",
                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                     softWrap = false,
                 )
             }
@@ -501,7 +501,7 @@ private fun LocalProbeRow(probe: LocalSiteProbeResult, isFa: Boolean) {
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = c,
-                    maxLines = 1,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                     softWrap = false,
                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                 )
@@ -542,7 +542,7 @@ private fun OperatorBgpRow(op: OperatorBgpSnapshot, isFa: Boolean) {
                 text = "AS${op.asn}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
                 softWrap = false,
             )
         }
@@ -555,7 +555,7 @@ private fun OperatorBgpRow(op: OperatorBgpSnapshot, isFa: Boolean) {
             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.SemiBold,
             color = color,
-            maxLines = 1,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
             softWrap = false,
         )
     }
@@ -610,7 +610,7 @@ private fun OoniServiceRow(svc: OoniServiceSnapshot, isFa: Boolean) {
                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.Bold,
                 color = color,
-                maxLines = 1,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
                 softWrap = false,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
             )

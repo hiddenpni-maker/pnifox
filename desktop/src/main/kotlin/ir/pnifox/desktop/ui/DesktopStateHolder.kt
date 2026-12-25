@@ -175,7 +175,7 @@ data class DesktopUiState(
     val protonServers: List<ir.pnifox.core.model.ProtonServerInfo> = emptyList(),
     val isLoggingInProton: Boolean = false,
     val protonLoginError: String = "",
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "3.3.1",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "3.3.2",
 )
 
 private data class RuntimeUiFlags(
@@ -907,7 +907,7 @@ class DesktopStateHolder {
         if (flags.value.pnifoxCoreDiagBusy) return
         scope.launch {
             flags.update { it.copy(pnifoxCoreDiagBusy = true, pnifoxCoreDiagOutput = "") }
-            val res = controller.runPnifoxCoreOneShot(listOf("--mode", "scan", "--scan-probes", "24"), timeoutMs = 15_000L)
+            val res = controller.runPnifoxCoreScanOnce()
             flags.update {
                 it.copy(
                     pnifoxCoreDiagBusy = false,
@@ -2688,12 +2688,24 @@ class DesktopStateHolder {
     }
 
     fun setProtonTransportMode(mode: String) {
-        val clean = when (mode.trim().lowercase()) {
-            "warp-wg" -> "warp-wg"
-            "stealth" -> "stealth"
-            else -> "stealth-openrung"
-        }
+        val clean = AppSettings.normalizeProtonTransportMode(mode)
         store.updateAppSettings { it.copy(protonTransportMode = clean) }
+    }
+
+    fun setProtonProtocol(protocol: String) {
+        store.updateAppSettings {
+            it.copy(protonTransportMode = AppSettings.combineProtonTransportMode(protocol, it.effectiveProtonChain()))
+        }
+    }
+
+    fun setProtonChain(chain: String) {
+        store.updateAppSettings {
+            it.copy(protonTransportMode = AppSettings.combineProtonTransportMode(it.effectiveProtonProtocol(), chain))
+        }
+    }
+
+    fun updateChainBridgeSettings(block: (ir.pnifox.core.model.ChainBridgeSettings) -> ir.pnifox.core.model.ChainBridgeSettings) {
+        store.updateAppSettings { it.copy(chainBridgeSettings = block(it.chainBridgeSettings)) }
     }
 
     fun setOpenRungCountry(code: String) {

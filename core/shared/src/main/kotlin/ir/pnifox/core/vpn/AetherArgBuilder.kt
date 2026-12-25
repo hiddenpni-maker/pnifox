@@ -319,14 +319,19 @@ class AetherArgBuilder @Inject constructor() {
         }
         add(resolvedIpVersion)
         val rawCachedPort = aether.endpointPort
-        // Prevent hangs when a WireGuard UDP port (2408/500/1701/4500) is passed to MASQUE (H2 or H3)
+        val isH2Masque = usesMasque && effectiveMasqueTransport == MasqueTransport.HTTP2
+        val isAutoCachedEndpoint = manualIp.isNotBlank() && manualIp == aether.lastScannedEndpointIp
+        // HTTP/2 MASQUE only runs over TCP 443 (or 8443); never feed a cached H3/WG UDP port
+        // (4443/8095/4500/500/1701/2408) into --peer / --h2-peer, which causes Connection refused (111).
+        val h2PortIncompatible = isH2Masque && rawCachedPort !in setOf(443, 8443)
         val cachedPort = when {
+            isH2Masque && h2PortIncompatible -> 443
             usesMasque && (rawCachedPort in setOf(2408, 500, 1701, 4500) || rawCachedPort <= 0) -> 443
             (effectiveProto == AetherProtocol.WIREGUARD || effectiveProto == AetherProtocol.WARP_IN_WARP) && (rawCachedPort == 443 || rawCachedPort <= 0) -> 2408
             else -> rawCachedPort.coerceIn(1, 65535)
         }
         val cachedIp = manualIp
-        val shouldScanFresh = forceFreshScan || cachedIp.isBlank()
+        val shouldScanFresh = forceFreshScan || cachedIp.isBlank() || (isAutoCachedEndpoint && h2PortIncompatible)
         if (shouldScanFresh) {
             add("--scan")
             add(aether.scanMode.cliValue)

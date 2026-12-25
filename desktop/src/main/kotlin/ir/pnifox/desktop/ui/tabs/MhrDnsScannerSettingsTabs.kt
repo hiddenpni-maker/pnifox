@@ -71,6 +71,7 @@ import ir.pnifox.desktop.ui.DesktopQrMatrixCanvas
 import ir.pnifox.desktop.ui.DesktopSecondaryButton
 import ir.pnifox.desktop.ui.DesktopSettingDivider
 import ir.pnifox.desktop.ui.DesktopSpatialTokens
+import ir.pnifox.desktop.ui.DesktopThemeStudioSection
 import ir.pnifox.desktop.ui.DesktopTechnicalCopyRow
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.AlertDialog
@@ -1399,7 +1400,7 @@ fun ScannerDesktopTab(
                         ) {
                             Icon(Icons.Rounded.Close, null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(dtr("Clear Applied IPs", "پاک کردن IPهای اعمال‌شده"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            Text(dtr("Clear Applied IPs", "پاک کردن IPهای اعمال‌شده"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -1422,13 +1423,13 @@ fun ScannerDesktopTab(
                         Button(onClick = { holder.startScan(provider.first, provider.second, customTargets, sni, countFloat.toInt(), scanStyle, gentleMode) }) {
                             Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(5.dp))
-                            Text(dtr("Start Scan", "شروع اسکن"), maxLines = 1)
+                            Text(dtr("Start Scan", "شروع اسکن"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     } else {
                         Button(onClick = { holder.stopScan() }) {
                             Icon(Icons.Rounded.Stop, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(5.dp))
-                            Text(dtr("Stop", "توقف"), maxLines = 1)
+                            Text(dtr("Stop", "توقف"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     if (state.scanProgressText.isNotBlank()) {
@@ -1441,7 +1442,7 @@ fun ScannerDesktopTab(
                                 onClick = { holder.applyScannedIpsToPsiphonCdn(healthyIps, provider.first) },
                                 shape = RoundedCornerShape(8.dp),
                             ) {
-                                Text(dtr("Apply Top ${healthyIps.size} to Akamai", "اعمال ${healthyIps.size} IP به اکامای"), maxLines = 1)
+                                Text(dtr("Apply Top ${healthyIps.size} to Akamai", "اعمال ${healthyIps.size} IP به اکامای"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                         OutlinedButton(
@@ -1451,7 +1452,7 @@ fun ScannerDesktopTab(
                             },
                             shape = RoundedCornerShape(8.dp),
                         ) {
-                            Text(dtr("Copy TXT", "کپی TXT"), maxLines = 1)
+                            Text(dtr("Copy TXT", "کپی TXT"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         OutlinedButton(
                             onClick = {
@@ -1461,7 +1462,7 @@ fun ScannerDesktopTab(
                             },
                             shape = RoundedCornerShape(8.dp),
                         ) {
-                            Text(dtr("Copy CSV", "کپی CSV"), maxLines = 1)
+                            Text(dtr("Copy CSV", "کپی CSV"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     if (state.scanResults.isNotEmpty() && !state.isScanning) {
@@ -1471,7 +1472,7 @@ fun ScannerDesktopTab(
                         ) {
                             Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(dtr("Clear Old IPs", "حذف آی‌پی‌های قبلی"), color = MaterialTheme.colorScheme.error, maxLines = 1)
+                            Text(dtr("Clear Old IPs", "حذف آی‌پی‌های قبلی"), color = MaterialTheme.colorScheme.error, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -1491,12 +1492,12 @@ fun ScannerDesktopTab(
                     Text("${res.latencyMs}ms • Loss ${res.lossPct.toInt()}% • Jitter ${res.jitterMs}ms", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.width(8.dp))
                     OutlinedButton(onClick = { holder.applyScannedIp(res.ip, res.port) }, shape = RoundedCornerShape(8.dp)) {
-                        Text(dtr("Apply IP", "اعمال IP"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        Text(dtr("Apply IP", "اعمال IP"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (provider.first.equals("akamai", ignoreCase = true)) {
                         Spacer(Modifier.width(6.dp))
                         OutlinedButton(onClick = { holder.applyScannedIpsToPsiphonCdn(listOf(res.ip), provider.first) }, shape = RoundedCornerShape(8.dp)) {
-                            Text(dtr("Akamai", "اکامای"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            Text(dtr("Akamai", "اکامای"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -1571,10 +1572,10 @@ fun SettingsDesktopTab(
             }
         }
 
-        // 2. Language, Theme & Accent
+        // 2. Language, Full Theme Studio & Appearance
         item {
             DesktopCard {
-                Text(dtr("Language, Theme & Appearance", "زبان و ظاهر برنامه"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(dtr("Language, Theme Studio & Appearance", "زبان، استودیوی تم و ظاهر برنامه"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     DesktopDropdownButton(
@@ -1587,22 +1588,37 @@ fun SettingsDesktopTab(
                     )
                     val themeOpts = ThemeModePref.entries.filter { it != ThemeModePref.SYSTEM }
                     DesktopDropdownButton(
-                        label = dtr("Theme", "پوسته"),
+                        label = dtr("Theme Mode", "حالت روشن/تاریک"),
                         selectedText = if (isFa) app.themeMode.labelFa else app.themeMode.labelEn,
                         options = themeOpts,
                         selectedItem = app.themeMode,
                         optionLabel = { if (isFa) it.labelFa else it.labelEn },
                         onSelect = { tm -> holder.updateApp { it.copy(themeMode = tm) } },
                     )
-                    DesktopDropdownButton(
-                        label = dtr("Accent", "رنگ اصلی"),
-                        selectedText = if (isFa) app.accentColor.labelFa else app.accentColor.labelEn,
-                        options = AccentColorPref.entries,
-                        selectedItem = app.accentColor,
-                        optionLabel = { if (isFa) it.labelFa else it.labelEn },
-                        onSelect = { ac -> holder.updateApp { it.copy(accentColor = ac) } },
-                    )
                 }
+                Spacer(Modifier.height(12.dp))
+                DesktopThemeStudioSection(
+                    accentColor = app.accentColor,
+                    palette = app.themePalette,
+                    onSelectPreset = { preset ->
+                        holder.updateApp {
+                            it.copy(
+                                themeMode = if (preset.preferLight) ThemeModePref.LIGHT else ThemeModePref.DARK,
+                                accentColor = preset.defaultAccent,
+                                themePalette = it.themePalette.copy(
+                                    preset = preset,
+                                    customBgHex = 0L,
+                                    customCardHex = 0L,
+                                    customDrawerHex = 0L,
+                                    customIconHex = 0L,
+                                    customBorderHex = 0L,
+                                ),
+                            )
+                        }
+                    },
+                    onSelectAccent = { ac -> holder.updateApp { it.copy(accentColor = ac) } },
+                    onUpdatePalette = { pal -> holder.updateApp { it.copy(themePalette = pal) } },
+                )
             }
         }
 
@@ -2876,32 +2892,55 @@ fun FirefoxVpnDesktopTab(
                 Spacer(Modifier.height(10.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
                 Spacer(Modifier.height(10.dp))
+                val ffBridgeMode = state.persisted.appSettings.effectiveFirefoxBridgeMode()
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = if (state.persisted.appSettings.firefoxIrancellBridgeEnabled) {
+                    color = if (ffBridgeMode != "direct") {
                         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
                     } else {
                         MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        DesktopSwitchRow(
-                            title = dtr("Irancell & Restricted ISP Mode (Auto Aether Bridge)", "حالت ایرانسل و خطوط محدود (پل خودکار Aether)"),
-                            checked = state.persisted.appSettings.firefoxIrancellBridgeEnabled,
-                            onCheckedChange = { enabled ->
-                                holder.updateApp { it.copy(firefoxIrancellBridgeEnabled = enabled) }
-                                if (isConnected) holder.reconnectActive()
-                            },
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = dtr("Chain Mode (Upstream Bridge)", "اتصال زنجیره‌ای (پل عبوری)"),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
                         )
                         Text(
                             text = dtr(
-                                "No external site or relay needed! Automatically chains Firefox VPN through pnifox's built-in Aether/WARP tunnel on restricted networks while keeping Mozilla's clean IP.",
-                                "بدون نیاز به ساخت سایت یا رله خارجی! وقتی روی ایرانسل یا خطوط محدود مستقیم وصل نمی‌شود، این گزینه را روشن کنید تا pnifox خودکار فایرفاکس را از تونل داخلی Aether/WARP رد کند.",
+                                "On restricted networks (like Irancell), chain Firefox VPN through built-in WARP or OpenRung while keeping Mozilla's clean IP.",
+                                "در شبکه‌های محدود (مثل ایرانسل) می‌توانید فایرفاکس VPN را از طریق WARP یا OpenRung زنجیره کنید و همچنان آی‌پی تمیز موزیلا بگیرید.",
                             ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        DesktopListDropdown(
+                            label = dtr("Upstream Bridge Mode", "حالت پل عبوری (لایه اول)"),
+                            selectedId = ffBridgeMode,
+                            options = listOf(
+                                DesktopDropdownOption("direct", dtr("Direct", "مستقیم"), dtr("Connect directly to Mozilla Fastly", "اتصال مستقیم بدون پل")),
+                                DesktopDropdownOption("warp", dtr("Chain via WARP", "زنجیره با WARP"), dtr("Tunnel through Cloudflare WARP MASQUE", "عبور از پل WARP / MASQUE")),
+                                DesktopDropdownOption("openrung", dtr("Chain via OpenRung", "زنجیره با OpenRung"), dtr("Tunnel through OpenRung relay", "عبور از پل OpenRung")),
+                            ),
+                            onSelect = { modeId ->
+                                holder.updateApp {
+                                    it.copy(
+                                        firefoxBridgeMode = modeId,
+                                        firefoxIrancellBridgeEnabled = (modeId == "warp"),
+                                    )
+                                }
+                                if (isConnected) holder.reconnectActive()
+                            },
+                        )
+                        if (ffBridgeMode != "direct") {
+                            DesktopChainBridgeSettingsCard(
+                                bridgeType = ffBridgeMode,
+                                settings = state.persisted.appSettings.chainBridgeSettings,
+                                onUpdate = { block -> holder.updateChainBridgeSettings(block) },
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(10.dp))

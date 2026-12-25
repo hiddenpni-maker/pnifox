@@ -970,6 +970,31 @@ object ConfigBuilders {
 
     private fun buildSingBoxRouteRules(appSettings: AppSettings): List<JsonObject> {
         val rules = mutableListOf<JsonObject>()
+        fun appendRules(
+            exact: List<String>,
+            suffixes: List<String>,
+            keywords: List<String>,
+            regexes: List<String>,
+            cidrs: List<String>,
+            action: String,
+            outbound: String? = null,
+        ) {
+            fun addRule(field: String, values: List<String>) {
+                val clean = values.distinct()
+                if (clean.isEmpty()) return
+                rules += buildJsonObject {
+                    putJsonArray(field) { clean.forEach { add(JsonPrimitive(it)) } }
+                    put("action", action)
+                    if (outbound != null) put("outbound", outbound)
+                }
+            }
+            // Separate rule objects per match field so sing-box evaluates them as OR (not AND).
+            addRule("domain", exact)
+            addRule("domain_suffix", suffixes)
+            addRule("domain_keyword", keywords)
+            addRule("domain_regex", regexes)
+            addRule("ip_cidr", cidrs)
+        }
         if (appSettings.blockAdsEnabled || appSettings.customBlockRules.isNotBlank()) {
             val custom = PnifoxRulesetsCatalog.parseCustomRules(appSettings.customBlockRules)
             val suffixes = mutableListOf<String>()
@@ -990,16 +1015,7 @@ object ConfigBuilders {
                     ParsedRuleKind.IP_OR_CIDR -> cidrs += if (entry.value.contains('/')) entry.value else if (entry.value.contains(':')) "${entry.value}/128" else "${entry.value}/32"
                 }
             }
-            if (suffixes.isNotEmpty() || exact.isNotEmpty() || keywords.isNotEmpty() || regexes.isNotEmpty() || cidrs.isNotEmpty()) {
-                rules += buildJsonObject {
-                    if (exact.isNotEmpty()) putJsonArray("domain") { exact.distinct().forEach { add(JsonPrimitive(it)) } }
-                    if (suffixes.isNotEmpty()) putJsonArray("domain_suffix") { suffixes.distinct().forEach { add(JsonPrimitive(it)) } }
-                    if (keywords.isNotEmpty()) putJsonArray("domain_keyword") { keywords.distinct().forEach { add(JsonPrimitive(it)) } }
-                    if (regexes.isNotEmpty()) putJsonArray("domain_regex") { regexes.distinct().forEach { add(JsonPrimitive(it)) } }
-                    if (cidrs.isNotEmpty()) putJsonArray("ip_cidr") { cidrs.distinct().forEach { add(JsonPrimitive(it)) } }
-                    put("action", "reject")
-                }
-            }
+            appendRules(exact, suffixes, keywords, regexes, cidrs, action = "reject")
         }
         if (appSettings.bypassPrivateLanEnabled) {
             rules += buildJsonObject {
@@ -1028,17 +1044,7 @@ object ConfigBuilders {
                     ParsedRuleKind.IP_OR_CIDR -> cidrs += if (entry.value.contains('/')) entry.value else if (entry.value.contains(':')) "${entry.value}/128" else "${entry.value}/32"
                 }
             }
-            if (suffixes.isNotEmpty() || exact.isNotEmpty() || keywords.isNotEmpty() || regexes.isNotEmpty() || cidrs.isNotEmpty()) {
-                rules += buildJsonObject {
-                    if (exact.isNotEmpty()) putJsonArray("domain") { exact.distinct().forEach { add(JsonPrimitive(it)) } }
-                    if (suffixes.isNotEmpty()) putJsonArray("domain_suffix") { suffixes.distinct().forEach { add(JsonPrimitive(it)) } }
-                    if (keywords.isNotEmpty()) putJsonArray("domain_keyword") { keywords.distinct().forEach { add(JsonPrimitive(it)) } }
-                    if (regexes.isNotEmpty()) putJsonArray("domain_regex") { regexes.distinct().forEach { add(JsonPrimitive(it)) } }
-                    if (cidrs.isNotEmpty()) putJsonArray("ip_cidr") { cidrs.distinct().forEach { add(JsonPrimitive(it)) } }
-                    put("action", "route")
-                    put("outbound", "direct")
-                }
-            }
+            appendRules(exact, suffixes, keywords, regexes, cidrs, action = "route", outbound = "direct")
         }
         return rules
     }

@@ -67,7 +67,7 @@ object EchBootstrapResolver {
         val dohBaseUrls = buildList {
             if (customDohOrDns.startsWith("https://", ignoreCase = true)) add(customDohOrDns.trim())
             add("https://1.1.1.1/dns-query")
-            add("https://dns.google/resolve")
+            add("https://8.8.8.8/resolve")
             add("https://1.0.0.1/dns-query")
         }.distinct()
 
