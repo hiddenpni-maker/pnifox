@@ -47,13 +47,34 @@ abstract class PnifoxSectionWidgetProvider(
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
+        val appContext = context.applicationContext
         val ep = runCatching {
-            EntryPointAccessors.fromApplication(context.applicationContext, PnifoxWidgetEntryPoint::class.java)
+            EntryPointAccessors.fromApplication(appContext, PnifoxWidgetEntryPoint::class.java)
         }.getOrNull()
         val state = ep?.vpnController()?.tunnelState?.value ?: TunnelState.Disconnected
-        val isFa = isPersianLocale(context)
+        val fallbackFa = isPersianLocale(appContext)
+        val initialViews = buildRemoteViews(appContext, section, state, fallbackFa, this::class.java)
         appWidgetIds.forEach { widgetId ->
-            appWidgetManager.updateAppWidget(widgetId, buildRemoteViews(context, section, state, isFa, this::class.java))
+            runCatching { appWidgetManager.updateAppWidget(widgetId, initialViews) }
+        }
+        if (ep == null) return
+        val pendingResult = goAsync()
+        val providerClass = this::class.java
+        widgetScope.launch {
+            try {
+                val savedFa = runCatching {
+                    ep.preferencesRepository().appSettingsFlow.first().language == AppLanguage.PERSIAN
+                }.getOrDefault(fallbackFa)
+                val latestState = ep.vpnController().tunnelState.value
+                if (savedFa != fallbackFa || latestState != state) {
+                    val updatedViews = buildRemoteViews(appContext, section, latestState, savedFa, providerClass)
+                    appWidgetIds.forEach { widgetId ->
+                        runCatching { appWidgetManager.updateAppWidget(widgetId, updatedViews) }
+                    }
+                }
+            } finally {
+                runCatching { pendingResult.finish() }
+            }
         }
     }
 
@@ -134,7 +155,7 @@ abstract class PnifoxSectionWidgetProvider(
             return lang.equals("fa", ignoreCase = true)
         }
 
-        private fun sectionTitle(section: ActiveSectionEngine, isFa: Boolean): String = when (section) {
+        internal fun sectionTitle(section: ActiveSectionEngine, isFa: Boolean): String = when (section) {
             ActiveSectionEngine.AETHER -> if (isFa) "رفع فیلتر" else "Unblock"
             ActiveSectionEngine.FIREFOX_VPN -> if (isFa) "فایرفاکس VPN" else "Firefox VPN"
             ActiveSectionEngine.PROTON -> if (isFa) "پروتون VPN" else "Proton VPN"

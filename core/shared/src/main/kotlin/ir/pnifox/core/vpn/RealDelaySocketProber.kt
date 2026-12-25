@@ -216,7 +216,7 @@ object RealDelaySocketProber {
                     val line = tlsSock.inputStream.bufferedReader().readLine() ?: error("Empty HTTP response")
                     val rttMs = ((System.nanoTime() - tStart) / 1_000_000L).toInt().coerceAtLeast(1)
                     val statusCode = line.split(' ').getOrNull(1)?.toIntOrNull() ?: error("Malformed HTTP line: $line")
-                    check(statusCode in 200..499) { "HTTP error $statusCode" }
+                    check(statusCode in 200..299) { "HTTP error $statusCode" }
                     rttMs
                 }
             }.getOrNull()
@@ -228,42 +228,49 @@ object RealDelaySocketProber {
     /**
      * Fetches the active tunnel's public Exit IP directly via the OS network stack (used in WinTUN mode).
      */
-    fun fetchExitIpDirect(timeoutMs: Int = 4500): Pair<String, String>? = runCatching {
-        val rawSocket = Socket()
-        val ssl = try {
-            rawSocket.soTimeout = timeoutMs
-            rawSocket.connect(InetSocketAddress("1.1.1.1", 443), minOf(2500, timeoutMs))
-            val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
-            factory.createSocket(rawSocket, "cloudflare.com", 443, true) as SSLSocket
-        } catch (t: Throwable) {
-            runCatching { rawSocket.close() }
-            throw t
-        }
-        var ip = ""
-        var loc = ""
-        var colo = ""
-        ssl.use { tls ->
-            tls.soTimeout = timeoutMs
-            tls.sslParameters = tls.sslParameters.apply {
-                endpointIdentificationAlgorithm = "HTTPS"
-            }
-            tls.startHandshake()
-            val httpReq = "GET /cdn-cgi/trace HTTP/1.1\r\nHost: 1.1.1.1\r\nConnection: close\r\n\r\n"
-            tls.outputStream.write(httpReq.toByteArray(Charsets.US_ASCII))
-            tls.outputStream.flush()
-            val body = tls.inputStream.bufferedReader().readText()
-            body.lineSequence().forEach { line ->
-                when {
-                    line.startsWith("ip=") -> ip = line.removePrefix("ip=").trim()
-                    line.startsWith("loc=") -> loc = line.removePrefix("loc=").trim()
-                    line.startsWith("colo=") -> colo = line.removePrefix("colo=").trim()
+    fun fetchExitIpDirect(timeoutMs: Int = 4500): Pair<String, String>? {
+        val targets = listOf("1.1.1.1" to "1.1.1.1", "cloudflare.com" to "cloudflare.com")
+        for ((dialHost, httpHost) in targets) {
+            val res = runCatching {
+                val rawSocket = Socket()
+                val ssl = try {
+                    rawSocket.soTimeout = timeoutMs
+                    rawSocket.connect(InetSocketAddress(dialHost, 443), minOf(2500, timeoutMs))
+                    val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+                    factory.createSocket(rawSocket, "cloudflare.com", 443, true) as SSLSocket
+                } catch (t: Throwable) {
+                    runCatching { rawSocket.close() }
+                    throw t
                 }
-            }
+                var ip = ""
+                var loc = ""
+                var colo = ""
+                ssl.use { tls ->
+                    tls.soTimeout = timeoutMs
+                    tls.sslParameters = tls.sslParameters.apply {
+                        endpointIdentificationAlgorithm = "HTTPS"
+                    }
+                    tls.startHandshake()
+                    val httpReq = "GET /cdn-cgi/trace HTTP/1.1\r\nHost: $httpHost\r\nConnection: close\r\n\r\n"
+                    tls.outputStream.write(httpReq.toByteArray(Charsets.US_ASCII))
+                    tls.outputStream.flush()
+                    val body = tls.inputStream.bufferedReader().readText()
+                    body.lineSequence().forEach { line ->
+                        when {
+                            line.startsWith("ip=") -> ip = line.removePrefix("ip=").trim()
+                            line.startsWith("loc=") -> loc = line.removePrefix("loc=").trim()
+                            line.startsWith("colo=") -> colo = line.removePrefix("colo=").trim()
+                        }
+                    }
+                }
+                check(ip.isNotBlank())
+                val locLabel = listOf(loc, colo).filter { it.isNotBlank() }.joinToString(" / ")
+                ip to locLabel
+            }.getOrNull()
+            if (res != null) return res
         }
-        check(ip.isNotBlank())
-        val locLabel = listOf(loc, colo).filter { it.isNotBlank() }.joinToString(" / ")
-        ip to locLabel
-    }.getOrNull()
+        return null
+    }
 
     fun fetchExitIpViaSocks5(
         socksHost: String = "127.0.0.1",
@@ -358,6 +365,7 @@ object RealDelaySocketProber {
             tlsSock.soTimeout = timeoutMs
             val params = tlsSock.sslParameters
             params.serverNames = listOf(SNIHostName(targetHost))
+            params.endpointIdentificationAlgorithm = "HTTPS"
             tlsSock.sslParameters = params
             tlsSock.startHandshake()
 
@@ -396,7 +404,7 @@ object RealDelaySocketProber {
             onSocketOpened = onSocketOpened,
         )
         val status = res.httpStatus ?: return null
-        return if (status in 200..499) res.rttMs else null
+        return if (status in 200..299) res.rttMs else null
     }
 
     fun measureDnsResolverLatencyMs(dns: DnsTunnelSettings, timeoutMs: Int = 3500): Int? = runCatching {

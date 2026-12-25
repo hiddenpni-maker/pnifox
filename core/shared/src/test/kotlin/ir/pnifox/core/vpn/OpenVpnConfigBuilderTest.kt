@@ -103,7 +103,7 @@ class OpenVpnConfigBuilderTest {
         assertTrue(chainedJson.contains("\"domain_resolver\": \"bootstrap-dns\""))
         assertTrue(chainedJson.contains("\"default_domain_resolver\": \"bootstrap-dns\""))
 
-        // Direct mode uses local bootstrap-dns and drops unpaired client_certificate_path
+        // Direct mode uses IP-literal DoH bootstrap-dns (no empty direct detour) and drops unpaired client_certificate_path
         val directJson = OpenVpnConfigBuilder.buildSingBoxOpenVpnConfig(
             server = parsed,
             username = "bear@example.com",
@@ -114,8 +114,9 @@ class OpenVpnConfigBuilderTest {
             clientCertPath = "/tmp/user.crt",
             clientKeyPath = "",
         )
-        assertTrue(directJson.contains("\"server\": \"8.8.8.8\""))
-        assertTrue(directJson.contains("\"detour\": \"direct\""))
+        assertTrue(directJson.contains("\"server\": \"1.1.1.1\""))
+        assertTrue(directJson.contains("\"server_name\": \"cloudflare-dns.com\""))
+        assertTrue(!directJson.contains("\"detour\": \"direct\""))
         assertTrue(directJson.contains("\"tag\": \"bootstrap-dns\""))
         assertTrue(!directJson.contains("client_certificate_path"))
     }

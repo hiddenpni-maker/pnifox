@@ -247,12 +247,13 @@ object OpenVpnConfigBuilder {
         caPath: String = "",
         clientCertPath: String = "",
         clientKeyPath: String = "",
+        resolvedServerIp: String? = null,
     ): String {
-        // Always use TCP when chaining over a local SOCKS5 Hop 1 (OpenRung / WARP)
+        // Respect explicit TCP/UDP user selection; in Auto mode default to TCP when chaining over SOCKS5
         val effectiveNetwork = when {
-            upstreamSocksPort != null -> "tcp"
             protocolOverride.equals("tcp", ignoreCase = true) -> "tcp"
             protocolOverride.equals("udp", ignoreCase = true) -> "udp"
+            upstreamSocksPort != null -> "tcp"
             else -> if (server.proto.equals("tcp", ignoreCase = true)) "tcp" else "udp"
         }
 
@@ -276,11 +277,14 @@ object OpenVpnConfigBuilder {
             }
         }
 
+        val effectiveServerAddr = resolvedServerIp?.trim()?.takeIf {
+            it.isNotBlank() && Regex("^\\d{1,3}(\\.\\d{1,3}){3}$").matches(it)
+        } ?: server.host
         val endpointObj: JsonObject = buildJsonObject {
             put("type", "openvpn-client")
             put("tag", "ovpn-out")
             put("mode", "tls")
-            put("server", server.host)
+            put("server", effectiveServerAddr)
             put("server_port", server.port)
             put("network", effectiveNetwork)
             put("system", false)
@@ -355,13 +359,21 @@ object OpenVpnConfigBuilder {
                 put("detour", "upstream-socks")
             }
         } else {
-            // Avoid Android sing-box "local" DNS hitting [::1]:53 (connection refused) in Direct mode.
+            // Use Cloudflare IP-literal DoH (1.1.1.1:443) instead of 8.8.8.8:443 (which some Iran ISPs
+            // like Fanap Telecom actively TCP-RST) and avoid plain UDP/53 poisoning (10.10.34.x).
             buildJsonObject {
-                put("type", "udp")
+                put("type", "https")
                 put("tag", "bootstrap-dns")
-                put("server", "8.8.8.8")
-                put("server_port", 53)
-                put("detour", "direct")
+                put("server", "1.1.1.1")
+                put("server_port", 443)
+                put("path", "/dns-query")
+                put(
+                    "tls",
+                    buildJsonObject {
+                        put("enabled", true)
+                        put("server_name", "cloudflare-dns.com")
+                    },
+                )
             }
         }
 
@@ -413,7 +425,12 @@ object OpenVpnConfigBuilder {
                     put(
                         "rules",
                         buildJsonArray {
-                            add(buildJsonObject { put("action", "sniff") })
+                            add(
+                                buildJsonObject {
+                                    put("action", "sniff")
+                                    put("override_destination", true)
+                                },
+                            )
                             add(
                                 buildJsonObject {
                                     put("ip_version", 6)

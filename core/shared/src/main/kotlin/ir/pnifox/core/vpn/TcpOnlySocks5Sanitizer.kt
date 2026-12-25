@@ -15,18 +15,21 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Lightweight local loopback SOCKS5 sanitizer placed between `hev-socks5-tunnel` and TCP-only
- * cores (`Psiphon`, `Tor`, `MHR`, `CUSTOM_DNSTT`).
+ * Lightweight local loopback SOCKS5 bridge placed between `hev-socks5-tunnel` and the active
+ * VPN core.
  *
- * Why this is critical:
- * When `hev-socks5-tunnel` runs with `udp: 'tcp'` (to avoid raw UDP bypass on TCP-only tunnels),
- * Chrome/QUIC/Google Play UDP packets arrive as custom non-RFC SOCKS5 command `0x05` (or `0x03`).
- * Standard RFC-1928 Go/Rust TCP-only SOCKS5 servers like Psiphon reject `0x05` with
- * `"socks5ReadCommand: SOCKS message field command was 0x05, not 0x01"` and suffer socket/port-forward churn.
- *
- * This bridge intercepts non-`0x01` commands on loopback, replies cleanly with RFC-1928
- * `REP=0x07 (Command not supported)` so browsers fall back to HTTPS/TCP immediately, and passes
- * `CMD=0x01 (CONNECT)` traffic transparently to the upstream SOCKS5 core with zero copying lag.
+ * Responsibilities:
+ * 1. **TCP-only guard (`blockNonTcp = true`)**: When `hev-socks5-tunnel` runs with `udp: 'tcp'`
+ *    in front of TCP-only cores (`Psiphon`, `Tor`, `MHR`, `OpenRung`, `TunnelBear`, `CUSTOM_DNSTT`),
+ *    Chrome/QUIC/Google Play UDP packets arrive as non-`0x01` commands (`0x05`/`0x03`). This bridge
+ *    replies cleanly with RFC-1928 `REP=0x07 (Command not supported)` so browsers fall back to
+ *    HTTPS/TCP immediately without churning the upstream core.
+ * 2. **Engine-agnostic Bypass Iran / AdBlock / Custom Direct & Block routing (`routingPolicy`)**:
+ *    Evaluates `LocalSocksRoutingPolicy` on every TCP `CONNECT (0x01)` target (domain or IP).
+ *    - `BLOCK`  -> replies RFC-1928 `REP=0x02 (Connection not allowed by ruleset)`.
+ *    - `DIRECT` -> opens a direct `Socket()` straight to the target (bypassing the Android VPN TUN
+ *      because `PniVpnService` calls `addDisallowedApplication(packageName)`).
+ *    - `PROXY`  -> forwards transparently to the upstream VPN core on `upstreamHost:upstreamPort`.
  */
 class TcpOnlySocks5Sanitizer(
     private val upstreamPort: Int,
@@ -36,16 +39,21 @@ class TcpOnlySocks5Sanitizer(
     private val upstreamConnectTimeoutMs: Int = 4500,
     private val authUser: String? = null,
     private val authPass: String? = null,
+    private val blockNonTcp: Boolean = true,
+    private val routingPolicy: LocalSocksRoutingPolicy? = null,
+    private val directConnectTimeoutMs: Int = 6000,
 ) : Closeable {
 
     private val running = AtomicBoolean(false)
     private var serverSocket: ServerSocket? = null
     private val executor: ExecutorService = Executors.newCachedThreadPool { r ->
-        Thread(r, "pnifox-socks-sanitizer").apply { isDaemon = true }
+        Thread(r, "pnifox-socks-router").apply { isDaemon = true }
     }
 
     val blockedNonTcpCount = AtomicLong(0L)
     val forwardedTcpCount = AtomicLong(0L)
+    val directBypassCount = AtomicLong(0L)
+    val blockedByRuleCount = AtomicLong(0L)
 
     @Volatile
     var actualListenPort: Int = listenPort
@@ -138,11 +146,15 @@ class TcpOnlySocks5Sanitizer(
 
             val fullReq = ByteArrayOutputStream(32)
             fullReq.write(reqHead)
+            var targetHost = ""
+            var targetPort = 0
             when (atyp) {
                 0x01 -> { // IPv4 (4) + Port (2)
                     val tail = ByteArray(6)
                     readExact(cIn, tail)
                     fullReq.write(tail)
+                    targetHost = "${tail[0].toInt() and 0xFF}.${tail[1].toInt() and 0xFF}.${tail[2].toInt() and 0xFF}.${tail[3].toInt() and 0xFF}"
+                    targetPort = ((tail[4].toInt() and 0xFF) shl 8) or (tail[5].toInt() and 0xFF)
                 }
                 0x03 -> { // Domain len (1) + Domain + Port (2)
                     val dLen = cIn.read()
@@ -154,11 +166,17 @@ class TcpOnlySocks5Sanitizer(
                     val tail = ByteArray(dLen + 2)
                     readExact(cIn, tail)
                     fullReq.write(tail)
+                    targetHost = String(tail, 0, dLen, Charsets.UTF_8)
+                    targetPort = ((tail[dLen].toInt() and 0xFF) shl 8) or (tail[dLen + 1].toInt() and 0xFF)
                 }
                 0x04 -> { // IPv6 (16) + Port (2)
                     val tail = ByteArray(18)
                     readExact(cIn, tail)
                     fullReq.write(tail)
+                    targetHost = runCatching {
+                        InetAddress.getByAddress(tail.copyOfRange(0, 16)).hostAddress.orEmpty()
+                    }.getOrDefault("")
+                    targetPort = ((tail[16].toInt() and 0xFF) shl 8) or (tail[17].toInt() and 0xFF)
                 }
                 else -> {
                     sendSocksErrorReply(cOut, 0x08)
@@ -166,14 +184,45 @@ class TcpOnlySocks5Sanitizer(
                 }
             }
 
-            // Intercept UDP-over-TCP (0x05), UDP ASSOCIATE (0x03), or BIND (0x02) cleanly before reaching TCP-only core
-            if (cmd != 0x01) {
+            // Intercept UDP-over-TCP (0x05), UDP ASSOCIATE (0x03), or BIND (0x02) on TCP-only cores
+            if (cmd != 0x01 && blockNonTcp) {
                 blockedNonTcpCount.incrementAndGet()
                 sendSocksErrorReply(cOut, 0x07) // Command not supported
                 return
             }
 
-            // 3. Forward legitimate TCP CONNECT (0x01) directly to upstream core
+            // 3. Evaluate engine-agnostic local routing policy for TCP CONNECT (0x01)
+            if (cmd == 0x01 && routingPolicy != null && targetHost.isNotBlank() && targetPort in 1..65535) {
+                when (routingPolicy.decide(targetHost)) {
+                    LocalSocksDecision.BLOCK -> {
+                        blockedByRuleCount.incrementAndGet()
+                        sendSocksErrorReply(cOut, 0x02) // Connection not allowed by ruleset
+                        return
+                    }
+                    LocalSocksDecision.DIRECT -> {
+                        directBypassCount.incrementAndGet()
+                        val directSock = Socket()
+                        upstream = directSock
+                        directSock.tcpNoDelay = true
+                        try {
+                            directSock.connect(InetSocketAddress(targetHost, targetPort), directConnectTimeoutMs)
+                        } catch (_: Throwable) {
+                            sendSocksErrorReply(cOut, 0x04) // Host unreachable
+                            return
+                        }
+                        // Reply RFC-1928 Success (0x00)
+                        cOut.write(byteArrayOf(0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0))
+                        cOut.flush()
+                        client.soTimeout = 0
+                        directSock.soTimeout = 0
+                        relayBidirectional(client, cIn, cOut, directSock, directSock.getInputStream(), directSock.getOutputStream())
+                        return
+                    }
+                    LocalSocksDecision.PROXY -> Unit
+                }
+            }
+
+            // 4. Forward to upstream VPN core SOCKS5
             forwardedTcpCount.incrementAndGet()
             val up = Socket()
             upstream = up
@@ -195,25 +244,36 @@ class TcpOnlySocks5Sanitizer(
             client.soTimeout = 0
             up.soTimeout = 0
 
-            val upDone = java.util.concurrent.CountDownLatch(1)
-            executor.execute {
-                try {
-                    pump(uIn, cOut)
-                } finally {
-                    runCatching { client.shutdownOutput() }
-                    upDone.countDown()
-                }
-            }
-            pump(cIn, uOut)
-            runCatching { up.shutdownOutput() }
-            // Wait briefly for upstream->client drain before finally closing both sockets
-            runCatching { upDone.await(2_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+            relayBidirectional(client, cIn, cOut, up, uIn, uOut)
         } catch (_: Throwable) {
             // Normal client EOF / upstream refusal
         } finally {
             runCatching { upstream?.close() }
             runCatching { client.close() }
         }
+    }
+
+    private fun relayBidirectional(
+        client: Socket,
+        cIn: InputStream,
+        cOut: OutputStream,
+        peer: Socket,
+        pIn: InputStream,
+        pOut: OutputStream,
+    ) {
+        val upDone = java.util.concurrent.CountDownLatch(1)
+        executor.execute {
+            try {
+                pump(pIn, cOut)
+            } finally {
+                runCatching { client.shutdownOutput() }
+                upDone.countDown()
+            }
+        }
+        pump(cIn, pOut)
+        runCatching { peer.shutdownOutput() }
+        // Wait briefly for upstream->client drain before finally closing both sockets
+        runCatching { upDone.await(2_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
     }
 
     private fun pump(src: InputStream, dst: OutputStream) {

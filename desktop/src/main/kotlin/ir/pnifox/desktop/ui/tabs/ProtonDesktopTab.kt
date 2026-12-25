@@ -15,6 +15,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
@@ -68,10 +76,11 @@ fun ProtonDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
     val openRungReady = state.binaries.firstOrNull { it.name.startsWith("openrung-bridge") }?.available == true
     val xrayReady = state.binaries.firstOrNull { it.name.startsWith("xray") }?.available == true
     val sbReady = state.binaries.firstOrNull { it.name.startsWith("sing-box") }?.available == true
-    val protonMode = app.protonTransportMode.trim().lowercase().ifBlank { "stealth-openrung" }
-    val coresReady = bridgeReady && sbReady && when (protonMode) {
-        "warp-wg" -> warpReady
-        "stealth" -> true
+    val protonProto = app.effectiveProtonProtocol()
+    val protonChain = app.effectiveProtonChain()
+    val coresReady = bridgeReady && sbReady && when (protonChain) {
+        "warp" -> warpReady
+        "direct" -> true
         else -> openRungReady && xrayReady
     }
     val showTunHint = state.persisted.windowsTunnelMode == WindowsTunnelMode.SYSTEM_PROXY &&
@@ -81,6 +90,7 @@ fun ProtonDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
     var username by remember { mutableStateOf("") }
     var revealAccountEmail by remember { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
     var totp by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
@@ -110,10 +120,11 @@ fun ProtonDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            val modeBadge = when (protonMode) {
-                                "warp-wg" -> dtr("Proton VPN • 2-Layer WARP UDP → WG 51820", "پروتون VPN • لایه ۲: WARP UDP ← WG 51820")
-                                "stealth-openrung" -> dtr("Proton VPN • Stealth TLS 443 via OpenRung (No WARP)", "پروتون VPN • Stealth روی OpenRung (بدون WARP)")
-                                else -> dtr("Proton VPN • Direct Stealth TLS 443 (No WARP)", "پروتون VPN • Stealth مستقیم TLS 443 (بدون WARP)")
+                            val protoTitle = if (protonProto == "wg") "WireGuard" else "Stealth"
+                            val modeBadge = when (protonChain) {
+                                "warp" -> dtr("Proton VPN • WARP → $protoTitle", "پروتون VPN • WARP ← $protoTitle")
+                                "direct" -> dtr("Proton VPN • Direct $protoTitle", "پروتون VPN • $protoTitle مستقیم")
+                                else -> dtr("Proton VPN • OpenRung → $protoTitle", "پروتون VPN • OpenRung ← $protoTitle")
                             }
                             DesktopBadgePill(modeBadge)
                             DesktopBadgePill(
@@ -260,32 +271,45 @@ fun ProtonDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                             }
                         }
                     } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            OutlinedTextField(
-                                value = username,
-                                onValueChange = { username = it },
-                                label = { Text(dtr("Proton Username or Email", "نام کاربری یا ایمیل پروتون")) },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
-                            )
-                            OutlinedTextField(
-                                value = password,
-                                onValueChange = { password = it },
-                                label = { Text(dtr("Password", "رمز عبور")) },
-                                visualTransformation = PasswordVisualTransformation(),
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
-                            )
-                            OutlinedTextField(
-                                value = totp,
-                                onValueChange = { totp = it },
-                                label = { Text(dtr("2FA (optional)", "کد 2FA (اختیاری)")) },
-                                singleLine = true,
-                                modifier = Modifier.width(150.dp),
-                            )
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                OutlinedTextField(
+                                    value = username,
+                                    onValueChange = { username = it },
+                                    label = { Text(dtr("Proton Username or Email", "نام کاربری یا ایمیل پروتون"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    placeholder = { Text("username@proton.me") },
+                                    leadingIcon = { Icon(Icons.Rounded.Person, null, modifier = Modifier.size(18.dp)) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                OutlinedTextField(
+                                    value = password,
+                                    onValueChange = { password = it },
+                                    label = { Text(dtr("Password", "رمز عبور"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    leadingIcon = { Icon(Icons.Rounded.Lock, null, modifier = Modifier.size(18.dp)) },
+                                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                    trailingIcon = {
+                                        IconButton(onClick = { showPassword = !showPassword }) {
+                                            Icon(
+                                                imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                contentDescription = if (showPassword) dtr("Hide password", "مخفی کردن رمز") else dtr("Show password", "نمایش رمز"),
+                                            )
+                                        }
+                                    },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                OutlinedTextField(
+                                    value = totp,
+                                    onValueChange = { totp = it.filter { ch -> ch.isDigit() }.take(6) },
+                                    label = { Text(dtr("2FA (optional)", "کد 2FA (اختیاری)"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    singleLine = true,
+                                    modifier = Modifier.width(150.dp),
+                                )
+                            }
                         }
                         if (state.protonLoginError.isNotBlank()) {
                             Text(
@@ -327,46 +351,48 @@ fun ProtonDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                                 fontWeight = FontWeight.Bold,
                             )
                         }
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            listOf(
-                                Triple("stealth-openrung", "Stealth via OpenRung (UDP)", "Stealth روی OpenRung (پیشنهادی • UDP)"),
-                                Triple("stealth", "Stealth Direct (No WARP)", "Stealth مستقیم (بدون WARP)"),
-                                Triple("warp-wg", "WARP UDP → WG", "WARP UDP ← WG"),
-                            ).forEach { (id, en, fa) ->
-                                FilterChip(
-                                    selected = protonMode == id || (id == "stealth-openrung" && protonMode !in setOf("warp-wg", "stealth")),
-                                    onClick = { holder.setProtonTransportMode(id) },
-                                    label = { Text(dtr(en, fa), maxLines = 1) },
-                                )
-                            }
+                        DesktopListDropdown(
+                            label = dtr("Transport Protocol", "پروتکل / ترنسپورت پروتون"),
+                            selectedId = protonProto,
+                            options = listOf(
+                                DesktopDropdownOption("stealth", "Stealth (TLS 443)", dtr("Best anti-censorship over TCP 443", "مقاوم‌ترین در برابر فیلترینگ")),
+                                DesktopDropdownOption("wg", "WireGuard (UDP)", dtr("High-speed UDP tunnel", "پرسرعت‌ترین روی UDP")),
+                            ),
+                            onSelect = { holder.setProtonProtocol(it) },
+                        )
+                        DesktopListDropdown(
+                            label = dtr("Chain / Upstream Bridge (Hop 1)", "چین / پل عبوری (لایه اول)"),
+                            selectedId = protonChain,
+                            options = listOf(
+                                DesktopDropdownOption("openrung", "OpenRung", dtr("VLESS+REALITY / WSS bridge", "عبور از پل OpenRung")),
+                                DesktopDropdownOption("warp", "WARP / MASQUE", dtr("Cloudflare MASQUE H3/H2 bridge", "عبور از پل WARP / MASQUE")),
+                                DesktopDropdownOption("direct", dtr("Direct", "مستقیم"), dtr("Connect directly without Hop 1", "اتصال مستقیم بدون لایه اول")),
+                            ),
+                            onSelect = { holder.setProtonChain(it) },
+                        )
+                        if (protonChain != "direct") {
+                            DesktopChainBridgeSettingsCard(
+                                bridgeType = protonChain,
+                                settings = app.chainBridgeSettings,
+                                onUpdate = { block -> holder.updateChainBridgeSettings(block) },
+                            )
                         }
                         HorizontalDivider()
                         val countries = remember(state.protonStatus.countries) {
                             listOf("AUTO") + state.protonStatus.countries.ifEmpty { listOf("NL", "US", "JP", "SG", "RO", "NO", "PL", "CH", "CA", "MX") }
                         }
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            countries.forEach { cc ->
-                                val countryLabel = ir.pnifox.core.model.PnifoxRegionsCatalog.displayLabel(cc, app.language == ir.pnifox.core.model.AppLanguage.PERSIAN)
-                                FilterChip(
-                                    selected = app.protonCountry.equals(cc, ignoreCase = true),
-                                    onClick = { holder.setProtonCountry(cc) },
-                                    leadingIcon = {
-                                        ir.pnifox.desktop.ui.DesktopCountryFlag(
-                                            locationOrCode = cc,
-                                            width = 20.dp,
-                                            height = 14.dp,
-                                        )
-                                    },
-                                    label = { Text(countryLabel, maxLines = 1) },
+                        val isFaLang = app.language == ir.pnifox.core.model.AppLanguage.PERSIAN
+                        DesktopListDropdown(
+                            label = dtr("Country / Exit Location", "کشور خروجی پروتون"),
+                            selectedId = app.protonCountry,
+                            options = countries.map { cc ->
+                                DesktopDropdownOption(
+                                    id = cc,
+                                    label = ir.pnifox.core.model.PnifoxRegionsCatalog.displayLabel(cc, isFaLang),
                                 )
-                            }
-                        }
+                            },
+                            onSelect = { holder.setProtonCountry(it) },
+                        )
                         if (state.protonServers.isNotEmpty()) {
                             HorizontalDivider()
                             state.protonServers.take(15).forEach { srv ->

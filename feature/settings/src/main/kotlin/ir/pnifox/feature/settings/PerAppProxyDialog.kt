@@ -133,7 +133,7 @@ fun PerAppProxyDialog(
                     FilterChip(
                         selected = !isEnabled,
                         onClick = { isEnabled = false },
-                        label = { Text(tr("Off (All)", "خاموش"), maxLines = 1, style = MaterialTheme.typography.labelSmall) },
+                        label = { Text(tr("Off (All)", "خاموش"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall) },
                         modifier = Modifier.weight(1f),
                     )
                     FilterChip(
@@ -142,7 +142,7 @@ fun PerAppProxyDialog(
                             isEnabled = true
                             isWhitelist = true
                         },
-                        label = { Text(tr("Allow Only", "فقط مجازها"), maxLines = 1, style = MaterialTheme.typography.labelSmall) },
+                        label = { Text(tr("Allow Only", "فقط مجازها"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall) },
                         modifier = Modifier.weight(1f),
                     )
                     FilterChip(
@@ -151,7 +151,7 @@ fun PerAppProxyDialog(
                             isEnabled = true
                             isWhitelist = false
                         },
-                        label = { Text(tr("Bypass", "مستثنی"), maxLines = 1, style = MaterialTheme.typography.labelSmall) },
+                        label = { Text(tr("Bypass", "مستثنی"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall) },
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -190,7 +190,7 @@ fun PerAppProxyDialog(
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text(tr("Search app name or package...", "جستجوی نام برنامه یا پکیج..."), maxLines = 1) },
+                        placeholder = { Text(tr("Search app name or package...", "جستجوی نام برنامه یا پکیج..."), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Rounded.Search, null, modifier = Modifier.size(18.dp)) },
                         trailingIcon = if (searchQuery.isNotEmpty()) {
                             {

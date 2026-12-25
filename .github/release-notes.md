@@ -1,3 +1,30 @@
+## pnifox v3.3.2 — Theme Studio, Chain Bridge, Scanners, Widgets, Proton/DNS & Accounting
+
+### تغییرات نسخه ۳.۳.۲ (فارسی)
+
+#### استودیوی تم، رابط کاربری منظم‌تر و ویجت‌های اندروید
+- افزودن **Theme Studio** کامل در تنظیمات اندروید و دسکتاپ (پریست‌ها، الگوهای پس‌زمینه و شخصی‌سازی رنگ هر لایه)، منوهای بازشو (`Dropdown`) خوانا به‌جای چیپ‌های شلوغ، جلوگیری از بیرون‌زدگی متن‌ها (`Ellipsis`) و کپی `ip:port` در اسکنر.
+- افزودن **ویجت اختصاصی TunnelBear** در صفحه اصلی اندروید، همگام‌سازی زبان و وضعیت ویجت‌ها و **Quick Settings Tile** هنگام تغییر زبان/اتصال، و اصلاح جهت متن (`firstStrong`) در ویجت‌ها.
+
+#### کنترل کامل پل زنجیره‌ای (WARP / OpenRung)، اسکنرها و رفع مسمومیت DNS
+- افزودن کارت تنظیمات **Chain Bridge** (خودکار/دستی + اسکن داخلی IP تمیز و SNI) در بخش‌های Proton VPN، Firefox VPN و TunnelBear به‌همراه بررسی آماده شدن واقعی تونل لایه اول (`awaitWarpBridgeReady`)، پاک‌سازی کدهای ANSI و تشخیص دقیق خطای `AUTH_FAILED`.
+- افزودن `ProtonConfigPatcher` (تنظیم `MTU 1160` در حالت زنجیره‌ای روی WARP، تغییر DNS داخلی به `udp://10.2.0.1:53` و فعال‌سازی `override_destination: true` روی `sniff`) و پاک‌سازی کش قدیمی `pnifox-gateway-cache.json` / اندپوینت Aether در صورت تایم‌اوت دیتا.
+- افزودن `DnsWireCodec.resolveCleanIpv4Direct()` (DoH/DoT روی `1.1.1.1`/`1.0.0.1`/`9.9.9.9` قبل از `8.8.8.8`) و تغییر `bootstrap-dns` حالت Direct تانل‌بیر به `1.1.1.1:443`، مسدودسازی `10.10.35/36.x` و جلوگیری از استفاده از پورت UDP کش‌شده در حالت HTTP/2 MASQUE.
+
+#### مصرف اینترنت هر اپ، مسیریابی داخلی و OpenRung WSS
+- **اندروید:** تنظیم پویا و دقیق `setUnderlyingNetworks` در `PniVpnService` برای ثبت درست مصرف اینترنت هر اپلیکیشن و تشخیص صحیح شبکه محدود (Cellular/Wi-Fi).
+- **مسیریابی داخلی و OpenRung WSS:** افزودن `LocalSocksRoutingPolicy`، گسترش لیست دامنه‌های ایرانی (`smart_router.go`) و حذف فرانت‌های بدون TLS دقیق از درخواست تیکت WSS در `openrung-bridge`.
+
+---
+
+### What's New in v3.3.2 (English)
+- **Theme Studio, Cleaner UI & Android Widgets:** Full Theme Studio (presets, patterns, per-layer colors), clean dropdown pickers, `TextOverflow.Ellipsis` guards, `ip:port` Scanner copy, new **TunnelBear home-screen widget**, live language/section sync for widgets & **Quick Settings Tile**, and `firstStrong` widget text direction.
+- **Chain Bridge Controls & Scanners:** Manual/auto **WARP MASQUE** & **OpenRung** cards in Proton VPN, Firefox VPN, and TunnelBear with inline clean IP/SNI scanners, real Hop-1 readiness checks (`awaitWarpBridgeReady`), ANSI stripping, and improved `AUTH_FAILED` diagnostics.
+- **Proton, Aether & DNS Hardening:** Added `ProtonConfigPatcher` (WARP-chained WG MTU `1160`, `udp://10.2.0.1:53` DNS, `override_destination: true`), stale gateway/endpoint cache eviction after data-plane timeout, `DnsWireCodec.resolveCleanIpv4Direct()` (Cloudflare/Quad9/DoT before Google), Cloudflare `1.1.1.1:443` Direct bootstrap DoH for TunnelBear, `10.10.35/36.x` poisoning detection, and HTTP/2 MASQUE port guard (`443`/`8443`).
+- **Per-App VPN Accounting, Routing & OpenRung WSS:** Dynamic `setUnderlyingNetworks` binding on Android, `LocalSocksRoutingPolicy`, expanded Iranian direct-bypass suffixes in `smart_router.go`, and strict exact-TLS broker filtering for `openrung-bridge` WSS tickets.
+
+---
+
 ## pnifox v3.3.1 — TunnelBear (OpenVPN), Proton VPN & Psiphon Fixes, Android UX & Stability Audit
 
 ### تغییرات نسخه ۳.۳.۱ (فارسی)

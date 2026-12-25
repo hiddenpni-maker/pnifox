@@ -159,6 +159,8 @@ object DnsE2EScanner {
     val dohScanCandidates: List<DnsResolverCandidate> = listOf(
         DnsResolverCandidate("Cloudflare DoH", "https://cloudflare-dns.com/dns-query", "DoH"),
         DnsResolverCandidate("Cloudflare IP DoH", "https://1.1.1.1/dns-query", "DoH"),
+        DnsResolverCandidate("Cloudflare Alt IP DoH", "https://1.0.0.1/dns-query", "DoH"),
+        DnsResolverCandidate("Google IP DoH", "https://8.8.8.8/dns-query", "DoH"),
         DnsResolverCandidate("Google DoH", "https://dns.google/dns-query", "DoH"),
         DnsResolverCandidate("AdGuard DoH", "https://dns.adguard-dns.com/dns-query", "DoH"),
         DnsResolverCandidate("Quad9 DoH", "https://dns.quad9.net/dns-query", "DoH"),
@@ -169,6 +171,7 @@ object DnsE2EScanner {
     val dotScanCandidates: List<DnsResolverCandidate> = listOf(
         DnsResolverCandidate("Cloudflare DoT", "1.1.1.1:853", "DoT"),
         DnsResolverCandidate("Cloudflare Alt DoT", "1.0.0.1:853", "DoT"),
+        DnsResolverCandidate("Google IP DoT", "8.8.8.8:853", "DoT"),
         DnsResolverCandidate("Google DoT", "dns.google:853", "DoT"),
         DnsResolverCandidate("Quad9 DoT", "dns.quad9.net:853", "DoT"),
         DnsResolverCandidate("AdGuard DoT", "dns.adguard-dns.com:853", "DoT"),

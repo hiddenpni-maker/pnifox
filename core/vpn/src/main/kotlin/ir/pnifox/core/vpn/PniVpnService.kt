@@ -91,7 +91,8 @@ class PniVpnService : VpnService() {
         teardownAndStop(keepErrorState = true)
     }
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + serviceExceptionHandler)
-    private var tunInterface: ParcelFileDescriptor? = null
+    @Volatile private var tunInterface: ParcelFileDescriptor? = null
+    @Volatile private var lastUnderlyingNetwork: Network? = null
     private var tProxyService: TProxyService? = null
     private var tcpOnlySanitizer: TcpOnlySocks5Sanitizer? = null
     private var connectJob: Job? = null
@@ -116,9 +117,12 @@ class PniVpnService : VpnService() {
 
     private val underlyingNetworkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            val isNew = physicalNetworks.add(network)
+            physicalNetworks.add(network)
             val prevOnline = hasPhysicalInternet
             hasPhysicalInternet = true
+            if (!userRequestedStop) {
+                syncUnderlyingNetworks()
+            }
             if (!::vpnStateHolder.isInitialized || userRequestedStop || !autoReconnectEnabled) return
             val state = vpnStateHolder.tunnelState.value
             val isActiveOrWaiting = state is TunnelState.Connected || state is TunnelState.Error
@@ -134,6 +138,9 @@ class PniVpnService : VpnService() {
 
         override fun onLost(network: Network) {
             physicalNetworks.remove(network)
+            if (!userRequestedStop) {
+                syncUnderlyingNetworks(force = true)
+            }
             if (physicalNetworks.isEmpty()) {
                 hasPhysicalInternet = false
                 if (!userRequestedStop && autoReconnectEnabled && ::vpnStateHolder.isInitialized) {
@@ -268,6 +275,7 @@ class PniVpnService : VpnService() {
                 runCatching { processManager.stopAll() }
                 runCatching { tunInterface?.close() }
                 tunInterface = null
+                lastUnderlyingNetwork = null
                 delay(300L)
             }
 
@@ -294,20 +302,25 @@ class PniVpnService : VpnService() {
                 )
             }
             val onEndpointDiscovered: (String, Int) -> Unit = { ip, port ->
+                val safePort = if (aetherSettings.masqueTransport == ir.pnifox.core.model.MasqueTransport.HTTP2 && port !in setOf(443, 8443)) {
+                    443
+                } else {
+                    port
+                }
                 discoveredEndpointIp = ip
-                discoveredEndpointPort = port
+                discoveredEndpointPort = safePort
                 serviceScope.launch {
                     preferencesRepo.updateAetherSettings { cur ->
                         cur.copy(
                             endpointIp = ip,
-                            endpointPort = port,
+                            endpointPort = safePort,
                             lastScannedEndpointIp = ip,
-                            lastScannedEndpointPort = port,
+                            lastScannedEndpointPort = safePort,
                             scanForEndpoint = false,
                         )
                     }
                 }
-                logs.append("AETHER", LogLevel.INFO, "Cached fastest endpoint $ip:$port for fast next connect")
+                logs.append("AETHER", LogLevel.INFO, "Cached fastest endpoint $ip:$safePort for fast next connect")
             }
 
             processManager.activeSocketProtector = { sock -> protect(sock) }
@@ -447,14 +460,25 @@ class PniVpnService : VpnService() {
                     appSettings.activePreset == ir.pnifox.core.model.OneTapPreset.WARP_TO_TOR
                 )) || section == ActiveSectionEngine.MHR ||
                 section == ActiveSectionEngine.OPENRUNG ||
-                (section == ActiveSectionEngine.PROTON && appSettings.protonTransportMode.equals("stealth-openrung", ignoreCase = true)) ||
+                section == ActiveSectionEngine.FIREFOX_VPN ||
+                (section == ActiveSectionEngine.PROTON && (
+                    appSettings.effectiveProtonChain() == "openrung" ||
+                        appSettings.effectiveProtonProtocol() == "stealth"
+                    )) ||
                 (section == ActiveSectionEngine.TUNNELBEAR && !appSettings.tunnelBearTransportMode.equals("direct", ignoreCase = true)) ||
                 (section == ActiveSectionEngine.DNS &&
                     dnsSettings.engineType == DnsEngineType.CUSTOM_DNSTT &&
                     dnsSettings.innerProtocol != DnsInnerProtocol.VLESS)
+            val localRoutingPolicy = if (!isDnsChangerOnly && section != ActiveSectionEngine.GAMING) {
+                LocalSocksRoutingPolicy.fromAppSettings(appSettings)
+            } else {
+                null
+            }
+            val localRoutingActive = localRoutingPolicy?.isActive == true
             val useMapDns = !isDnsChangerOnly && (
                 appSettings.fakeDnsEnabled ||
                     isTcpOnlyCore ||
+                    localRoutingActive ||
                     section == ActiveSectionEngine.DNS ||
                     section == ActiveSectionEngine.MHR ||
                     section == ActiveSectionEngine.PROTON ||
@@ -505,8 +529,14 @@ class PniVpnService : VpnService() {
             val effectiveSocksPort = if (section == ActiveSectionEngine.FIREFOX_VPN) 10810 else aetherSettings.localSocksPort
             runCatching { tcpOnlySanitizer?.stop() }
             tcpOnlySanitizer = null
-            val tunTargetSocksPort = if (!enableUdp) {
-                TcpOnlySocks5Sanitizer(upstreamPort = effectiveSocksPort, authUser = LocalSocksSessionAuth.activeUser, authPass = LocalSocksSessionAuth.activePass).also { tcpOnlySanitizer = it }.start()
+            val tunTargetSocksPort = if (!enableUdp || localRoutingActive) {
+                TcpOnlySocks5Sanitizer(
+                    upstreamPort = effectiveSocksPort,
+                    authUser = LocalSocksSessionAuth.activeUser,
+                    authPass = LocalSocksSessionAuth.activePass,
+                    blockNonTcp = !enableUdp,
+                    routingPolicy = localRoutingPolicy?.takeIf { it.isActive },
+                ).also { tcpOnlySanitizer = it }.start()
             } else {
                 effectiveSocksPort
             }
@@ -540,7 +570,7 @@ class PniVpnService : VpnService() {
             logs.append(
                 "TProxy",
                 LogLevel.INFO,
-                "hev-socks5-tunnel started (fd=${pfd.fd}, tunSocks=:$tunTargetSocksPort -> core=:$effectiveSocksPort, dns=$tunDns, mapdns=$useMapDns, udp=$enableUdp, 0x05-guard=${!enableUdp})",
+                "hev-socks5-tunnel started (fd=${pfd.fd}, tunSocks=:$tunTargetSocksPort -> core=:$effectiveSocksPort, dns=$tunDns, mapdns=$useMapDns, udp=$enableUdp, 0x05-guard=${!enableUdp}, localRouter=$localRoutingActive)",
             )
 
             val engine = binaryRegistry.resolveEngineForSection(section, appSettings, aetherSettings, profile, dnsSettings, gamingSettings)
@@ -565,7 +595,11 @@ class PniVpnService : VpnService() {
                     DnsEngineType.CUSTOM_DNSTT -> "${dnsSettings.nameserver} (${dnsSettings.innerProtocol.label})"
                 }
                 ActiveSectionEngine.MHR -> "${mhrSettings.mode.labelEn} • ${mhrSettings.googleIp}"
-                ActiveSectionEngine.FIREFOX_VPN -> if (appSettings.firefoxIrancellBridgeEnabled) "Mozilla Fastly (Irancell Bridge)" else "Mozilla Fastly (HTTP/2-3)"
+                ActiveSectionEngine.FIREFOX_VPN -> when (appSettings.effectiveFirefoxBridgeMode()) {
+                    "warp" -> "Mozilla Fastly (via WARP)"
+                    "openrung" -> "Mozilla Fastly (via OpenRung)"
+                    else -> "Mozilla Fastly (HTTP/2-3)"
+                }
                 ActiveSectionEngine.PNIFOX_CORE -> if (appSettings.pnifoxCoreTurboDualExit) "PNIFOX Core v1.0.1 (Turbo 3-Lane)" else "PNIFOX Core v1.0.1 (Auto-Pilot)"
                 ActiveSectionEngine.OPENRUNG -> processManager.lastOpenRungSnapshot?.displayEndpointLabel() ?: "OpenRung (VLESS Reality)"
                 ActiveSectionEngine.PROTON -> processManager.lastProtonSnapshot?.displayEndpointLabel() ?: "Proton VPN (WARP UDP)"
@@ -680,11 +714,17 @@ class PniVpnService : VpnService() {
                         DnsTunnelSettings().copy(mode = DnsTunnelMode.UDP, resolverAddress = cleanGamingDnsIp)
                     else -> null
                 }
+                if (userRequestedStop || !processManager.isPrimaryDaemonAlive() || vpnStateHolder.tunnelState.value !is TunnelState.Connected) {
+                    return@launch
+                }
                 val measured = realDelayProber.measureActiveTunnelDelayMs(
                     engine = engine,
                     localSocksPort = effectiveSocksPort,
                     dnsSettings = probeDnsSettings,
                 )
+                if (userRequestedStop || !processManager.isPrimaryDaemonAlive() || vpnStateHolder.tunnelState.value !is TunnelState.Connected) {
+                    return@launch
+                }
                 if (measured != null) {
                     notifLatestPingMs = measured
                     vpnStateHolder.updateConnectedPing(measured)
@@ -703,6 +743,22 @@ class PniVpnService : VpnService() {
                         LogLevel.WARN,
                         "Active tunnel real delay probe timed out (no HTTP response from upstream). Verify server/nameserver/credentials and ISP filtering.",
                     )
+                    if (section == ActiveSectionEngine.PNIFOX_CORE) {
+                        processManager.clearPnifoxCoreGatewayCache()
+                        logs.append("PNIFOX-Core", LogLevel.WARN, "Evicted stale pnifox-gateway-cache.json after data-plane timeout; next connect will scan fresh.")
+                    } else if (section == ActiveSectionEngine.AETHER) {
+                        serviceScope.launch {
+                            preferencesRepo.updateAetherSettings { cur ->
+                                val isAutoCached = cur.endpointIp.isNotBlank() && cur.endpointIp == cur.lastScannedEndpointIp
+                                if (isAutoCached) {
+                                    cur.copy(endpointIp = "", lastScannedEndpointIp = "", scanForEndpoint = true)
+                                } else {
+                                    cur
+                                }
+                            }
+                        }
+                        logs.append("AETHER", LogLevel.WARN, "Evicted auto-cached endpoint after data-plane timeout; next connect will scan fresh.")
+                    }
                     if (!isDnsChangerOnly) {
                         val diagTargets = if (section == ActiveSectionEngine.PROTON) {
                             listOf("10.2.0.1" to 53, "1.1.1.1" to 53)
@@ -881,7 +937,10 @@ class PniVpnService : VpnService() {
             }
         }
 
-        builder.establish()
+        builder.establish()?.also {
+            lastUnderlyingNetwork = null
+            applyUnderlyingNetworks(force = true)
+        }
     }.onFailure { err ->
         if (::logs.isInitialized) {
             logs.append(
@@ -891,6 +950,59 @@ class PniVpnService : VpnService() {
             )
         }
     }.getOrNull()
+
+    private fun resolveActivePhysicalNetworks(): Array<Network>? {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return null
+        val candidates = LinkedHashSet<Network>()
+
+        // Prefer the system's current active non-VPN network when available.
+        cm.activeNetwork?.let { active ->
+            val caps = cm.getNetworkCapabilities(active)
+            if (caps != null &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            ) {
+                candidates.add(active)
+            }
+        }
+
+        // Fall back to tracked physical networks (Ethernet > Wi-Fi > Cellular).
+        val tracked = physicalNetworks.toList().filter { net ->
+            val caps = cm.getNetworkCapabilities(net)
+            caps != null &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+        }.sortedBy { net ->
+            val caps = cm.getNetworkCapabilities(net)
+            when {
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> 0
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> 1
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> 2
+                else -> 3
+            }
+        }
+        candidates.addAll(tracked)
+
+        // Bind to the single active physical transport so Android/OEM NetworkStatsService
+        // attributes proxied app traffic to each app instead of lumping it under pnifox,
+        // and accurately inherits cellular meteredness.
+        return candidates.firstOrNull()?.let { arrayOf(it) }
+    }
+
+    private fun syncUnderlyingNetworks(force: Boolean = false) {
+        if (tunInterface == null) return
+        applyUnderlyingNetworks(force = force)
+    }
+
+    private fun applyUnderlyingNetworks(force: Boolean = false) {
+        runCatching {
+            val underlying = resolveActivePhysicalNetworks()
+            val primary = underlying?.firstOrNull()
+            if (!force && primary == lastUnderlyingNetwork) return
+            lastUnderlyingNetwork = primary
+            setUnderlyingNetworks(underlying)
+        }
+    }
 
     private fun resolveCaptivePortalPackages(): Set<String> {
         val pkgs = linkedSetOf(
@@ -1169,6 +1281,7 @@ class PniVpnService : VpnService() {
         }
         runCatching { tunInterface?.close() }
         tunInterface = null
+        lastUnderlyingNetwork = null
         if (!keepErrorState && ::vpnStateHolder.isInitialized) {
             vpnStateHolder.updateState(TunnelState.Disconnected)
         }

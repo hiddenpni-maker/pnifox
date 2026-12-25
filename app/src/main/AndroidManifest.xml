@@ -101,6 +101,17 @@
                 android:resource="@xml/widget_info_pnifox_section" />
         </receiver>
         <receiver
+            android:name="ir.pnifox.app.widget.TunnelBearSectionWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_label_tunnelbear">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_pnifox_section" />
+        </receiver>
+        <receiver
             android:name="ir.pnifox.app.widget.ServersSectionWidgetProvider"
             android:exported="true"
             android:label="@string/widget_label_servers">

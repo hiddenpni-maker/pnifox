@@ -54,7 +54,7 @@ data class SettingsUiState(
     val logs: List<LogEntry> = emptyList(),
     val isFetchingWarpKeys: Boolean = false,
     val statusBanner: String? = null,
-    val currentVersionName: String = "3.3.1",
+    val currentVersionName: String = "3.3.2",
     val updateState: UpdateCheckState = UpdateCheckState.Idle,
     val detectedLanIps: List<String> = emptyList(),
     val backupProfileCount: Int = 0,
@@ -84,8 +84,8 @@ class SettingsViewModel @Inject constructor(
         refreshLanIps()
     }
     private val appVersion: String = runCatching {
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "3.3.1"
-    }.getOrDefault("3.3.1")
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "3.3.2"
+    }.getOrDefault("3.3.2")
 
     private val extraUiFlow = combine(
         updateStateFlow,
