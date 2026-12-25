@@ -1845,6 +1845,16 @@ class WindowsVpnController(
                     LogLevel.WARN,
                     if (isDnsProbe) "DNS latency probe timed out" else "Real HTTP 204 probe timed out on :${connected.localSocksPort}",
                 )
+                if (!isDnsProbe && connected.section == ActiveSectionEngine.PNIFOX_CORE) {
+                    clearPnifoxCoreGatewayCache()
+                    logs.append("PNIFOX-Core", LogLevel.WARN, "Evicted stale pnifox-gateway-cache.json after desktop data-plane timeout.")
+                } else if (!isDnsProbe && connected.section == ActiveSectionEngine.AETHER) {
+                    store.updateAetherSettings { cur ->
+                        val isAutoCached = cur.endpointIp.isNotBlank() && cur.endpointIp == cur.lastScannedEndpointIp
+                        if (isAutoCached) cur.copy(endpointIp = "", lastScannedEndpointIp = "", scanForEndpoint = true) else cur
+                    }
+                    logs.append("AETHER", LogLevel.WARN, "Evicted unresponsive endpoint after desktop data-plane timeout.")
+                }
             }
             rtt
         }

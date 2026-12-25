@@ -114,6 +114,7 @@ class PniVpnService : VpnService() {
     @Volatile private var notifIsFa = false
     @Volatile private var notifLatestPingMs: Int? = null
     @Volatile private var reconnectAttemptCount = 0
+    @Volatile private var deadDataPlaneRetryCount = 0
 
     private val underlyingNetworkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
@@ -129,6 +130,7 @@ class PniVpnService : VpnService() {
             if ((hadPhysicalNetworkLoss || !prevOnline) && isActiveOrWaiting) {
                 hadPhysicalNetworkLoss = false
                 reconnectAttemptCount = 0
+                deadDataPlaneRetryCount = 0
                 if (::logs.isInitialized) {
                     logs.append("VpnService", LogLevel.INFO, "Underlying internet restored/switched — scheduling automatic tunnel refresh...")
                 }
@@ -264,6 +266,7 @@ class PniVpnService : VpnService() {
 
             if (!isAutoRetry) {
                 reconnectAttemptCount = 0
+                deadDataPlaneRetryCount = 0
             }
             // Tear down previous TUN/proxy cleanly on auto-refresh before restarting daemon
             if (isAutoRetry) {
@@ -309,18 +312,7 @@ class PniVpnService : VpnService() {
                 }
                 discoveredEndpointIp = ip
                 discoveredEndpointPort = safePort
-                serviceScope.launch {
-                    preferencesRepo.updateAetherSettings { cur ->
-                        cur.copy(
-                            endpointIp = ip,
-                            endpointPort = safePort,
-                            lastScannedEndpointIp = ip,
-                            lastScannedEndpointPort = safePort,
-                            scanForEndpoint = false,
-                        )
-                    }
-                }
-                logs.append("AETHER", LogLevel.INFO, "Cached fastest endpoint $ip:$safePort for fast next connect")
+                logs.append("AETHER", LogLevel.INFO, "Candidate endpoint $ip:$safePort selected (caching deferred until real traffic passes)")
             }
 
             processManager.activeSocketProtector = { sock -> protect(sock) }
@@ -726,9 +718,33 @@ class PniVpnService : VpnService() {
                     return@launch
                 }
                 if (measured != null) {
+                    deadDataPlaneRetryCount = 0
                     notifLatestPingMs = measured
                     vpnStateHolder.updateConnectedPing(measured)
                     logs.append("RealDelay", LogLevel.INFO, "Measured active tunnel delay: ${measured}ms")
+                    val verifiedIp = discoveredEndpointIp?.takeIf { it.isNotBlank() }
+                    val verifiedPort = discoveredEndpointPort ?: aetherSettings.endpointPort.takeIf { it in 1..65535 } ?: 443
+                    if (section == ActiveSectionEngine.AETHER && verifiedIp != null) {
+                        serviceScope.launch {
+                            preferencesRepo.updateAetherSettings { cur ->
+                                val keepManualPin = !cur.scanForEndpoint &&
+                                    cur.endpointIp.isNotBlank() &&
+                                    cur.endpointIp != cur.lastScannedEndpointIp
+                                if (keepManualPin) {
+                                    cur.copy(lastScannedEndpointIp = verifiedIp, lastScannedEndpointPort = verifiedPort)
+                                } else {
+                                    cur.copy(
+                                        endpointIp = verifiedIp,
+                                        endpointPort = verifiedPort,
+                                        lastScannedEndpointIp = verifiedIp,
+                                        lastScannedEndpointPort = verifiedPort,
+                                        scanForEndpoint = false,
+                                    )
+                                }
+                            }
+                        }
+                        logs.append("AETHER", LogLevel.INFO, "Verified & cached working endpoint $verifiedIp:$verifiedPort (${measured}ms)")
+                    }
                     if (section == ActiveSectionEngine.SERVER && profile != null) {
                         runCatching { dataRepo.saveProfile(profile.copy(lastPingMs = measured)) }
                     }
@@ -743,22 +759,7 @@ class PniVpnService : VpnService() {
                         LogLevel.WARN,
                         "Active tunnel real delay probe timed out (no HTTP response from upstream). Verify server/nameserver/credentials and ISP filtering.",
                     )
-                    if (section == ActiveSectionEngine.PNIFOX_CORE) {
-                        processManager.clearPnifoxCoreGatewayCache()
-                        logs.append("PNIFOX-Core", LogLevel.WARN, "Evicted stale pnifox-gateway-cache.json after data-plane timeout; next connect will scan fresh.")
-                    } else if (section == ActiveSectionEngine.AETHER) {
-                        serviceScope.launch {
-                            preferencesRepo.updateAetherSettings { cur ->
-                                val isAutoCached = cur.endpointIp.isNotBlank() && cur.endpointIp == cur.lastScannedEndpointIp
-                                if (isAutoCached) {
-                                    cur.copy(endpointIp = "", lastScannedEndpointIp = "", scanForEndpoint = true)
-                                } else {
-                                    cur
-                                }
-                            }
-                        }
-                        logs.append("AETHER", LogLevel.WARN, "Evicted auto-cached endpoint after data-plane timeout; next connect will scan fresh.")
-                    }
+                    var anyRawTcpOk = false
                     if (!isDnsChangerOnly) {
                         val diagTargets = if (section == ActiveSectionEngine.PROTON) {
                             listOf("10.2.0.1" to 53, "1.1.1.1" to 53)
@@ -775,11 +776,49 @@ class PniVpnService : VpnService() {
                                     targetPort = port,
                                     timeoutMs = 2500,
                                 ).use { }
+                                anyRawTcpOk = true
                                 val ms = ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
                                 "OK (${ms}ms)"
                             }.getOrElse { e -> "FAIL (${e.message ?: e.javaClass.simpleName})" }
                             logs.append("TunnelDiag", LogLevel.WARN, "raw TCP $host:$port via :$effectiveSocksPort -> $res")
                         }
+                    }
+                    if (section == ActiveSectionEngine.PNIFOX_CORE) {
+                        processManager.clearPnifoxCoreGatewayCache()
+                        logs.append("PNIFOX-Core", LogLevel.WARN, "Evicted stale pnifox-gateway-cache.json after data-plane timeout.")
+                    } else if (section == ActiveSectionEngine.AETHER) {
+                        preferencesRepo.updateAetherSettings { cur ->
+                            val isAutoCached = cur.endpointIp.isNotBlank() && cur.endpointIp == cur.lastScannedEndpointIp
+                            if (isAutoCached) {
+                                cur.copy(endpointIp = "", lastScannedEndpointIp = "", scanForEndpoint = true)
+                            } else {
+                                cur
+                            }
+                        }
+                        processManager.markAetherFreshScanNeeded()
+                        logs.append("AETHER", LogLevel.WARN, "Evicted unresponsive endpoint after data-plane timeout (--no-quick-reconnect armed).")
+                    }
+                    if (!anyRawTcpOk && !userRequestedStop &&
+                        (section == ActiveSectionEngine.AETHER || section == ActiveSectionEngine.PNIFOX_CORE) &&
+                        deadDataPlaneRetryCount < 3
+                    ) {
+                        deadDataPlaneRetryCount++
+                        val attempt = deadDataPlaneRetryCount
+                        logs.append(
+                            "Watchdog",
+                            LogLevel.WARN,
+                            "Confirmed dead data-plane on ${section.name} (HTTP + TCP 1.1.1.1:443 both failed) — auto-rescanning fresh working endpoint ($attempt/3)...",
+                        )
+                        vpnStateHolder.updateState(
+                            TunnelState.Connecting(
+                                section = section,
+                                stageLabelEn = "Endpoint passed no traffic — scanning fresh ($attempt/3)...",
+                                stageLabelFa = "اندپوینت ترافیک رد نکرد — اسکن اندپوینت سالم ($attempt/3)...",
+                                targetLabel = "127.0.0.1:$effectiveSocksPort",
+                            ),
+                        )
+                        launchTunnelAttempt(requestedSection = section, isAutoRetry = true)
+                        return@launch
                     }
                 }
                 if (discoveredExitIp.isBlank() && !isDnsChangerOnly) {

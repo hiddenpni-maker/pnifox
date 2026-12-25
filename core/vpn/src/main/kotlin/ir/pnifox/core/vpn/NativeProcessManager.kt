@@ -95,6 +95,12 @@ class NativeProcessManager @Inject constructor(
     @Volatile var lastScannedPnifoxGateway: Pair<String, String>? = null
         private set
 
+    private val aetherForceFreshScanNext = AtomicBoolean(false)
+
+    fun markAetherFreshScanNeeded() {
+        aetherForceFreshScanNext.set(true)
+    }
+
     fun clearPnifoxCoreGatewayCache() {
         lastScannedPnifoxGateway = null
         runCatching { File(context.filesDir, "pnifox-gateway-cache.json").delete() }
@@ -502,8 +508,9 @@ class NativeProcessManager @Inject constructor(
         }
         val isAkamaiCdn = false
         // AetherArgBuilder only forces --peer when manual endpointIp is set; when blank, Aether runs --scan (needs >15s).
+        val effectiveForceFreshScan = forceFreshScan || aetherForceFreshScanNext.getAndSet(false)
         val hasManualPeer = effectiveAether.endpointIp.isNotBlank()
-        val usingCachedAttempt = !forceFreshScan && hasManualPeer
+        val usingCachedAttempt = !effectiveForceFreshScan && hasManualPeer
         val timeoutMs = when {
             bindTimeoutOverrideMs != null -> bindTimeoutOverrideMs
             usingCachedAttempt && (usePsiphon || useTor) -> 45_000L // Give chained Psiphon/Tor time to finish handshake on working cached MASQUE IP
@@ -523,7 +530,7 @@ class NativeProcessManager @Inject constructor(
             workDir = aetherWorkDir,
             psiphonServersDatPath = serversDat,
             routesFile = routesFile,
-            forceFreshScan = forceFreshScan,
+            forceFreshScan = effectiveForceFreshScan,
             hasGlobalIpv6 = hasGlobalIpv6,
         )
 
@@ -556,8 +563,54 @@ class NativeProcessManager @Inject constructor(
             onLastLineObserved = { lastObservedLine = it },
         )
 
+        // Auto-fallback to fresh scan FIRST if a cached/pinned endpoint timed out or failed MASQUE data-plane validation
+        // (must run before Psiphon-region fallback so dead MASQUE edges don't falsely blame Psiphon region & re-dial the same dead IP)
+        if (firstErr != null && usingCachedAttempt && !regionUnavailableRef.get() && bindTimeoutOverrideMs == null &&
+            (firstErr is ConnectionError.HandshakeTimeout || firstErr is ConnectionError.ProcessExited)
+        ) {
+            onStageUpdate("Cached IP unresponsive — scanning fresh endpoint... 🔍", "آی‌پی قبلی جواب نداد، داره سریع آی‌پی تازه اسکن می‌کنه... 🔍")
+            logs.append("AETHER", LogLevel.WARN, "Cached endpoint failed fast; clearing stale cache & retrying with fresh scan...")
+            onCachedEndpointFailed()
+            stopAll()
+            if (usePsiphon) killOrphanedProcesses("libpsiphon.so")
+            val freshArgs = argBuilder.buildRunArgs(
+                appSettings = appSettings,
+                aether = effectiveAether,
+                nativeDir = nativeDir,
+                workDir = aetherWorkDir,
+                psiphonServersDatPath = serversDat,
+                routesFile = routesFile,
+                forceFreshScan = true,
+                hasGlobalIpv6 = hasGlobalIpv6,
+            )
+            val freshErr = launchAndAwaitCoreReady(
+                tag = "AETHER",
+                command = listOf(exe.absolutePath) + freshArgs,
+                socksPort = aether.localSocksPort,
+                timeoutMs = 120_000L,
+                readyMarkers = readyMarkers,
+                verifySocksReply = true,
+                onStageUpdate = onStageUpdate,
+                onEndpointDiscovered = onEndpointDiscovered,
+                onExitInfoDiscovered = onExitInfoDiscovered,
+                onLastLineObserved = { lastObservedLine = it },
+            )
+            return@withContext freshErr?.let {
+                ConnectionErrorAdvisor.diagnose(
+                    rawError = it,
+                    lastLogLine = lastObservedLine,
+                    usePsiphon = usePsiphon,
+                    isAkamaiCdn = isAkamaiCdn,
+                    isMasqueHttp2 = effectiveAether.masqueTransport == MasqueTransport.HTTP2,
+                )
+            }
+        }
+
         // Auto-fallback to AUTO when a specific Psiphon region (e.g. TR, AE, KR) is absent from live egress servers
-        if (firstErr != null && requestedPsiphonRegion.isNotBlank() && (
+        val masqueFailedBeforePsiphon = lastObservedLine.contains("masque: data-plane validation timeout", ignoreCase = true) ||
+            lastObservedLine.contains("accepts control but drops traffic", ignoreCase = true) ||
+            lastObservedLine.contains("MASQUE tunnel ended", ignoreCase = true)
+        if (firstErr != null && requestedPsiphonRegion.isNotBlank() && !masqueFailedBeforePsiphon && (
                 regionUnavailableRef.get() ||
                     firstErr is ConnectionError.HandshakeTimeout ||
                     lastObservedLine.contains("no servers", ignoreCase = true) ||
@@ -692,45 +745,7 @@ class NativeProcessManager @Inject constructor(
             }
         }
 
-        // Auto-fallback to fresh scan if a cached endpoint timed out or failed validation
-        if (firstErr != null && usingCachedAttempt && bindTimeoutOverrideMs == null && (firstErr is ConnectionError.HandshakeTimeout || firstErr is ConnectionError.ProcessExited)) {
-            onStageUpdate("Cached IP unresponsive — scanning fresh endpoint... 🔍", "آی‌پی قبلی جواب نداد، داره سریع آی‌پی تازه اسکن می‌کنه... 🔍")
-            logs.append("AETHER", LogLevel.WARN, "Cached endpoint failed fast; clearing stale cache & retrying with fresh scan...")
-            onCachedEndpointFailed()
-            stopAll()
-            val freshArgs = argBuilder.buildRunArgs(
-                appSettings = appSettings,
-                aether = effectiveAether,
-                nativeDir = nativeDir,
-                workDir = aetherWorkDir,
-                psiphonServersDatPath = serversDat,
-                routesFile = routesFile,
-                forceFreshScan = true,
-                hasGlobalIpv6 = hasGlobalIpv6,
-            )
-            val freshErr = launchAndAwaitCoreReady(
-                tag = "AETHER",
-                command = listOf(exe.absolutePath) + freshArgs,
-                socksPort = aether.localSocksPort,
-                timeoutMs = 120_000L,
-                readyMarkers = readyMarkers,
-                verifySocksReply = true,
-                onStageUpdate = onStageUpdate,
-                onEndpointDiscovered = onEndpointDiscovered,
-                onExitInfoDiscovered = onExitInfoDiscovered,
-                onLastLineObserved = { lastObservedLine = it },
-            )
-            return@withContext freshErr?.let {
-                ConnectionErrorAdvisor.diagnose(
-                    rawError = it,
-                    lastLogLine = lastObservedLine,
-                    usePsiphon = usePsiphon,
-                    isAkamaiCdn = isAkamaiCdn,
-                    isMasqueHttp2 = effectiveAether.masqueTransport == MasqueTransport.HTTP2,
-                )
-            }
-        }
-
+        // Auto-fallback already handled before Psiphon region fallback above.
         firstErr?.let {
             ConnectionErrorAdvisor.diagnose(
                 rawError = it,

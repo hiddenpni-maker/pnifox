@@ -18,8 +18,6 @@ import kotlinx.serialization.json.put
  *    double-encapsulation packet blackholing (where tiny handshakes pass but HTTP/TLS stalls).
  * 2. Switches slow TCP DNS (`8.8.8.8:53`) to Proton's internal WireGuard gateway UDP DNS
  *    (`10.2.0.1:53`) so domain lookups complete in ~200ms instead of 10s TCP timeouts.
- * 3. Enables `override_destination: true` on the `sniff` route rule so cached poisoned ISP IPs
- *    (e.g. `10.10.34.36:443`) are transparently rewritten to the sniffed TLS/QUIC SNI domain.
  */
 object ProtonConfigPatcher {
 
@@ -99,21 +97,6 @@ object ProtonConfigPatcher {
                     JsonObject(m)
                 }
                 rootMap["dns"] = JsonObject(dnsObj.toMutableMap().apply { put("servers", JsonArray(patchedServers)) })
-            }
-        }
-
-        // 3. Ensure `sniff` route rule sets `override_destination: true` to defeat cached poisoned IPs (10.10.34.x)
-        val routeObj = rootMap["route"] as? JsonObject
-        if (routeObj != null) {
-            val rules = routeObj["rules"] as? JsonArray
-            if (rules != null) {
-                val patchedRules = rules.map { el ->
-                    val obj = el as? JsonObject ?: return@map el
-                    val action = (obj["action"] as? JsonPrimitive)?.content.orEmpty()
-                    if (!action.equals("sniff", ignoreCase = true)) return@map el
-                    JsonObject(obj.toMutableMap().apply { put("override_destination", JsonPrimitive(true)) })
-                }
-                rootMap["route"] = JsonObject(routeObj.toMutableMap().apply { put("rules", JsonArray(patchedRules)) })
             }
         }
 

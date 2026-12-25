@@ -66,6 +66,7 @@ class PniProxyService : Service() {
     @Volatile private var notifConnectedAtMs = 0L
     @Volatile private var notifIsFa = false
     @Volatile private var notifLatestPingMs: Int? = null
+    @Volatile private var deadDataPlaneRetryCount = 0
 
     private val serviceExceptionHandler = CoroutineExceptionHandler { _, throwable ->
         val msg = throwable.message ?: throwable::class.java.simpleName
@@ -112,6 +113,7 @@ class PniProxyService : Service() {
             ?.let { runCatching { ActiveSectionEngine.valueOf(it) }.getOrNull() }
         isRunning = true
         userRequestedStop = false
+        deadDataPlaneRetryCount = 0
         acquireProxyWakeLock()
 
         updateForegroundNotification(
@@ -172,20 +174,7 @@ class PniProxyService : Service() {
             val onDiscovered: (String, Int) -> Unit = { ip, port ->
                 discoveredIp = ip
                 discoveredPort = port
-                if (aetherSettings.scanForEndpoint || aetherSettings.endpointIp.isBlank()) {
-                    serviceScope.launch {
-                        preferencesRepo.updateAetherSettings { cur ->
-                            cur.copy(
-                                endpointIp = ip,
-                                endpointPort = port,
-                                lastScannedEndpointIp = ip,
-                                lastScannedEndpointPort = port,
-                                scanForEndpoint = false,
-                            )
-                        }
-                        logs.append("AETHER", LogLevel.INFO, "Saved endpoint $ip:$port for instant next reconnect")
-                    }
-                }
+                logs.append("AETHER", LogLevel.INFO, "Candidate endpoint $ip:$port selected (caching deferred until real traffic passes)")
             }
 
             val err = when (section) {
@@ -347,14 +336,60 @@ class PniProxyService : Service() {
                     dnsSettings = effectiveDns,
                 )
                 if (rtt != null) {
+                    deadDataPlaneRetryCount = 0
                     notifLatestPingMs = rtt
                     vpnStateHolder.updateConnectedPing(rtt)
                     logs.append("RealDelay", LogLevel.INFO, "Real HTTP/tunnel delay: ${rtt}ms (${engine.displayEn})")
+                    val verifiedIp = discoveredIp?.takeIf { it.isNotBlank() }
+                    val verifiedPort = discoveredPort ?: aetherSettings.endpointPort.takeIf { it in 1..65535 } ?: 443
+                    if (section == ActiveSectionEngine.AETHER && verifiedIp != null &&
+                        (aetherSettings.scanForEndpoint || aetherSettings.endpointIp.isBlank() || aetherSettings.endpointIp == aetherSettings.lastScannedEndpointIp)
+                    ) {
+                        preferencesRepo.updateAetherSettings { cur ->
+                            cur.copy(
+                                endpointIp = verifiedIp,
+                                endpointPort = verifiedPort,
+                                lastScannedEndpointIp = verifiedIp,
+                                lastScannedEndpointPort = verifiedPort,
+                                scanForEndpoint = false,
+                            )
+                        }
+                        logs.append("AETHER", LogLevel.INFO, "Verified & cached working endpoint $verifiedIp:$verifiedPort (${rtt}ms)")
+                    }
                     refreshProxyNotification(
                         rxBps = vpnStateHolder.rxSpeedBps.value,
                         txBps = vpnStateHolder.txSpeedBps.value,
                         force = true,
                     )
+                } else if (!userRequestedStop && (section == ActiveSectionEngine.AETHER || section == ActiveSectionEngine.PNIFOX_CORE)) {
+                    val tcpOk = runCatching {
+                        RealDelaySocketProber.openSocks5TcpTunnel("127.0.0.1", effectiveSocksPort, "1.1.1.1", 443, timeoutMs = 2500).use { }
+                        true
+                    }.getOrDefault(false)
+                    if (section == ActiveSectionEngine.PNIFOX_CORE) {
+                        processManager.clearPnifoxCoreGatewayCache()
+                    } else {
+                        preferencesRepo.updateAetherSettings { cur ->
+                            val isAutoCached = cur.endpointIp.isNotBlank() && cur.endpointIp == cur.lastScannedEndpointIp
+                            if (isAutoCached) cur.copy(endpointIp = "", lastScannedEndpointIp = "", scanForEndpoint = true) else cur
+                        }
+                        processManager.markAetherFreshScanNeeded()
+                    }
+                    if (!tcpOk && deadDataPlaneRetryCount < 3) {
+                        deadDataPlaneRetryCount++
+                        val attempt = deadDataPlaneRetryCount
+                        logs.append("ProxyService", LogLevel.WARN, "Dead data-plane confirmed on ${section.name} — auto-rescanning fresh endpoint ($attempt/3)...")
+                        vpnStateHolder.updateState(
+                            TunnelState.Connecting(
+                                section = section,
+                                stageLabelEn = "Endpoint passed no traffic — scanning fresh ($attempt/3)...",
+                                stageLabelFa = "اندپوینت ترافیک رد نکرد — اسکن اندپوینت سالم ($attempt/3)...",
+                                targetLabel = "127.0.0.1:$effectiveSocksPort",
+                            ),
+                        )
+                        launchProxyAttempt(section)
+                        return@launch
+                    }
                 }
                 if (discoveredExitIp.isBlank()) {
                     RealDelaySocketProber.fetchExitIpViaSocks5("127.0.0.1", effectiveSocksPort)?.let { (ip, loc) ->

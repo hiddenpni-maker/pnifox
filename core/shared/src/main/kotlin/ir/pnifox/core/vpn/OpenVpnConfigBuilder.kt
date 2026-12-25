@@ -428,7 +428,6 @@ object OpenVpnConfigBuilder {
                             add(
                                 buildJsonObject {
                                     put("action", "sniff")
-                                    put("override_destination", true)
                                 },
                             )
                             add(
