@@ -469,15 +469,16 @@ private fun DesktopWarpManualControls(
         )
     }
 
-    val sniOptions = remember(scannedSnis) {
+    val autoDefaultLabel = dtr("Auto (Default)", "خودکار (پیش‌فرض)")
+    val sniOptions = remember(scannedSnis, autoDefaultLabel) {
         if (scannedSnis.isNotEmpty()) {
-            listOf(DesktopDropdownOption("", dtr("Auto (Default)", "خودکار (پیش‌فرض)"))) +
+            listOf(DesktopDropdownOption("", autoDefaultLabel)) +
                 scannedSnis.take(12).map { r ->
                     val tag = if (r.reachable) "✓ ${r.latencyMs ?: 0}ms" else if (r.tlsOnlyReachable) "TLS ${r.latencyMs ?: 0}ms" else "✗"
                     DesktopDropdownOption(r.sni, "${r.sni}  •  $tag", r.statusLabelFa)
                 }
         } else {
-            listOf(DesktopDropdownOption("", dtr("Auto (Default)", "خودکار (پیش‌فرض)"))) +
+            listOf(DesktopDropdownOption("", autoDefaultLabel)) +
                 MasqueSniScanner.defaultSniCandidates.take(12).map { sni ->
                     DesktopDropdownOption(sni, sni)
                 }

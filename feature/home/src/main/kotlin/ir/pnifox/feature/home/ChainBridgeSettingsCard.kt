@@ -491,15 +491,16 @@ private fun WarpManualControls(
     }
 
     // SNI Preset / Scanned Dropdown + Custom LTR TextField
-    val sniOptions = remember(scannedSnis) {
+    val autoDefaultLabel = tr("Auto (Default)", "خودکار (پیش‌فرض)")
+    val sniOptions = remember(scannedSnis, autoDefaultLabel) {
         if (scannedSnis.isNotEmpty()) {
-            listOf(DropdownOption("", tr("Auto (Default)", "خودکار (پیش‌فرض)"))) +
+            listOf(DropdownOption("", autoDefaultLabel)) +
                 scannedSnis.take(12).map { r ->
                     val tag = if (r.reachable) "✓ ${r.latencyMs ?: 0}ms" else if (r.tlsOnlyReachable) "TLS ${r.latencyMs ?: 0}ms" else "✗"
                     DropdownOption(r.sni, "${r.sni}  •  $tag", r.statusLabelFa)
                 }
         } else {
-            listOf(DropdownOption("", tr("Auto (Default)", "خودکار (پیش‌فرض)"))) +
+            listOf(DropdownOption("", autoDefaultLabel)) +
                 MasqueSniScanner.defaultSniCandidates.take(12).map { sni ->
                     DropdownOption(sni, sni)
                 }
