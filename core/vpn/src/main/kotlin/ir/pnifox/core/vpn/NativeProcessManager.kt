@@ -2522,6 +2522,7 @@ class NativeProcessManager @Inject constructor(
                     check(code in 200..299) { "HTTP $code هنگام دریافت بسته رسمی TunnelBear" }
                     val bytes = conn.inputStream.use { it.readBytes() }
                     check(bytes.size in 256..(12 * 1024 * 1024)) { "حجم بسته دریافت‌شده غیرعادی است." }
+                    val extraKeyPem = fetchTunnelBearPrivateKeyPem(socksPortOverride)
                     val parsed = OpenVpnConfigBuilder.parseZipBundle(bytes, extraKeyPem = extraKeyPem)
                     check(parsed.isNotEmpty()) { "بسته دانلودشده شامل پروفایل .ovpn نیست." }
                     saveTunnelBearServers(parsed)
