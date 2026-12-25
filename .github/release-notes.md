@@ -1,3 +1,29 @@
+## pnifox v3.3.3 — No Fake-Connect, Saved WARP Hop-1, Compact Aether Links & TunnelBear mTLS
+
+### تغییرات نسخه ۳.۳.۳ (فارسی)
+
+#### حذف اتصال جعلی، اسکن عمیق‌تر و سوییچ خودکار HTTP/2
+- افزودن بررسی واقعی عبور ترافیک (`HTTP/204`) پیش از اعلام وضعیت «متصل» در **Aether** و **Proton VPN** (اندروید و دسکتاپ) همراه با اسکن خودکار اندپوینت تازه و سوییچ مستقیم به **MASQUE HTTP/2 (TCP)** هنگام محدود بودن UDP/QUIC و تشدید مرحله‌ای `markAetherFreshScanNeeded`.
+- ارتقای پیش‌فرض اسکن و نویز **MASQUE** به `BALANCED` و `GFW`، افزایش تایم‌اوت گیمینگ HTTP/3 به `28s` و محدود کردن MTU گیمینگ ویندوز به `1280..1420`.
+- پاک‌سازی دقیق کش قدیمی `pnifox-gateway-cache.json` و اندپوینت Aether در صورت تایم‌اوت دیتا، بررسی null-safety قبل از ذخیره اندپوینت، و اضافه شدن `describeDeadDaemon()` برای نمایش دقیق هسته‌ی متوقف‌شده در واچ‌داگ اندروید.
+
+#### انتخاب کانفیگ ذخیره شده WARP در لایه اول (Hop-1) و لینک فشرده Aether
+- امکان انتخاب مستقیم کانفیگ‌های خالص **WARP/MASQUE** ذخیره شده از بخش سرورها در کارت **Chain Bridge** برای **Proton VPN**، **Firefox VPN** و **TunnelBear** (اندروید و دسکتاپ)، با فیلتر خودکار کانفیگ‌های دارای **Psiphon / Tor / Akamai CDN** جهت جلوگیری از باگ زنجیره.
+- فشرده‌سازی لینک اشتراک **Aether v2** (`ShareLinkParser` با `AetherCompactV2` + `rawDeflate`) برای تولید لینک‌های بسیار کوتاه‌تر با حفظ سازگاری کامل با نسخه قبل.
+
+#### بهبودهای TunnelBear، Proton VPN و راهنمای اکانت
+- **TunnelBear:** دریافت و ذخیره خودکار `PrivateKey.key` رسمی برای احراز هویت **mTLS**، بررسی واقعی ایمیل و رمز با سرور قبل از ذخیره (`verifyTunnelBearCredentials`)، حفظ UDP روی پل WARP، افزودن `data_ciphers` پیش‌فرض و لاگ `debug` برای عیب‌یابی سریع‌تر.
+- **Proton VPN و OpenRung:** کاهش MTU داخلی برای `stealth` در کنار `warp-wg`، دور زدن `entryIp` در حالت `wireguard` روی WinTUN، لاگ `SessionEnd` در `openrung-bridge` WSS و نمایش نکته راهنمای ثبت/ورود اکانت با VPN در تب‌های Proton، Firefox و TunnelBear.
+
+---
+
+### What's New in v3.3.3 (English)
+- **Live Data-Plane Verification & Smart Escalation:** Pre-connect `HTTP/204` verification before entering `Connected` state in **Aether** and **Proton VPN** (Android & Desktop), automatic fresh-endpoint rescan, direct switch to **MASQUE HTTP/2 TCP** on UDP/QUIC throttling, upgraded default MASQUE `BALANCED` / `GFW` scan profile, Gaming H3 timeout `28s`, Windows Gaming MTU clamp `1280..1420`, stale gateway/endpoint cache eviction, null-safe verified endpoint caching, and `describeDeadDaemon()` watchdog reporting on Android.
+- **Saved Pure-WARP Hop-1 Picker & Compact Aether v2 URIs:** Added saved **AETHER WARP** selector in **Chain Bridge** cards for **Proton VPN**, **Firefox VPN**, and **TunnelBear** (Android & Desktop) filtering out Psiphon/Tor/Akamai configs to prevent double-chain bugs, plus compact **Aether Share URI v2** (`AetherCompactV2` + `rawDeflate`).
+- **TunnelBear mTLS, Proton & OpenRung Improvements:** Automatic fetch/bundling of official TunnelBear `PrivateKey.key.zip` for mTLS, real server-side credential verification before saving (`verifyTunnelBearCredentials`), UDP preservation over WARP Hop-1, fallback `data_ciphers`, `debug` logging, `stealth` MTU tuning + `wireguard` WinTUN bypass in Proton, WSS `SessionEnd` logging in `openrung-bridge`, and EN/FA VPN sign-in hint across Proton, Firefox, and TunnelBear screens.
+
+---
+
 ## pnifox v3.3.2 — Theme Studio, Chain Bridge, Scanners, Widgets, Proton/DNS & Accounting
 
 ### تغییرات نسخه ۳.۳.۲ (فارسی)
