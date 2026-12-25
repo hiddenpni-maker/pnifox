@@ -458,7 +458,7 @@ class PniVpnService : VpnService() {
                 section == ActiveSectionEngine.FIREFOX_VPN ||
                 (section == ActiveSectionEngine.PROTON && (
                     appSettings.effectiveProtonChain() == "openrung" ||
-                        appSettings.effectiveProtonProto() == "stealth"
+                        appSettings.effectiveProtonProtocol() == "stealth"
                     )) ||
                 (section == ActiveSectionEngine.TUNNELBEAR && !appSettings.tunnelBearTransportMode.equals("direct", ignoreCase = true)) ||
                 (section == ActiveSectionEngine.DNS &&
