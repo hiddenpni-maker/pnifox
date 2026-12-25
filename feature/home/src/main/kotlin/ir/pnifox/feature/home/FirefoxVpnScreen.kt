@@ -1231,6 +1231,15 @@ fun FirefoxVpnRoute(
                             Spacer(Modifier.width(6.dp))
                             Text(tr("Signed up with Google? Set Password in Browser", "حساب گوگل دارید؟ تنظیم رمز عبور در مرورگر"), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = tr(
+                                "Tip: If you couldn't register or sign in without a VPN, connect to a VPN first and then register your account.",
+                                "نکته: اگر بدون فیلترشکن موفق به ثبت یا ورود به اکانت نشدید، ابتدا با یک VPN متصل شوید و سپس اکانت را ثبت کنید.",
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
 
                         // Fallback browser login ONLY when Fastly bot check rejects direct login
                         if (signIn?.isBotBlocked == true) {

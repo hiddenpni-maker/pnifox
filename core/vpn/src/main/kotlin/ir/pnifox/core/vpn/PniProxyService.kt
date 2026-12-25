@@ -340,9 +340,9 @@ class PniProxyService : Service() {
                     notifLatestPingMs = rtt
                     vpnStateHolder.updateConnectedPing(rtt)
                     logs.append("RealDelay", LogLevel.INFO, "Real HTTP/tunnel delay: ${rtt}ms (${engine.displayEn})")
-                    val verifiedIp = discoveredIp?.takeIf { it.isNotBlank() }
-                    val verifiedPort = discoveredPort ?: aetherSettings.endpointPort.takeIf { it in 1..65535 } ?: 443
-                    if (section == ActiveSectionEngine.AETHER && verifiedIp != null &&
+                    val verifiedIp = discoveredIp
+                    val verifiedPort = discoveredPort
+                    if (section == ActiveSectionEngine.AETHER && !verifiedIp.isNullOrBlank() && verifiedPort != null &&
                         (aetherSettings.scanForEndpoint || aetherSettings.endpointIp.isBlank() || aetherSettings.endpointIp == aetherSettings.lastScannedEndpointIp)
                     ) {
                         preferencesRepo.updateAetherSettings { cur ->
@@ -378,6 +378,9 @@ class PniProxyService : Service() {
                     if (!tcpOk && deadDataPlaneRetryCount < 3) {
                         deadDataPlaneRetryCount++
                         val attempt = deadDataPlaneRetryCount
+                        if (section == ActiveSectionEngine.AETHER) {
+                            processManager.markAetherFreshScanNeeded(escalationStage = attempt)
+                        }
                         logs.append("ProxyService", LogLevel.WARN, "Dead data-plane confirmed on ${section.name} — auto-rescanning fresh endpoint ($attempt/3)...")
                         vpnStateHolder.updateState(
                             TunnelState.Connecting(

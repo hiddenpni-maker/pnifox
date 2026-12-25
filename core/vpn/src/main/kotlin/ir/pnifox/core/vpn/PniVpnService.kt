@@ -722,9 +722,9 @@ class PniVpnService : VpnService() {
                     notifLatestPingMs = measured
                     vpnStateHolder.updateConnectedPing(measured)
                     logs.append("RealDelay", LogLevel.INFO, "Measured active tunnel delay: ${measured}ms")
-                    val verifiedIp = discoveredEndpointIp?.takeIf { it.isNotBlank() }
-                    val verifiedPort = discoveredEndpointPort ?: aetherSettings.endpointPort.takeIf { it in 1..65535 } ?: 443
-                    if (section == ActiveSectionEngine.AETHER && verifiedIp != null) {
+                    val verifiedIp = discoveredEndpointIp
+                    val verifiedPort = discoveredEndpointPort
+                    if (section == ActiveSectionEngine.AETHER && !verifiedIp.isNullOrBlank() && verifiedPort != null) {
                         serviceScope.launch {
                             preferencesRepo.updateAetherSettings { cur ->
                                 val keepManualPin = !cur.scanForEndpoint &&
@@ -804,6 +804,9 @@ class PniVpnService : VpnService() {
                     ) {
                         deadDataPlaneRetryCount++
                         val attempt = deadDataPlaneRetryCount
+                        if (section == ActiveSectionEngine.AETHER) {
+                            processManager.markAetherFreshScanNeeded(escalationStage = attempt)
+                        }
                         logs.append(
                             "Watchdog",
                             LogLevel.WARN,

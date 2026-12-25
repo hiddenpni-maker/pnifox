@@ -248,12 +248,14 @@ object OpenVpnConfigBuilder {
         clientCertPath: String = "",
         clientKeyPath: String = "",
         resolvedServerIp: String? = null,
+        upstreamSupportsUdp: Boolean = false,
     ): String {
-        // Respect explicit TCP/UDP user selection; in Auto mode default to TCP when chaining over SOCKS5
+        // Respect explicit TCP/UDP user selection; when chaining over TCP-only SOCKS5 default to TCP,
+        // but preserve server.proto (e.g., TunnelBear UDP 443) when upstream SOCKS5 supports UDP ASSOCIATE (WARP).
         val effectiveNetwork = when {
             protocolOverride.equals("tcp", ignoreCase = true) -> "tcp"
             protocolOverride.equals("udp", ignoreCase = true) -> "udp"
-            upstreamSocksPort != null -> "tcp"
+            upstreamSocksPort != null && !upstreamSupportsUdp -> "tcp"
             else -> if (server.proto.equals("tcp", ignoreCase = true)) "tcp" else "udp"
         }
 

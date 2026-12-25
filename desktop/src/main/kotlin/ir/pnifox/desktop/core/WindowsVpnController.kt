@@ -396,7 +396,10 @@ class WindowsVpnController(
                                     base = aether,
                                     masqueTransport = MasqueTransport.HTTP3,
                                     quicV2Enabled = true,
-                                ).copy(noizeProfile = AetherNoizeProfile.FIREWALL)
+                                ).copy(
+                                    scanMode = ir.pnifox.core.model.AetherScanMode.BALANCED,
+                                    noizeProfile = AetherNoizeProfile.GFW,
+                                )
                                 val tunedApp = app.copy(
                                     activePreset = OneTapPreset.WARP_FAST_MASQUE_H2,
                                     exitNode = ExitNode.DEFAULT,
@@ -416,10 +419,10 @@ class WindowsVpnController(
                                         activeEndpointLabel = "Gaming WARP • $ip:$port"
                                     },
                                     onLastLine = { lastLogLine = it },
-                                    bindTimeoutOverrideMs = if (gaming.preferQuicV2H3) 15_000L else null,
+                                    bindTimeoutOverrideMs = if (gaming.preferQuicV2H3) 28_000L else null,
                                 )
                                 if (primaryErr != null && gaming.preferQuicV2H3 && !userRequestedDisconnect && currentCoroutineContext().isActive) {
-                                    logs.append("Gaming", LogLevel.WARN, "Gaming WARP HTTP/3 (QUIC) timed out after 15s (UDP likely throttled); falling back to MASQUE HTTP/2 (TCP)...")
+                                    logs.append("Gaming", LogLevel.WARN, "Gaming WARP HTTP/3 (QUIC) timed out after 28s (UDP likely throttled); falling back to MASQUE HTTP/2 (TCP)...")
                                     if (_tunnelState.value is TunnelState.Connecting) {
                                         _tunnelState.value = TunnelState.Connecting(
                                             section,
@@ -682,10 +685,10 @@ class WindowsVpnController(
                         isFirefoxVpn -> if (app.localDns.trim().startsWith("https://", ignoreCase = true)) app.localDns.trim() else "https://1.1.1.1/dns-query"
                         else -> app.effectiveDnsFor(section)
                     }
-                    val effectiveTunApp = if (section == ActiveSectionEngine.PROTON) {
-                        app.copy(mtu = app.mtu.coerceAtMost(1280))
-                    } else {
-                        app
+                    val effectiveTunApp = when (section) {
+                        ActiveSectionEngine.PROTON -> app.copy(mtu = app.mtu.coerceAtMost(1280))
+                        ActiveSectionEngine.GAMING -> app.copy(mtu = persisted.gamingSettings.udpMtu.coerceIn(1280, 1420))
+                        else -> app
                     }
                     val gatewayJson = if (tunMode == WindowsTunnelMode.TUN_WINTUN) {
                         WindowsTunConfigBuilder.buildTunBridgeConfig(
@@ -891,7 +894,24 @@ class WindowsVpnController(
         } else {
             innerAether
         }
-        val finalAether = effectiveAether
+        val usesMasqueProto = effectiveAether.protocol == AetherProtocol.MASQUE ||
+            effectiveAether.protocol == AetherProtocol.MASQUE_IN_MASQUE ||
+            effectiveAether.protocol == AetherProtocol.WIREGUARD_OVER_MASQUE
+        val finalAether = if (usesMasqueProto) {
+            var tuned = effectiveAether
+            if (tuned.scanMode == ir.pnifox.core.model.AetherScanMode.TURBO) {
+                tuned = tuned.copy(scanMode = ir.pnifox.core.model.AetherScanMode.BALANCED)
+            }
+            if (tuned.noizeProfile == AetherNoizeProfile.FIREWALL) {
+                tuned = tuned.copy(noizeProfile = AetherNoizeProfile.GFW)
+            }
+            if (tuned != effectiveAether) {
+                logs.append("AETHER", LogLevel.INFO, "Upgraded desktop MASQUE scan to --scan ${tuned.scanMode.cliValue} --noize ${tuned.noizeProfile.cliValue} for stronger first-shot discovery.")
+            }
+            tuned
+        } else {
+            effectiveAether
+        }
         // AetherArgBuilder only forces --peer when manual endpointIp is set; when blank, Aether runs --scan (needs >15s).
         val hasManualPeer = finalAether.endpointIp.isNotBlank()
         val usingCachedAttempt = !forceFreshScan && hasManualPeer && !psiphonStandalone
@@ -1159,13 +1179,55 @@ class WindowsVpnController(
             )
         }
 
+        if (effectiveErr == null && proc.isAlive && !userRequestedDisconnect && currentCoroutineContext().isActive) {
+            onStage("Verifying live tunnel traffic...", "در حال تایید عبور واقعی ترافیک از اندپوینت...")
+            val preConnectMs = withContext(Dispatchers.IO) {
+                RealDelaySocketProber.probeHttp204ViaSocks5(
+                    socksHost = "127.0.0.1",
+                    socksPort = coreSocksPort,
+                    timeoutMs = 4000,
+                    fastSingleTarget = false,
+                )
+            }
+            if (preConnectMs != null) {
+                logs.append("AETHER", LogLevel.INFO, "Desktop pre-connect live data-plane verified (${preConnectMs}ms) before entering Connected state.")
+            } else if (usesMasqueProto && finalAether.masqueTransport != MasqueTransport.HTTP2) {
+                logs.append("AETHER", LogLevel.WARN, "Desktop pre-connect verification failed on H3/UDP — switching directly to MASQUE HTTP/2 TCP (--h2 --noize gfw) before connecting...")
+                onStage("UDP throttled — switching directly to MASQUE TCP (H2)...", "ترافیک UDP محدود است — سوییچ مستقیم به MASQUE TCP (H2)...")
+                store.updateAetherSettings { cur ->
+                    val isAutoCached = cur.endpointIp.isNotBlank() && cur.endpointIp == cur.lastScannedEndpointIp
+                    if (isAutoCached) cur.copy(endpointIp = "", lastScannedEndpointIp = "", scanForEndpoint = true) else cur
+                }
+                killProcessTree(proc)
+                if (usesPsiphon) killOrphanedPsiphonWindows()
+                delay(250L)
+                return startAether(
+                    app = app,
+                    aether = finalAether.copy(
+                        masqueTransport = MasqueTransport.HTTP2,
+                        noizeProfile = AetherNoizeProfile.GFW,
+                        scanMode = ir.pnifox.core.model.AetherScanMode.BALANCED,
+                        endpointIp = "",
+                    ),
+                    coreSocksPort = coreSocksPort,
+                    onStage = onStage,
+                    onDiscovered = onDiscovered,
+                    onLastLine = onLastLine,
+                    onExitInfo = onExitInfo,
+                    forceFreshScan = true,
+                    allowIdentityResetRetry = allowIdentityResetRetry,
+                    allowPsiphonCacheRetry = allowPsiphonCacheRetry,
+                )
+            }
+        }
+
         return effectiveErr?.let {
             ir.pnifox.core.vpn.ConnectionErrorAdvisor.diagnose(
                 rawError = it,
                 lastLogLine = latestLine,
                 usePsiphon = usesPsiphon,
                 isAkamaiCdn = false,
-                isMasqueHttp2 = effectiveAether.masqueTransport == MasqueTransport.HTTP2,
+                isMasqueHttp2 = finalAether.masqueTransport == MasqueTransport.HTTP2,
             )
         }
     }
@@ -1484,7 +1546,10 @@ class WindowsVpnController(
             DnsEngineType.AUTO_TUNNEL -> {
                 val dnsIp = argBuilder.extractAetherDnsServer(dns)
                 val tunedAether = argBuilder.isolatedWarpAetherSettings(
-                    base = aether.copy(noizeProfile = AetherNoizeProfile.FIREWALL),
+                    base = aether.copy(
+                        scanMode = ir.pnifox.core.model.AetherScanMode.BALANCED,
+                        noizeProfile = AetherNoizeProfile.GFW,
+                    ),
                     masqueTransport = MasqueTransport.HTTP3,
                     quicV2Enabled = true,
                 )
@@ -2472,7 +2537,8 @@ class WindowsVpnController(
                     innerAetherBindPort = if (aether.innerAetherBindPort == bridgePort) bridgePort - 1 else aether.innerAetherBindPort,
                     protocol = AetherProtocol.MASQUE,
                     masqueTransport = MasqueTransport.HTTP3,
-                    noizeProfile = AetherNoizeProfile.FIREWALL,
+                    scanMode = ir.pnifox.core.model.AetherScanMode.BALANCED,
+                    noizeProfile = AetherNoizeProfile.GFW,
                     endpointIp = "",
                     lastScannedEndpointIp = "",
                     psiphonEnabled = true,
@@ -2857,22 +2923,25 @@ class WindowsVpnController(
         if (bridgeMode == "stealth") {
             extraDnsttProcesses.add(bridgeProc)
             pumpProcessOutput("Proton-Stealth", bridgeProc) {}
-            if (dialProxyUrl.isBlank() && entryIp.isNotBlank() && !entryIp.startsWith("127.")) {
-                onBypassIps(listOf(entryIp))
-                logs.append("Proton", LogLevel.INFO, "Bypassing Proton Stealth IP $entryIp in WinTUN")
-            }
         } else {
             runCatching { bridgeProc.waitFor(2_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
             if (bridgeProc.isAlive) killProcessTree(bridgeProc)
         }
+        if ((bridgeMode == "stealth" || bridgeMode == "wireguard") &&
+            dialProxyUrl.isBlank() && entryIp.isNotBlank() && !entryIp.startsWith("127.")
+        ) {
+            onBypassIps(listOf(entryIp))
+            logs.append("Proton", LogLevel.INFO, "Bypassing Proton $bridgeMode IP $entryIp in WinTUN")
+        }
 
         runCatching {
+            val needsLowerMtu = bridgeMode == "warp-wg" || bridgeMode == "stealth"
             val patched = ir.pnifox.core.vpn.ProtonConfigPatcher.patchSingBoxConfig(
                 rawJson = cfgFile.readText(Charsets.UTF_8),
-                isChainedOverWarp = bridgeMode == "warp-wg",
+                isChainedOverWarp = needsLowerMtu,
             )
             cfgFile.writeText(patched, Charsets.UTF_8)
-            logs.append("Proton", LogLevel.INFO, "Applied Proton sing-box tuning (warpMtu=${if (bridgeMode == "warp-wg") 1160 else "default"}, dns=10.2.0.1:53/udp, sniffOverride=true)")
+            logs.append("Proton", LogLevel.INFO, "Applied Proton sing-box tuning (wgMtu=${if (needsLowerMtu) 1160 else "default"}, dns=10.2.0.1:53/udp)")
         }
 
         val snap = ir.pnifox.core.model.ProtonConnectSnapshot(
@@ -2891,7 +2960,33 @@ class WindowsVpnController(
             .start()
         coreProcess = sbProc
         pumpProcessOutput("Proton-WG", sbProc) {}
-        return awaitSocksReady("Proton-WG", sbProc, socksPort, timeoutMs = 12_000L)
+        val protonErr = awaitSocksReady("Proton-WG", sbProc, socksPort, timeoutMs = 12_000L)
+        if (protonErr != null) {
+            return protonErr
+        }
+        onStage(
+            "Verifying live Proton tunnel traffic (${snap.server})...",
+            "در حال تایید عبور واقعی ترافیک از پروتون (${snap.server})...",
+        )
+        val protonLiveMs = withContext(Dispatchers.IO) {
+            RealDelaySocketProber.probeHttp204ViaSocks5(
+                socksHost = "127.0.0.1",
+                socksPort = socksPort,
+                timeoutMs = 5000,
+                fastSingleTarget = false,
+            )
+        }
+        if (protonLiveMs == null) {
+            logs.append("Proton-WG", LogLevel.ERROR, "Desktop WireGuard handshake succeeded on ${snap.server} but live HTTP/204 data-plane timed out — aborting fake-connected state.")
+            killProcessTree(sbProc)
+            coreProcess = null
+            return ConnectionError.HandshakeTimeout(
+                reasonEn = "Proton server ${snap.server} completed handshake but passed no traffic. Try another country/server or switch transport mode (WARP / OpenRung / Stealth).",
+                reasonFa = "سرور پروتون ${snap.server} دست‌دهی انجام داد ولی ترافیک رد نکرد. سرور/کشور دیگری انتخاب کنید یا حالت اتصال (WARP / OpenRung / Stealth) را عوض کنید.",
+            )
+        }
+        logs.append("Proton-WG", LogLevel.INFO, "Desktop Proton live data-plane verified (${protonLiveMs}ms) on ${snap.server}")
+        return null
     }
 
     suspend fun getProtonAccountStatus(): ir.pnifox.core.model.ProtonAccountStatus = withContext(Dispatchers.IO) {

@@ -120,6 +120,7 @@ data class TunnelBearUiState(
     val savedEmail: String = "",
     val hasSavedPassword: Boolean = false,
     val isDownloadingZip: Boolean = false,
+    val isVerifyingAccount: Boolean = false,
     val statusMessage: String = "",
     val statusIsError: Boolean = false,
     val isTestingPing: Boolean = false,
@@ -135,6 +136,7 @@ private data class TunnelBearAuxState(
     val savedEmail: String = "",
     val hasSavedPassword: Boolean = false,
     val isDownloadingZip: Boolean = false,
+    val isVerifyingAccount: Boolean = false,
     val statusMessage: String = "",
     val statusIsError: Boolean = false,
     val isTestingPing: Boolean = false,
@@ -174,6 +176,7 @@ class TunnelBearViewModel @Inject constructor(
             savedEmail = aux.savedEmail,
             hasSavedPassword = aux.hasSavedPassword,
             isDownloadingZip = aux.isDownloadingZip,
+            isVerifyingAccount = aux.isVerifyingAccount,
             statusMessage = aux.statusMessage,
             statusIsError = aux.statusIsError,
             isTestingPing = aux.isTestingPing,
@@ -216,7 +219,8 @@ class TunnelBearViewModel @Inject constructor(
         }
     }
 
-    fun saveCredentials(email: String, password: String): Boolean {
+    fun saveCredentials(email: String, password: String, onVerifiedSaved: () -> Unit = {}) {
+        if (auxFlow.value.isVerifyingAccount) return
         val cleanEmail = email.trim()
         val emailPattern = Regex("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\$")
         if (!emailPattern.matches(cleanEmail)) {
@@ -226,7 +230,7 @@ class TunnelBearViewModel @Inject constructor(
                     statusIsError = true,
                 )
             }
-            return false
+            return
         }
         if (password.length < 4 || password.isBlank()) {
             auxFlow.update {
@@ -235,18 +239,48 @@ class TunnelBearViewModel @Inject constructor(
                     statusIsError = true,
                 )
             }
-            return false
+            return
         }
-        processManager.saveTunnelBearCredentials(cleanEmail, password)
-        auxFlow.update {
-            it.copy(
-                savedEmail = cleanEmail,
-                hasSavedPassword = true,
-                statusMessage = "اطلاعات اکانت ذخیره شد — صحت ایمیل و رمز هنگام اتصال توسط سرور TunnelBear بررسی می‌شود.",
-                statusIsError = false,
+        viewModelScope.launch {
+            auxFlow.update {
+                it.copy(
+                    isVerifyingAccount = true,
+                    statusMessage = "در حال بررسی واقعی ایمیل و رمز با سرور TunnelBear...",
+                    statusIsError = false,
+                )
+            }
+            val activePort = (uiState.value.tunnelState as? TunnelState.Connected)?.localSocksPort
+            val res = processManager.verifyTunnelBearCredentials(
+                email = cleanEmail,
+                password = password,
+                appSettings = uiState.value.appSettings,
+                activeTunnelSocksPort = activePort,
+            )
+            res.fold(
+                onSuccess = { msg ->
+                    processManager.saveTunnelBearCredentials(cleanEmail, password)
+                    auxFlow.update {
+                        it.copy(
+                            isVerifyingAccount = false,
+                            savedEmail = cleanEmail,
+                            hasSavedPassword = true,
+                            statusMessage = msg,
+                            statusIsError = false,
+                        )
+                    }
+                    onVerifiedSaved()
+                },
+                onFailure = { err ->
+                    auxFlow.update {
+                        it.copy(
+                            isVerifyingAccount = false,
+                            statusMessage = err.message ?: "تایید اکانت توسط سرور TunnelBear ناموفق بود — اکانت ذخیره نشد.",
+                            statusIsError = true,
+                        )
+                    }
+                },
             )
         }
-        return true
     }
 
     fun clearCredentials() {
@@ -864,20 +898,20 @@ fun TunnelBearRoute(
                             }
                             Button(
                                 onClick = {
-                                    if (viewModel.saveCredentials(emailInput, passwordInput)) {
+                                    viewModel.saveCredentials(emailInput, passwordInput) {
                                         emailInput = ""
                                         passwordInput = ""
                                         showPassword = false
                                     }
                                 },
-                                enabled = emailValid && passValid,
+                                enabled = emailValid && passValid && !state.isVerifyingAccount,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
-                                    if (state.hasSavedPassword) {
-                                        tr("Save New Account", "ذخیره اکانت جدید")
-                                    } else {
-                                        tr("Save Account", "ذخیره اکانت")
+                                    when {
+                                        state.isVerifyingAccount -> tr("Verifying with TunnelBear...", "در حال بررسی اکانت با سرور...")
+                                        state.hasSavedPassword -> tr("Verify & Save New Account", "بررسی و ذخیره اکانت جدید")
+                                        else -> tr("Verify & Save Account", "بررسی و ذخیره اکانت")
                                     },
                                 )
                             }
@@ -888,6 +922,14 @@ fun TunnelBearRoute(
                                 ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = tr(
+                                    "Tip: If you couldn't register or sign in without a VPN, connect to a VPN first and then register your account.",
+                                    "نکته: اگر بدون فیلترشکن موفق به ثبت یا ورود به اکانت نشدید، ابتدا با یک VPN متصل شوید و سپس اکانت را ثبت کنید.",
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
                             )
                         }
                     }

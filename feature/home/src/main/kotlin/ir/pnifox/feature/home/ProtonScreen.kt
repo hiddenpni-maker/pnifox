@@ -588,6 +588,14 @@ fun ProtonRoute(
                                     Text(tr("Sign In & Fetch Free Servers", "ورود و دریافت سرورهای رایگان"))
                                 }
                             }
+                            Text(
+                                text = tr(
+                                    "Tip: If you couldn't register or sign in without a VPN, connect to a VPN first and then register your account.",
+                                    "نکته: اگر بدون فیلترشکن موفق به ثبت یا ورود به اکانت نشدید، ابتدا با یک VPN متصل شوید و سپس اکانت را ثبت کنید.",
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
                         }
                     }
                 }

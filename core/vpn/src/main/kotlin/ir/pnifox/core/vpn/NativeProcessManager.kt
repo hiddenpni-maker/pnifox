@@ -96,9 +96,11 @@ class NativeProcessManager @Inject constructor(
         private set
 
     private val aetherForceFreshScanNext = AtomicBoolean(false)
+    private val aetherRescanEscalationStage = java.util.concurrent.atomic.AtomicInteger(0)
 
-    fun markAetherFreshScanNeeded() {
+    fun markAetherFreshScanNeeded(escalationStage: Int = 0) {
         aetherForceFreshScanNext.set(true)
+        aetherRescanEscalationStage.set(escalationStage.coerceAtLeast(0))
     }
 
     fun clearPnifoxCoreGatewayCache() {
@@ -307,7 +309,10 @@ class NativeProcessManager @Inject constructor(
                 exitNode = ExitNode.DEFAULT,
             )
             val effectiveAether = argBuilder.isolatedWarpAetherSettings(
-                base = aetherSettings.copy(noizeProfile = AetherNoizeProfile.FIREWALL),
+                base = aetherSettings.copy(
+                    scanMode = ir.pnifox.core.model.AetherScanMode.BALANCED,
+                    noizeProfile = AetherNoizeProfile.GFW,
+                ),
                 masqueTransport = MasqueTransport.HTTP3,
                 quicV2Enabled = true,
             )
@@ -389,16 +394,19 @@ class NativeProcessManager @Inject constructor(
                 base = aetherSettings,
                 masqueTransport = MasqueTransport.HTTP3,
                 quicV2Enabled = true,
-            ).copy(noizeProfile = AetherNoizeProfile.FIREWALL)
+            ).copy(
+                scanMode = ir.pnifox.core.model.AetherScanMode.BALANCED,
+                noizeProfile = AetherNoizeProfile.GFW,
+            )
             val primaryErr = startAetherDaemon(
                 appSettings = gamingApp,
                 aether = gamingAether,
                 onStageUpdate = onStageUpdate,
                 onEndpointDiscovered = onEndpointDiscovered,
-                bindTimeoutOverrideMs = 15_000L,
+                bindTimeoutOverrideMs = 28_000L,
             )
             if (primaryErr != null && currentCoroutineContext().isActive) {
-                logs.append("Gaming", LogLevel.WARN, "Gaming WARP HTTP/3 (QUIC) timed out after 15s (UDP likely throttled); falling back to MASQUE HTTP/2 (TCP)...")
+                logs.append("Gaming", LogLevel.WARN, "Gaming WARP HTTP/3 (QUIC) timed out after 28s (UDP likely throttled); falling back to MASQUE HTTP/2 (TCP)...")
                 onStageUpdate(
                     "QUIC UDP blocked — switching to fast MASQUE HTTP/2...",
                     "پورت UDP بسته بود — سوییچ خودکار روی MASQUE HTTP/2...",
@@ -494,7 +502,37 @@ class NativeProcessManager @Inject constructor(
         } else {
             aether
         }
-        val effectiveAether = baseAether
+        val escalationStage = aetherRescanEscalationStage.getAndSet(0)
+        val usesMasqueProto = baseAether.protocol == ir.pnifox.core.model.AetherProtocol.MASQUE ||
+            baseAether.protocol == ir.pnifox.core.model.AetherProtocol.MASQUE_IN_MASQUE ||
+            baseAether.protocol == ir.pnifox.core.model.AetherProtocol.WIREGUARD_OVER_MASQUE
+        val strengthenedBase = if (usesMasqueProto) {
+            var tuned = baseAether
+            if (tuned.scanMode == ir.pnifox.core.model.AetherScanMode.TURBO) {
+                tuned = tuned.copy(scanMode = ir.pnifox.core.model.AetherScanMode.BALANCED)
+            }
+            if (tuned.noizeProfile == ir.pnifox.core.model.AetherNoizeProfile.FIREWALL) {
+                tuned = tuned.copy(noizeProfile = ir.pnifox.core.model.AetherNoizeProfile.GFW)
+            }
+            if (tuned != baseAether) {
+                logs.append("AETHER", LogLevel.INFO, "Upgraded initial MASQUE scan to --scan ${tuned.scanMode.cliValue} --noize ${tuned.noizeProfile.cliValue} for stronger first-shot endpoint discovery.")
+            }
+            tuned
+        } else {
+            baseAether
+        }
+        val effectiveAether = when {
+            escalationStage >= 2 && usesMasqueProto && strengthenedBase.masqueTransport != ir.pnifox.core.model.MasqueTransport.HTTP2 -> {
+                logs.append("AETHER", LogLevel.WARN, "Dead data-plane escalation (stage $escalationStage): switching fresh scan to MASQUE HTTP/2 TCP (--h2 --noize gfw) to bypass UDP/QUIC throttling (saved settings preserved).")
+                strengthenedBase.copy(
+                    masqueTransport = ir.pnifox.core.model.MasqueTransport.HTTP2,
+                    noizeProfile = ir.pnifox.core.model.AetherNoizeProfile.GFW,
+                    scanMode = ir.pnifox.core.model.AetherScanMode.BALANCED,
+                    endpointIp = "",
+                )
+            }
+            else -> strengthenedBase
+        }
         val usePsiphon = argBuilder.isPsiphonActive(appSettings, effectiveAether)
         val useTor = argBuilder.isTorActive(appSettings, effectiveAether)
         if (usePsiphon) {
@@ -545,7 +583,7 @@ class NativeProcessManager @Inject constructor(
         } else {
             ""
         }
-        val firstErr = launchAndAwaitCoreReady(
+        var firstErr = launchAndAwaitCoreReady(
             tag = "AETHER",
             command = listOf(exe.absolutePath) + args,
             socksPort = aether.localSocksPort,
@@ -583,7 +621,7 @@ class NativeProcessManager @Inject constructor(
                 forceFreshScan = true,
                 hasGlobalIpv6 = hasGlobalIpv6,
             )
-            val freshErr = launchAndAwaitCoreReady(
+            firstErr = launchAndAwaitCoreReady(
                 tag = "AETHER",
                 command = listOf(exe.absolutePath) + freshArgs,
                 socksPort = aether.localSocksPort,
@@ -595,22 +633,11 @@ class NativeProcessManager @Inject constructor(
                 onExitInfoDiscovered = onExitInfoDiscovered,
                 onLastLineObserved = { lastObservedLine = it },
             )
-            return@withContext freshErr?.let {
-                ConnectionErrorAdvisor.diagnose(
-                    rawError = it,
-                    lastLogLine = lastObservedLine,
-                    usePsiphon = usePsiphon,
-                    isAkamaiCdn = isAkamaiCdn,
-                    isMasqueHttp2 = effectiveAether.masqueTransport == MasqueTransport.HTTP2,
-                )
-            }
-        }
-
-        // Auto-fallback to AUTO when a specific Psiphon region (e.g. TR, AE, KR) is absent from live egress servers
-        val masqueFailedBeforePsiphon = lastObservedLine.contains("masque: data-plane validation timeout", ignoreCase = true) ||
-            lastObservedLine.contains("accepts control but drops traffic", ignoreCase = true) ||
-            lastObservedLine.contains("MASQUE tunnel ended", ignoreCase = true)
-        if (firstErr != null && requestedPsiphonRegion.isNotBlank() && !masqueFailedBeforePsiphon && (
+        } else if (firstErr != null && requestedPsiphonRegion.isNotBlank() && !(
+                lastObservedLine.contains("masque: data-plane validation timeout", ignoreCase = true) ||
+                    lastObservedLine.contains("accepts control but drops traffic", ignoreCase = true) ||
+                    lastObservedLine.contains("MASQUE tunnel ended", ignoreCase = true)
+                ) && (
                 regionUnavailableRef.get() ||
                     firstErr is ConnectionError.HandshakeTimeout ||
                     lastObservedLine.contains("no servers", ignoreCase = true) ||
@@ -640,7 +667,7 @@ class NativeProcessManager @Inject constructor(
                 forceFreshScan = forceFreshScan,
                 hasGlobalIpv6 = hasGlobalIpv6,
             )
-            val autoRetryErr = launchAndAwaitCoreReady(
+            firstErr = launchAndAwaitCoreReady(
                 tag = "AETHER",
                 command = listOf(exe.absolutePath) + autoArgs,
                 socksPort = aether.localSocksPort,
@@ -652,19 +679,7 @@ class NativeProcessManager @Inject constructor(
                 onExitInfoDiscovered = onExitInfoDiscovered,
                 onLastLineObserved = { lastObservedLine = it },
             )
-            return@withContext autoRetryErr?.let {
-                ConnectionErrorAdvisor.diagnose(
-                    rawError = it,
-                    lastLogLine = lastObservedLine,
-                    usePsiphon = usePsiphon,
-                    isAkamaiCdn = isAkamaiCdn,
-                    isMasqueHttp2 = effectiveAether.masqueTransport == MasqueTransport.HTTP2,
-                )
-            }
-        }
-
-        // Auto-recover from expired/rejected WARP/MASQUE identity (HTTP 400/401/403 or H3 0x102)
-        if (firstErr != null && identityRejectedRef.get() && !effectiveAether.psiphonMode.isStandalone) {
+        } else if (firstErr != null && identityRejectedRef.get() && !effectiveAether.psiphonMode.isStandalone) {
             onStageUpdate(
                 "WARP/MASQUE key rejected — registering fresh key... 🔑",
                 "کلید WARP/MASQUE رد شد — در حال ساخت کلید تازه... 🔑",
@@ -688,7 +703,7 @@ class NativeProcessManager @Inject constructor(
                 forceFreshScan = true,
                 hasGlobalIpv6 = hasGlobalIpv6,
             )
-            val retryKeyErr = launchAndAwaitCoreReady(
+            firstErr = launchAndAwaitCoreReady(
                 tag = "AETHER",
                 command = listOf(exe.absolutePath) + freshKeyArgs,
                 socksPort = aether.localSocksPort,
@@ -700,19 +715,7 @@ class NativeProcessManager @Inject constructor(
                 onExitInfoDiscovered = onExitInfoDiscovered,
                 onLastLineObserved = { lastObservedLine = it },
             )
-            return@withContext retryKeyErr?.let {
-                ConnectionErrorAdvisor.diagnose(
-                    rawError = it,
-                    lastLogLine = lastObservedLine,
-                    usePsiphon = usePsiphon,
-                    isAkamaiCdn = isAkamaiCdn,
-                    isMasqueHttp2 = effectiveAether.masqueTransport == MasqueTransport.HTTP2,
-                )
-            }
-        }
-
-        // Auto-recover from Psiphon BoltDB lock / datastore timeout by clearing stale cache & retrying once
-        if (firstErr is ConnectionError.ProcessExited && usePsiphon &&
+        } else if (firstErr is ConnectionError.ProcessExited && usePsiphon &&
             (firstErr.lastLogLine.contains("tryDatastoreOpenDB", ignoreCase = true) ||
                 firstErr.lastLogLine.contains("psiphon stopped before it was ready", ignoreCase = true))
         ) {
@@ -722,7 +725,7 @@ class NativeProcessManager @Inject constructor(
             killOrphanedProcesses("libpsiphon.so")
             runCatching { File(aetherWorkDir, "psiphon-cache").deleteRecursively() }
             delay(400L)
-            val retryErr = launchAndAwaitCoreReady(
+            firstErr = launchAndAwaitCoreReady(
                 tag = "AETHER",
                 command = listOf(exe.absolutePath) + args,
                 socksPort = aether.localSocksPort,
@@ -734,14 +737,68 @@ class NativeProcessManager @Inject constructor(
                 onExitInfoDiscovered = onExitInfoDiscovered,
                 onLastLineObserved = { lastObservedLine = it },
             )
-            return@withContext retryErr?.let {
-                ConnectionErrorAdvisor.diagnose(
-                    rawError = it,
-                    lastLogLine = lastObservedLine,
-                    usePsiphon = usePsiphon,
-                    isAkamaiCdn = isAkamaiCdn,
-                    isMasqueHttp2 = effectiveAether.masqueTransport == MasqueTransport.HTTP2,
+        }
+
+        if (firstErr == null && isPrimaryDaemonAlive()) {
+            onStageUpdate(
+                "Verifying live tunnel traffic...",
+                "در حال تایید عبور واقعی ترافیک از اندپوینت...",
+            )
+            val preConnectMs = RealDelaySocketProber.probeHttp204ViaSocks5(
+                socksHost = "127.0.0.1",
+                socksPort = aether.localSocksPort,
+                timeoutMs = 4000,
+                fastSingleTarget = false,
+            )
+            if (preConnectMs != null) {
+                logs.append("AETHER", LogLevel.INFO, "Pre-connect live data-plane verified (${preConnectMs}ms) before entering Connected state.")
+            } else if (usesMasqueProto && effectiveAether.masqueTransport != MasqueTransport.HTTP2) {
+                logs.append("AETHER", LogLevel.WARN, "Pre-connect verification failed on H3/UDP (handshake succeeded but no HTTP traffic passed) — switching directly to MASQUE HTTP/2 TCP (--h2 --noize gfw) before connecting...")
+                onStageUpdate(
+                    "UDP throttled — switching directly to MASQUE TCP (H2)...",
+                    "ترافیک UDP محدود است — سوییچ مستقیم به MASQUE TCP (H2)...",
                 )
+                onCachedEndpointFailed()
+                stopAll()
+                if (usePsiphon) killOrphanedProcesses("libpsiphon.so")
+                delay(250L)
+                val h2Aether = effectiveAether.copy(
+                    masqueTransport = MasqueTransport.HTTP2,
+                    noizeProfile = ir.pnifox.core.model.AetherNoizeProfile.GFW,
+                    scanMode = ir.pnifox.core.model.AetherScanMode.BALANCED,
+                    endpointIp = "",
+                )
+                val h2Args = argBuilder.buildRunArgs(
+                    appSettings = appSettings,
+                    aether = h2Aether,
+                    nativeDir = nativeDir,
+                    workDir = aetherWorkDir,
+                    psiphonServersDatPath = serversDat,
+                    routesFile = routesFile,
+                    forceFreshScan = true,
+                    hasGlobalIpv6 = hasGlobalIpv6,
+                )
+                val h2Err = launchAndAwaitCoreReady(
+                    tag = "AETHER",
+                    command = listOf(exe.absolutePath) + h2Args,
+                    socksPort = aether.localSocksPort,
+                    timeoutMs = 120_000L,
+                    readyMarkers = readyMarkers,
+                    verifySocksReply = true,
+                    onStageUpdate = onStageUpdate,
+                    onEndpointDiscovered = onEndpointDiscovered,
+                    onExitInfoDiscovered = onExitInfoDiscovered,
+                    onLastLineObserved = { lastObservedLine = it },
+                )
+                return@withContext h2Err?.let {
+                    ConnectionErrorAdvisor.diagnose(
+                        rawError = it,
+                        lastLogLine = lastObservedLine,
+                        usePsiphon = usePsiphon,
+                        isAkamaiCdn = isAkamaiCdn,
+                        isMasqueHttp2 = true,
+                    )
+                }
             }
         }
 
@@ -1797,7 +1854,8 @@ class NativeProcessManager @Inject constructor(
                 innerAetherBindPort = if (aetherSettings.innerAetherBindPort == bridgePort) bridgePort - 1 else aetherSettings.innerAetherBindPort,
                 protocol = AetherProtocol.MASQUE,
                 masqueTransport = MasqueTransport.HTTP3,
-                noizeProfile = AetherNoizeProfile.FIREWALL,
+                scanMode = ir.pnifox.core.model.AetherScanMode.BALANCED,
+                noizeProfile = AetherNoizeProfile.GFW,
                 endpointIp = "",
                 lastScannedEndpointIp = "",
                 psiphonEnabled = true,
@@ -2205,6 +2263,16 @@ class NativeProcessManager @Inject constructor(
             if (appSettings.pnifoxCoreAutoPilot) "Running PNIFOX Auto-Pilot & 3-Lane Smart Router..." else "Starting PNIFOX Core v1.0.1...",
             if (appSettings.pnifoxCoreAutoPilot) "در حال اجرای Auto-Pilot و روتر هوشمند ۳-مسیره..." else "در حال راه‌اندازی هسته اختصاصی PNIFOX Core v1.0.1...",
         )
+        if (nativeMasqueEnabled) {
+            val gwCacheFile = File(context.filesDir, "pnifox-gateway-cache.json")
+            if (lastScannedPnifoxGateway == null && !gwCacheFile.exists()) {
+                onStageUpdate(
+                    "Deep-scanning 36 Cloudflare gateways for cleanest route...",
+                    "در حال اسکن عمیق ۳۶ گیت‌وی برای انتخاب سالم‌ترین مسیر...",
+                )
+                runCatching { runPnifoxCoreScanOnce() }
+            }
+        }
         val publicBindHost = if (appSettings.allowLan) "0.0.0.0" else "127.0.0.1"
         val cmd = buildList {
             add(bin.absolutePath)
@@ -2455,6 +2523,192 @@ class NativeProcessManager @Inject constructor(
             }
         }
 
+    suspend fun verifyTunnelBearCredentials(
+        email: String,
+        password: String,
+        appSettings: AppSettings = AppSettings(),
+        activeTunnelSocksPort: Int? = null,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val sbBin = File(nativeDir, "libpnisingbox.so")
+        if (!sbBin.exists()) {
+            return@withContext Result.failure(IllegalStateException("هسته libpnisingbox.so یافت نشد."))
+        }
+        val servers = listTunnelBearServers()
+        if (servers.isEmpty()) {
+            return@withContext Result.failure(
+                IllegalStateException("ابتدا بسته سرورهای رسمی TunnelBear را دانلود یا ایمپورت کنید تا صحت ایمیل و رمز با سرور واقعی بررسی شود."),
+            )
+        }
+        val chosen = servers.firstOrNull { it.id == appSettings.tunnelBearServerId }
+            ?: if (appSettings.tunnelBearCountry.isNotBlank() && !appSettings.tunnelBearCountry.equals("AUTO", ignoreCase = true)) {
+                servers.firstOrNull { it.countryCode.equals(appSettings.tunnelBearCountry, ignoreCase = true) }
+            } else {
+                null
+            }
+            ?: servers.firstOrNull { it.countryCode.equals("DE", ignoreCase = true) }
+            ?: servers.firstOrNull { it.countryCode.equals("NL", ignoreCase = true) }
+            ?: servers.first()
+
+        val stateDir = tunnelBearStateDir()
+        val verifyCfg = File(stateDir, "tunnelbear-verify.json")
+        val caFile = File(stateDir, "verify-ca.pem").apply {
+            if (chosen.caPem.isNotBlank()) { writeText(chosen.caPem, Charsets.UTF_8); setPrivateFileMode(this) } else delete()
+        }
+        val certFile = File(stateDir, "verify-client.crt").apply {
+            if (chosen.certPem.isNotBlank()) { writeText(chosen.certPem, Charsets.UTF_8); setPrivateFileMode(this) } else delete()
+        }
+        val keyFile = File(stateDir, "verify-client.key").apply {
+            if (chosen.keyPem.isNotBlank()) { writeText(chosen.keyPem, Charsets.UTF_8); setPrivateFileMode(this) } else delete()
+        }
+
+        val verifyPort = 10896
+        val tempWarpPort = 10897
+        val tempWarpCtrlPort = 19897
+        var tempWarpProc: Process? = null
+        var verifyProc: Process? = null
+        try {
+            var upstreamPort: Int? = activeTunnelSocksPort?.takeIf { it in 1024..65535 }
+            var upstreamSupportsUdp = upstreamPort != null
+            val mode = appSettings.tunnelBearTransportMode.trim().lowercase()
+            if (upstreamPort == null && mode != "direct") {
+                val warpBin = File(nativeDir, "libpnifoxcore.so")
+                if (warpBin.exists()) {
+                    val warpIdentity = File(stateDir, "warp-masque-id.json")
+                    val cToken = LocalSocksSessionAuth.activeControlToken ?: LocalSocksSessionAuth.generateControlToken()
+                    val wp = runCatching {
+                        ProcessBuilder(
+                            ChainBridgeArgBuilder.buildWarpBridgeArgs(
+                                binPath = warpBin.absolutePath,
+                                bindPort = tempWarpPort,
+                                controlPort = tempWarpCtrlPort,
+                                identityPath = warpIdentity.absolutePath,
+                                settings = appSettings.chainBridgeSettings,
+                            ),
+                        ).directory(stateDir).redirectErrorStream(true).apply {
+                            environment()["LD_LIBRARY_PATH"] = nativeDir
+                            environment()["PNIFOX_CONTROL_TOKEN"] = cToken
+                        }.start()
+                    }.getOrNull()
+                    if (wp != null) {
+                        tempWarpProc = wp
+                        val warpActive = AtomicBoolean(false)
+                        val pump = scope.launch {
+                            runCatching {
+                                wp.inputStream.bufferedReader().forEachLine { ln ->
+                                    if (isWarpBridgeActiveLine(ln)) warpActive.set(true)
+                                }
+                            }
+                        }
+                        val ok = awaitWarpBridgeReady("TunnelBear-VerifyWARP", wp, tempWarpPort, warpActive, timeoutMs = 18_000L)
+                        pump.cancel()
+                        if (ok) {
+                            delay(400L)
+                            upstreamPort = tempWarpPort
+                            upstreamSupportsUdp = true
+                        } else {
+                            destroyProcessSafely(wp)
+                            tempWarpProc = null
+                        }
+                    }
+                }
+            }
+
+            val preResolvedIp = if (upstreamPort == null) {
+                DnsWireCodec.resolveCleanIpv4Direct(chosen.host, timeoutMs = 2500)
+            } else {
+                null
+            }
+            val cfgJson = OpenVpnConfigBuilder.buildSingBoxOpenVpnConfig(
+                server = chosen,
+                username = email,
+                password = password,
+                localSocksPort = verifyPort,
+                allowLan = false,
+                httpProxyPort = 0,
+                upstreamSocksPort = upstreamPort,
+                protocolOverride = appSettings.tunnelBearProtocolOverride,
+                caPath = if (caFile.exists()) caFile.absolutePath else "",
+                clientCertPath = if (certFile.exists()) certFile.absolutePath else "",
+                clientKeyPath = if (keyFile.exists()) keyFile.absolutePath else "",
+                resolvedServerIp = preResolvedIp,
+                upstreamSupportsUdp = upstreamSupportsUdp,
+            )
+            verifyCfg.writeText(cfgJson, Charsets.UTF_8)
+            setPrivateFileMode(verifyCfg)
+
+            val proc = ProcessBuilder(listOf(sbBin.absolutePath, "-mode", "singbox", "-config", verifyCfg.absolutePath))
+                .directory(stateDir)
+                .redirectErrorStream(true)
+                .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
+                .start()
+            verifyProc = proc
+
+            val authFailed = AtomicBoolean(false)
+            val fatalErr = AtomicReference("")
+            val logReaderJob = scope.launch {
+                runCatching {
+                    proc.inputStream.bufferedReader().forEachLine { line ->
+                        val low = line.lowercase()
+                        if (low.contains("auth_failed") || low.contains("authentication failed") || low.contains("bad credentials")) {
+                            authFailed.set(true)
+                            fatalErr.set(line)
+                        } else if (low.contains("certificate verify failed") || low.contains("tls error") || low.contains("fatal")) {
+                            fatalErr.compareAndSet("", line)
+                        }
+                    }
+                }
+            }
+
+            val deadline = System.currentTimeMillis() + 20_000L
+            delay(1_800L)
+            var verifiedOk = false
+            while (System.currentTimeMillis() < deadline && isProcessAlive(proc)) {
+                if (authFailed.get()) break
+                val httpOk = runCatching {
+                    RealDelaySocketProber.openSocks5TcpTunnel(
+                        socksHost = "127.0.0.1",
+                        socksPort = verifyPort,
+                        targetHost = "1.1.1.1",
+                        targetPort = 80,
+                        timeoutMs = 2200,
+                    ).use { sock ->
+                        sock.soTimeout = 2200
+                        sock.getOutputStream().write("GET / HTTP/1.1\r\nHost: 1.1.1.1\r\nConnection: close\r\n\r\n".toByteArray())
+                        sock.getOutputStream().flush()
+                        val buf = ByteArray(64)
+                        val n = sock.getInputStream().read(buf)
+                        n > 0 && String(buf, 0, n, Charsets.ISO_8859_1).startsWith("HTTP/")
+                    }
+                }.getOrDefault(false)
+                if (httpOk) {
+                    verifiedOk = true
+                    break
+                }
+                delay(1_200L)
+            }
+            logReaderJob.cancel()
+
+            when {
+                authFailed.get() -> Result.failure(
+                    IllegalArgumentException("ایمیل یا رمز عبور توسط سرور TunnelBear رد شد (AUTH_FAILED) — اکانت فیک یا اشتباه ذخیره نشد!"),
+                )
+                verifiedOk -> Result.success("اکانت با موفقیت توسط سرور TunnelBear (${chosen.name}) تایید و ذخیره شد!")
+                else -> Result.failure(
+                    IllegalStateException("سرور TunnelBear برای تایید اکانت در دسترس نبود یا دست‌دهی کامل نشد. اگر فیلتر است ابتدا با رفع فیلتر وصل شوید یا حالت WARP را انتخاب کنید و دوباره بزنید."),
+                )
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        } finally {
+            verifyProc?.let { runCatching { destroyProcessSafely(it) } }
+            tempWarpProc?.let { runCatching { destroyProcessSafely(it) } }
+            runCatching { verifyCfg.delete() }
+            runCatching { caFile.delete() }
+            runCatching { certFile.delete() }
+            runCatching { keyFile.delete() }
+        }
+    }
+
     suspend fun startTunnelBearDaemon(
         appSettings: AppSettings = AppSettings(),
         localSocksPort: Int = 10820,
@@ -2703,6 +2957,7 @@ class NativeProcessManager @Inject constructor(
             clientCertPath = if (certFile.exists()) certFile.absolutePath else "",
             clientKeyPath = if (keyFile.exists()) keyFile.absolutePath else "",
             resolvedServerIp = preResolvedIp,
+            upstreamSupportsUdp = (mode == "warp"),
         )
         cfgFile.writeText(cfgJson, Charsets.UTF_8)
         setPrivateFileMode(cfgFile)
@@ -2719,7 +2974,13 @@ class NativeProcessManager @Inject constructor(
             "Connecting OpenVPN (${chosen.name})...",
             "در حال اتصال OpenVPN تانل‌بیر (${chosen.name})...",
         )
-        logs.append("TunnelBear", LogLevel.INFO, "Starting ${snap.displayEndpointLabel()} (${chosen.host}:${chosen.port})")
+        val tbNet = when {
+            appSettings.tunnelBearProtocolOverride.equals("tcp", ignoreCase = true) -> "tcp"
+            appSettings.tunnelBearProtocolOverride.equals("udp", ignoreCase = true) -> "udp"
+            upstreamPort != null && mode != "warp" -> "tcp"
+            else -> if (chosen.proto.equals("tcp", ignoreCase = true)) "tcp" else "udp"
+        }
+        logs.append("TunnelBear", LogLevel.INFO, "Starting ${snap.displayEndpointLabel()} (${chosen.host}:${chosen.port}/$tbNet)")
         val authFailedRef = AtomicBoolean(false)
         val dnsBlockedCount = java.util.concurrent.atomic.AtomicInteger(0)
         val fatalLineRef = AtomicReference("")
@@ -3115,12 +3376,13 @@ class NativeProcessManager @Inject constructor(
         }
 
         runCatching {
+            val needsLowerMtu = bridgeMode == "warp-wg" || bridgeMode == "stealth"
             val patched = ProtonConfigPatcher.patchSingBoxConfig(
                 rawJson = cfgFile.readText(Charsets.UTF_8),
-                isChainedOverWarp = bridgeMode == "warp-wg",
+                isChainedOverWarp = needsLowerMtu,
             )
             cfgFile.writeText(patched, Charsets.UTF_8)
-            logs.append("Proton", LogLevel.INFO, "Applied Proton sing-box tuning (warpMtu=${if (bridgeMode == "warp-wg") 1160 else "default"}, dns=10.2.0.1:53/udp, sniffOverride=true)")
+            logs.append("Proton", LogLevel.INFO, "Applied Proton sing-box tuning (wgMtu=${if (needsLowerMtu) 1160 else "default"}, dns=10.2.0.1:53/udp)")
         }
 
         val snap = ir.pnifox.core.model.ProtonConnectSnapshot(
@@ -3137,13 +3399,36 @@ class NativeProcessManager @Inject constructor(
             "Starting Proton WireGuard (${snap.server})...",
             "راه‌اندازی Proton WireGuard (${snap.server})...",
         )
-        launchAndAwaitCoreReady(
+        val protonErr = launchAndAwaitCoreReady(
             tag = "Proton-WG",
             command = listOf(sbBin.absolutePath, "--mode", "singbox", "--config", cfgFile.absolutePath),
             socksPort = localSocksPort,
             timeoutMs = 12_000L,
             verifySocksReply = true,
         )
+        if (protonErr != null) {
+            return@withContext protonErr
+        }
+        onStageUpdate(
+            "Verifying live Proton tunnel traffic (${snap.server})...",
+            "در حال تایید عبور واقعی ترافیک از پروتون (${snap.server})...",
+        )
+        val protonLiveMs = RealDelaySocketProber.probeHttp204ViaSocks5(
+            socksHost = "127.0.0.1",
+            socksPort = localSocksPort,
+            timeoutMs = 5000,
+            fastSingleTarget = false,
+        )
+        if (protonLiveMs == null) {
+            logs.append("Proton-WG", LogLevel.ERROR, "WireGuard handshake succeeded on ${snap.server} but live HTTP/204 data-plane timed out — aborting fake-connected state.")
+            stopAll()
+            return@withContext ConnectionError.HandshakeTimeout(
+                reasonEn = "Proton server ${snap.server} completed handshake but passed no traffic. Try another country/server or switch transport mode (WARP / OpenRung / Stealth).",
+                reasonFa = "سرور پروتون ${snap.server} دست‌دهی انجام داد ولی ترافیک رد نکرد. سرور/کشور دیگری انتخاب کنید یا حالت اتصال (WARP / OpenRung / Stealth) را عوض کنید.",
+            )
+        }
+        logs.append("Proton-WG", LogLevel.INFO, "Proton live data-plane verified (${protonLiveMs}ms) on ${snap.server}")
+        null
     }
 
     suspend fun getProtonAccountStatus(): ir.pnifox.core.model.ProtonAccountStatus = withContext(Dispatchers.IO) {
@@ -3788,7 +4073,7 @@ class NativeProcessManager @Inject constructor(
         runCatching { if (cacheFile.exists()) cacheFile.delete() }
         lastScannedPnifoxGateway = null
         val res = runPnifoxCoreOneShot(
-            listOf("--mode", "scan", "--scan-probes", "24", "--gateway-cache", cacheFile.absolutePath),
+            listOf("--mode", "scan", "--scan-probes", "36", "--gateway-cache", cacheFile.absolutePath),
             timeoutMs = 15_000L,
         )
         res.getOrNull()?.let { output ->
