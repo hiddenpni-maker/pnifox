@@ -95,7 +95,11 @@ class AetherShareCodecTest {
             psiphonEnabled = false,
             torEnabled = false,
         )
-        val uri = ShareLinkParser.encodeAetherShareUri(pureWarp, AppSettings(), "Irancell WARP")
+        val uri = ShareLinkParser.encodeAetherShareUri(
+            pureWarp,
+            AppSettings(activePreset = OneTapPreset.WARP_FAST_MASQUE_H2),
+            "Irancell WARP",
+        )
         assertTrue("Expected compact aether:// URI (< 220 chars), got ${uri.length}: $uri", uri.length < 220)
 
         val pureProfile = ShareLinkParser.parseBatch(uri).single()
