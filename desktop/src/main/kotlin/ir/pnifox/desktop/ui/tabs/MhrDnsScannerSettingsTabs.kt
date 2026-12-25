@@ -2939,6 +2939,7 @@ fun FirefoxVpnDesktopTab(
                                 bridgeType = ffBridgeMode,
                                 settings = state.persisted.appSettings.chainBridgeSettings,
                                 onUpdate = { block -> holder.updateChainBridgeSettings(block) },
+                                savedProfiles = state.persisted.profiles,
                             )
                         }
                     }

@@ -1,6 +1,12 @@
 package ir.pnifox.core.vpn
 
+import ir.pnifox.core.model.AetherProtocol
 import ir.pnifox.core.model.ChainBridgeSettings
+import ir.pnifox.core.model.MasqueTransport
+import ir.pnifox.core.model.OneTapPreset
+import ir.pnifox.core.model.ProxyProfile
+import ir.pnifox.core.model.ProxyProtocol
+import ir.pnifox.core.network.ShareLinkParser
 
 /**
  * Shared Hop-1 bridge CLI argument builder for WARP (pnifox-core) and OpenRung (openrung-bridge)
@@ -8,6 +14,75 @@ import ir.pnifox.core.model.ChainBridgeSettings
  * when chaining Firefox VPN, Proton VPN, or TunnelBear through WARP or OpenRung.
  */
 object ChainBridgeArgBuilder {
+
+    /**
+     * Returns true ONLY for pure WARP/MASQUE AETHER configs that can safely act as a Hop-1
+     * bridge for Proton / TunnelBear / Firefox VPN. Explicitly rejects Psiphon, Akamai CDN,
+     * and Tor chained configs to prevent double-chaining bugs and UDP/WireGuard breakage.
+     */
+    fun isEligibleForWarpHop1(payload: ShareLinkParser.AetherSharePayload): Boolean {
+        if (payload.psiphonEnabled) return false
+        if (payload.torEnabled) return false
+        if (payload.activePreset == OneTapPreset.PSIPHON_AKAMAI_CDN ||
+            payload.activePreset == OneTapPreset.WARP_TO_PSIPHON ||
+            payload.activePreset == OneTapPreset.WARP_TO_TOR
+        ) {
+            return false
+        }
+        return true
+    }
+
+    fun filterEligibleWarpProfiles(
+        profiles: List<ProxyProfile>,
+    ): List<Pair<ProxyProfile, ShareLinkParser.AetherSharePayload>> =
+        profiles.mapNotNull { profile ->
+            if (profile.protocol != ProxyProtocol.AETHER) return@mapNotNull null
+            val payload = ShareLinkParser.decodeAetherSharePayload(profile.rawUri) ?: return@mapNotNull null
+            if (!isEligibleForWarpHop1(payload)) return@mapNotNull null
+            profile to payload
+        }
+
+    fun applySavedAetherToWarpBridge(
+        profile: ProxyProfile,
+        payload: ShareLinkParser.AetherSharePayload,
+        current: ChainBridgeSettings,
+    ): ChainBridgeSettings {
+        if (!isEligibleForWarpHop1(payload)) return current
+        val transport = when (payload.masqueTransport) {
+            MasqueTransport.HTTP3 -> "h3"
+            MasqueTransport.HTTP2 -> "h2"
+        }
+        val cleanIp = payload.endpointIp.trim()
+        val endpoint = if (cleanIp.isNotBlank()) {
+            val port = payload.endpointPort.coerceIn(1, 65535)
+            if (cleanIp.contains(':') && !cleanIp.startsWith('[')) "[$cleanIp]:$port" else "$cleanIp:$port"
+        } else {
+            ""
+        }
+        val fragSizeParts = payload.fragmentSizeBytes.trim().split('-').mapNotNull { it.trim().toIntOrNull() }
+        val fragMin = (fragSizeParts.firstOrNull() ?: current.warpFragMin).coerceIn(4, 256)
+        val fragMax = (fragSizeParts.getOrNull(1) ?: fragMin).coerceIn(fragMin, 512)
+        val fragDelayParts = payload.fragmentDelayMs.trim().split('-').mapNotNull { it.trim().toIntOrNull() }
+        val fragDelay = (fragDelayParts.firstOrNull() ?: current.warpFragDelayMs).coerceIn(0, 200)
+        val mimEnabled = payload.protocol == AetherProtocol.MASQUE_IN_MASQUE ||
+            payload.activePreset == OneTapPreset.MASQUE_IN_MASQUE
+
+        return current.copy(
+            warpManualMode = true,
+            warpMasqueTransport = transport,
+            warpEndpoint = endpoint,
+            warpSni = payload.sni.trim(),
+            warpAutopilot = endpoint.isBlank(),
+            warpFragment = payload.fragmentEnabled,
+            warpFragMin = fragMin,
+            warpFragMax = fragMax,
+            warpFragDelayMs = fragDelay,
+            warpPsiphonFallback = false,
+            warpMimEnabled = mimEnabled,
+            warpSavedProfileId = profile.id,
+            warpSavedProfileName = profile.name,
+        )
+    }
 
     fun buildWarpBridgeArgs(
         binPath: String,

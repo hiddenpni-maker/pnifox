@@ -166,11 +166,14 @@ data class FirefoxVpnUiState(
 @HiltViewModel
 class FirefoxVpnViewModel @Inject constructor(
     private val preferencesRepo: PreferencesRepository,
+    private val dataRepo: ir.pnifox.core.database.PnifoxDataRepository,
     private val vpnController: VpnController,
     private val processManager: NativeProcessManager,
     private val binaryRegistry: NativeBinaryRegistry,
     private val logRingBuffer: LogRingBuffer,
 ) : ViewModel() {
+    val savedProfiles: StateFlow<List<ir.pnifox.core.model.ProxyProfile>> = dataRepo.observeProfiles()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val panelClient = FirefoxPanelClient(
         dataDirProvider = { processManager.firefoxDataDir() },
@@ -1566,12 +1569,14 @@ fun FirefoxVpnRoute(
                                 },
                             )
                             if (ffBridgeMode != "direct") {
+                                val savedProfiles by viewModel.savedProfiles.collectAsStateWithLifecycle()
                                 ChainBridgeSettingsCard(
                                     bridgeType = ffBridgeMode,
                                     settings = state.appSettings.chainBridgeSettings,
                                     onUpdate = { block ->
                                         viewModel.updateApp { it.copy(chainBridgeSettings = block(it.chainBridgeSettings)) }
                                     },
+                                    savedProfiles = savedProfiles,
                                 )
                                 Text(
                                     text = if (ffBridgeMode == "openrung") {

@@ -19,13 +19,52 @@ import java.util.zip.ZipInputStream
 object OpenVpnConfigBuilder {
 
     const val TUNNELBEAR_OPENVPN_ZIP_URL = "https://tunnelbear.s3.amazonaws.com/support/linux/openvpn.zip"
+    const val TUNNELBEAR_PRIVATE_KEY_ZIP_URL = "https://tunnelbear.s3.amazonaws.com/support/linux/PrivateKey.key.zip"
     private const val MAX_ZIP_ENTRIES = 200
     private const val MAX_ENTRY_BYTES = 512 * 1024
     private const val MAX_TOTAL_BYTES = 10 * 1024 * 1024
 
     private val prettyJson = Json { prettyPrint = true }
 
-    fun parseZipBundle(zipBytes: ByteArray): List<TunnelBearServerOption> {
+    fun extractPrivateKeyPem(bytes: ByteArray): String {
+        if (bytes.size >= 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
+            runCatching {
+                ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
+                    var count = 0
+                    while (count++ < MAX_ZIP_ENTRIES) {
+                        val entry = zis.nextEntry ?: break
+                        if (entry.isDirectory) {
+                            zis.closeEntry()
+                            continue
+                        }
+                        val base = entry.name.replace('\\', '/').substringAfterLast('/')
+                        if (base.endsWith(".key", ignoreCase = true) || base.endsWith(".pem", ignoreCase = true)) {
+                            val buf = java.io.ByteArrayOutputStream()
+                            val chunk = ByteArray(4096)
+                            while (true) {
+                                val n = zis.read(chunk)
+                                if (n <= 0) break
+                                if (buf.size() + n > MAX_ENTRY_BYTES) {
+                                    buf.reset()
+                                    break
+                                }
+                                buf.write(chunk, 0, n)
+                            }
+                            zis.closeEntry()
+                            val pem = buf.toString(Charsets.UTF_8.name()).trim()
+                            if (pem.contains("PRIVATE KEY")) return pem
+                        } else {
+                            zis.closeEntry()
+                        }
+                    }
+                }
+            }
+        }
+        val raw = runCatching { bytes.toString(Charsets.UTF_8).trim() }.getOrDefault("")
+        return if (raw.contains("PRIVATE KEY")) raw else ""
+    }
+
+    fun parseZipBundle(zipBytes: ByteArray, extraKeyPem: String = ""): List<TunnelBearServerOption> {
         val entries = linkedMapOf<String, String>()
         var totalRead = 0
         var count = 0
@@ -86,7 +125,7 @@ object OpenVpnConfigBuilder {
         }?.value.orEmpty()
         val sharedKey = entries.entries.firstOrNull { (k, _) ->
             k.endsWith(".key", ignoreCase = true)
-        }?.value.orEmpty()
+        }?.value.orEmpty().ifBlank { extraKeyPem.trim() }
 
         return entries.entries
             .filter { (k, _) -> k.endsWith(".ovpn", ignoreCase = true) }
@@ -293,8 +332,15 @@ object OpenVpnConfigBuilder {
             if (username.isNotBlank()) put("username", username)
             if (password.isNotBlank()) put("password", password)
             if (server.cipher.isNotBlank()) put("cipher", server.cipher)
-            if (server.dataCiphers.isNotEmpty()) {
-                put("data_ciphers", JsonArray(server.dataCiphers.map { JsonPrimitive(it) }))
+            val effectiveDataCiphers = if (server.dataCiphers.isNotEmpty()) {
+                server.dataCiphers
+            } else if (server.cipher.isNotBlank()) {
+                listOf("AES-256-GCM", "AES-128-GCM", "CHACHA20-POLY1305", server.cipher).distinct()
+            } else {
+                emptyList()
+            }
+            if (effectiveDataCiphers.isNotEmpty()) {
+                put("data_ciphers", JsonArray(effectiveDataCiphers.map { JsonPrimitive(it) }))
             }
             if (server.auth.isNotBlank()) put("auth", server.auth)
             if (upstreamSocksPort != null) put("detour", "upstream-socks")
@@ -383,7 +429,7 @@ object OpenVpnConfigBuilder {
             put(
                 "log",
                 buildJsonObject {
-                    put("level", "info")
+                    put("level", "debug")
                     put("timestamp", true)
                 },
             )

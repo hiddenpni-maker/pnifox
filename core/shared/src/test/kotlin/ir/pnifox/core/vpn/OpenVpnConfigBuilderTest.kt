@@ -119,5 +119,34 @@ class OpenVpnConfigBuilderTest {
         assertTrue(!directJson.contains("\"detour\": \"direct\""))
         assertTrue(directJson.contains("\"tag\": \"bootstrap-dns\""))
         assertTrue(!directJson.contains("client_certificate_path"))
+        assertTrue(directJson.contains("AES-256-CBC"))
+        assertTrue(directJson.contains("\"level\": \"debug\""))
+    }
+
+    @Test
+    fun parseZipBundleAppliesExternalPrivateKeyZipWhenKeyMissingFromOpenVpnZip() {
+        val ovpnZip = ByteArrayOutputStream()
+        ZipOutputStream(ovpnZip).use { zos ->
+            zos.putNextEntry(ZipEntry("openvpn/CACertificate.crt"))
+            zos.write("-----BEGIN CERTIFICATE-----\nCA\n-----END CERTIFICATE-----".toByteArray())
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry("openvpn/UserCertificate.crt"))
+            zos.write("-----BEGIN CERTIFICATE-----\nUSER\n-----END CERTIFICATE-----".toByteArray())
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry("openvpn/TunnelBear Germany.ovpn"))
+            zos.write("client\nproto udp\nremote de.lazerpenguin.com 443\ncipher AES-256-CBC\nca CACertificate.crt\ncert UserCertificate.crt\n".toByteArray())
+            zos.closeEntry()
+        }
+        val keyZip = ByteArrayOutputStream()
+        ZipOutputStream(keyZip).use { zos ->
+            zos.putNextEntry(ZipEntry("PrivateKey.key"))
+            zos.write("-----BEGIN PRIVATE KEY-----\nEXTERNAL_KEY\n-----END PRIVATE KEY-----".toByteArray())
+            zos.closeEntry()
+        }
+        val extractedKey = OpenVpnConfigBuilder.extractPrivateKeyPem(keyZip.toByteArray())
+        assertTrue(extractedKey.contains("EXTERNAL_KEY"))
+        val servers = OpenVpnConfigBuilder.parseZipBundle(ovpnZip.toByteArray(), extraKeyPem = extractedKey)
+        assertEquals(1, servers.size)
+        assertTrue(servers.first().keyPem.contains("EXTERNAL_KEY"))
     }
 }

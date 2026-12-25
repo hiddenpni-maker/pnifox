@@ -951,6 +951,147 @@ object ShareLinkParser {
         encodeDefaults = true
     }
 
+    private val aetherCompactJson = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = false
+    }
+
+    @Serializable
+    private data class AetherCompactV2(
+        val v: Int,
+        val p: Int,
+        val m: Int,
+        val ip: String = "",
+        val pt: Int = 443,
+        val sni: String = "",
+        val iv: Int = IpVersionMode.V4.ordinal,
+        val sm: Int = AetherScanMode.TURBO.ordinal,
+        val sc: Boolean = true,
+        val nz: Int = AetherNoizeProfile.FIREWALL.ordinal,
+        val fp: Int = TlsFingerprint.CHROME.ordinal,
+        val fg: Boolean = false,
+        val fs: String = "8-16",
+        val fd: String = "2-10",
+        val ec: Boolean = false,
+        val ed: String = "cloudflare-ech.com",
+        val q2: Boolean = false,
+        val dm: Int = ExitDialMode.FREEDOM.ordinal,
+        val pe: Boolean = true,
+        val pm: Int = PsiphonChainMode.WARP_TO_PSIPHON.ordinal,
+        val pc: String = "AUTO",
+        val ci: String = "",
+        val cs: String = "",
+        val ct: String = "",
+        val tr: Boolean = false,
+        val pr: Int = OneTapPreset.WARP_FAST_MASQUE_H2.ordinal,
+        val ex: Int = ExitNode.DEFAULT.ordinal,
+    ) {
+        fun toPayload(): AetherSharePayload = AetherSharePayload(
+            v = v,
+            protocol = AetherProtocol.entries.getOrElse(p) { AetherProtocol.MASQUE },
+            masqueTransport = MasqueTransport.entries.getOrElse(m) { MasqueTransport.HTTP3 },
+            endpointIp = ip,
+            endpointPort = pt,
+            sni = sni,
+            ipVersion = IpVersionMode.entries.getOrElse(iv) { IpVersionMode.V4 },
+            scanMode = AetherScanMode.entries.getOrElse(sm) { AetherScanMode.TURBO },
+            scanForEndpoint = sc,
+            noizeProfile = AetherNoizeProfile.entries.getOrElse(nz) { AetherNoizeProfile.FIREWALL },
+            tlsFingerprint = TlsFingerprint.entries.getOrElse(fp) { TlsFingerprint.CHROME },
+            fragmentEnabled = fg,
+            fragmentSizeBytes = fs,
+            fragmentDelayMs = fd,
+            echEnabled = ec,
+            echDomain = ed,
+            quicV2Enabled = q2,
+            exitDialMode = ExitDialMode.entries.getOrElse(dm) { ExitDialMode.FREEDOM },
+            psiphonEnabled = pe,
+            psiphonMode = PsiphonChainMode.entries.getOrElse(pm) { PsiphonChainMode.WARP_TO_PSIPHON },
+            psiphonExitCountry = pc,
+            psiphonCdnFrontingIps = ci,
+            psiphonCdnSniHostnames = cs,
+            psiphonCdnSets = ct,
+            torEnabled = tr,
+            activePreset = OneTapPreset.entries.getOrElse(pr) { OneTapPreset.WARP_FAST_MASQUE_H2 },
+            exitNode = ExitNode.entries.getOrElse(ex) { ExitNode.DEFAULT },
+        )
+
+        companion object {
+            fun fromPayload(src: AetherSharePayload): AetherCompactV2 = AetherCompactV2(
+                v = 2,
+                p = src.protocol.ordinal,
+                m = src.masqueTransport.ordinal,
+                ip = src.endpointIp,
+                pt = src.endpointPort,
+                sni = src.sni,
+                iv = src.ipVersion.ordinal,
+                sm = src.scanMode.ordinal,
+                sc = src.scanForEndpoint,
+                nz = src.noizeProfile.ordinal,
+                fp = src.tlsFingerprint.ordinal,
+                fg = src.fragmentEnabled,
+                fs = src.fragmentSizeBytes,
+                fd = src.fragmentDelayMs,
+                ec = src.echEnabled,
+                ed = src.echDomain,
+                q2 = src.quicV2Enabled,
+                dm = src.exitDialMode.ordinal,
+                pe = src.psiphonEnabled,
+                pm = src.psiphonMode.ordinal,
+                pc = src.psiphonExitCountry,
+                ci = src.psiphonCdnFrontingIps,
+                cs = src.psiphonCdnSniHostnames,
+                ct = src.psiphonCdnSets,
+                tr = src.torEnabled,
+                pr = src.activePreset.ordinal,
+                ex = src.exitNode.ordinal,
+            )
+        }
+    }
+
+    private fun rawDeflate(input: ByteArray): ByteArray {
+        val deflater = java.util.zip.Deflater(java.util.zip.Deflater.BEST_COMPRESSION, true)
+        return try {
+            deflater.setInput(input)
+            deflater.finish()
+            val out = java.io.ByteArrayOutputStream(input.size)
+            val buf = ByteArray(512)
+            while (!deflater.finished()) {
+                val n = deflater.deflate(buf)
+                if (n <= 0) break
+                out.write(buf, 0, n)
+            }
+            out.toByteArray()
+        } finally {
+            deflater.end()
+        }
+    }
+
+    private fun rawInflate(input: ByteArray): ByteArray? {
+        val inflater = java.util.zip.Inflater(true)
+        return try {
+            inflater.setInput(input)
+            val out = java.io.ByteArrayOutputStream(input.size * 2)
+            val buf = ByteArray(512)
+            var total = 0
+            while (!inflater.finished()) {
+                val n = inflater.inflate(buf)
+                if (n <= 0) {
+                    if (inflater.needsInput() || inflater.needsDictionary()) break
+                } else {
+                    total += n
+                    if (total > 16384) return null
+                    out.write(buf, 0, n)
+                }
+            }
+            out.toByteArray()
+        } catch (_: Throwable) {
+            null
+        } finally {
+            inflater.end()
+        }
+    }
+
     @Serializable
     data class AetherSharePayload(
         val v: Int = 1,
@@ -1059,8 +1200,15 @@ object ShareLinkParser {
             activePreset = app.activePreset,
             exitNode = app.exitNode,
         )
-        val rawJson = aetherShareJson.encodeToString(payload)
-        val b64 = Base64.UrlSafe.encode(rawJson.encodeToByteArray()).trimEnd('=')
+        val compactJson = aetherCompactJson.encodeToString(AetherCompactV2.fromPayload(payload))
+        val rawBytes = compactJson.encodeToByteArray()
+        val plainB64 = Base64.UrlSafe.encode(rawBytes).trimEnd('=')
+        val b64 = if (rawBytes.size > 110) {
+            val zB64 = "z" + Base64.UrlSafe.encode(rawDeflate(rawBytes)).trimEnd('=')
+            if (zB64.length < plainB64.length) zB64 else plainB64
+        } else {
+            plainB64
+        }
         val autoLabel = name.trim().ifBlank {
             buildString {
                 append("Aether")
@@ -1082,13 +1230,28 @@ object ShareLinkParser {
         return "aether://$b64#$tag"
     }
 
+    @OptIn(ExperimentalEncodingApi::class)
     fun decodeAetherSharePayload(rawUri: String): AetherSharePayload? = runCatching {
         val trimmed = rawUri.trim()
         if (!trimmed.startsWith("aether://", ignoreCase = true)) return null
         val encoded = trimmed.substringAfter("://").substringBefore('#').substringBefore('?').trim()
         if (encoded.isEmpty() || encoded.length > 4096) return null
-        val decoded = decodeBase64Safe(encoded) ?: return null
-        aetherShareJson.decodeFromString<AetherSharePayload>(decoded)
+        val decoded = if (encoded.startsWith("z") && encoded.length > 2) {
+            val body = encoded.substring(1)
+            val padded = body + "=".repeat((4 - body.length % 4) % 4)
+            val compressed = runCatching { Base64.UrlSafe.decode(padded) }.getOrNull() ?: return null
+            val inflated = rawInflate(compressed) ?: return null
+            inflated.toString(Charsets.UTF_8)
+        } else {
+            decodeBase64Safe(encoded) ?: return null
+        }
+        val trimmedJson = decoded.trim()
+        if (!trimmedJson.startsWith("{")) return null
+        if (trimmedJson.contains("\"v\":2") || trimmedJson.contains("\"v\": 2")) {
+            aetherCompactJson.decodeFromString<AetherCompactV2>(trimmedJson).toPayload()
+        } else {
+            aetherShareJson.decodeFromString<AetherSharePayload>(trimmedJson)
+        }
     }.getOrNull()
 
     private fun parseAetherUri(raw: String, groupId: String, now: Long): ProxyProfile? = runCatching {

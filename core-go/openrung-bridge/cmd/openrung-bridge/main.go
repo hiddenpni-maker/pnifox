@@ -647,6 +647,8 @@ func runConnect(args []string) error {
 	if wssClient != nil {
 		defer wssClient.Close()
 		err := wssClient.Serve(ctx)
+		end := wssClient.SessionEnd()
+		fmt.Fprintf(os.Stderr, "wss session ended: %+v\n", end)
 		if err != nil && !errors.Is(err, context.Canceled) {
 			return err
 		}

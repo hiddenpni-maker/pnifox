@@ -128,10 +128,19 @@ class NativeProcessManager @Inject constructor(
         officialPsiphonSessionActive -> officialPsiphonManager.isRunning()
         mhrSessionActive -> mhrEngineManager.isRunning
         else -> {
-            val primaryOk = activeProcess?.let { isProcessAlive(it) } ?: false
+            val primaryOk = activeProcess?.let { isProcessAlive(it) } ?: xrayStarted
             val secondaryOk = secondaryProcess?.let { isProcessAlive(it) } ?: true
             primaryOk && secondaryOk
         }
+    }
+
+    fun describeDeadDaemon(): String = when {
+        officialPsiphonSessionActive && !officialPsiphonManager.isRunning() -> "official-psiphon"
+        mhrSessionActive && !mhrEngineManager.isRunning -> "mhr-engine"
+        activeProcess != null && !isProcessAlive(activeProcess!!) -> "primary-core"
+        activeProcess == null && !xrayStarted -> "primary-core(null)"
+        secondaryProcess != null && !isProcessAlive(secondaryProcess!!) -> "secondary-bridge"
+        else -> "unknown"
     }
 
     private fun waitForCompat(proc: Process, timeoutMs: Long): Boolean = runCatching {
@@ -2513,15 +2522,76 @@ class NativeProcessManager @Inject constructor(
                     check(code in 200..299) { "HTTP $code هنگام دریافت بسته رسمی TunnelBear" }
                     val bytes = conn.inputStream.use { it.readBytes() }
                     check(bytes.size in 256..(12 * 1024 * 1024)) { "حجم بسته دریافت‌شده غیرعادی است." }
-                    val parsed = OpenVpnConfigBuilder.parseZipBundle(bytes)
+                    val parsed = OpenVpnConfigBuilder.parseZipBundle(bytes, extraKeyPem = extraKeyPem)
                     check(parsed.isNotEmpty()) { "بسته دانلودشده شامل پروفایل .ovpn نیست." }
                     saveTunnelBearServers(parsed)
+                    if (extraKeyPem.isNotBlank()) {
+                        logs.append("TunnelBear", LogLevel.INFO, "Bundled official TunnelBear PrivateKey.key for mTLS (${parsed.size} servers)")
+                    } else {
+                        logs.append("TunnelBear", LogLevel.WARN, "PrivateKey.key.zip could not be fetched during download; will retry on connect")
+                    }
                     parsed
                 } finally {
                     conn.disconnect()
                 }
             }
         }
+
+    private fun fetchTunnelBearPrivateKeyPem(socksPortOverride: Int? = null): String {
+        val stateDir = tunnelBearStateDir()
+        val cachedFile = File(stateDir, "PrivateKey.key")
+        if (cachedFile.exists() && cachedFile.length() > 64L) {
+            val cached = runCatching { cachedFile.readText(Charsets.UTF_8).trim() }.getOrDefault("")
+            if (cached.contains("PRIVATE KEY")) return cached
+        }
+        return runCatching {
+            val url = java.net.URL(OpenVpnConfigBuilder.TUNNELBEAR_PRIVATE_KEY_ZIP_URL)
+            val conn = if (socksPortOverride != null && socksPortOverride > 0) {
+                val proxy = java.net.Proxy(
+                    java.net.Proxy.Type.SOCKS,
+                    java.net.InetSocketAddress("127.0.0.1", socksPortOverride),
+                )
+                url.openConnection(proxy)
+            } else {
+                url.openConnection()
+            } as java.net.HttpURLConnection
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 15_000
+            conn.setRequestProperty("User-Agent", "pnifox-android")
+            try {
+                if (conn.responseCode !in 200..299) return ""
+                val rawBytes = conn.inputStream.use { it.readBytes() }
+                val pem = OpenVpnConfigBuilder.extractPrivateKeyPem(rawBytes)
+                if (pem.isNotBlank()) {
+                    cachedFile.writeText(pem, Charsets.UTF_8)
+                    setPrivateFileMode(cachedFile)
+                }
+                pem
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrDefault("")
+    }
+
+    private fun ensureTunnelBearServerKey(
+        server: ir.pnifox.core.model.TunnelBearServerOption,
+        socksPortOverride: Int?,
+    ): ir.pnifox.core.model.TunnelBearServerOption {
+        if (server.certPem.isBlank() || server.keyPem.isNotBlank()) return server
+        val keyPem = fetchTunnelBearPrivateKeyPem(socksPortOverride)
+        if (keyPem.isBlank()) {
+            logs.append("TunnelBear", LogLevel.WARN, "TunnelBear mTLS PrivateKey.key missing and could not be downloaded")
+            return server
+        }
+        logs.append("TunnelBear", LogLevel.INFO, "Auto-fetched official TunnelBear PrivateKey.key for mTLS")
+        val updatedList = listTunnelBearServers().map {
+            if (it.certPem.isNotBlank() && it.keyPem.isBlank()) it.copy(keyPem = keyPem) else it
+        }
+        if (updatedList.isNotEmpty()) {
+            runCatching { saveTunnelBearServers(updatedList) }
+        }
+        return server.copy(keyPem = keyPem)
+    }
 
     suspend fun verifyTunnelBearCredentials(
         email: String,
@@ -2613,13 +2683,18 @@ class NativeProcessManager @Inject constructor(
                 }
             }
 
+            val effectiveChosen = ensureTunnelBearServerKey(chosen, upstreamPort)
+            if (effectiveChosen.keyPem.isNotBlank() && !keyFile.exists()) {
+                keyFile.writeText(effectiveChosen.keyPem, Charsets.UTF_8)
+                setPrivateFileMode(keyFile)
+            }
             val preResolvedIp = if (upstreamPort == null) {
-                DnsWireCodec.resolveCleanIpv4Direct(chosen.host, timeoutMs = 2500)
+                DnsWireCodec.resolveCleanIpv4Direct(effectiveChosen.host, timeoutMs = 2500)
             } else {
                 null
             }
             val cfgJson = OpenVpnConfigBuilder.buildSingBoxOpenVpnConfig(
-                server = chosen,
+                server = effectiveChosen,
                 username = email,
                 password = password,
                 localSocksPort = verifyPort,
@@ -2922,30 +2997,34 @@ class NativeProcessManager @Inject constructor(
             upstreamPort = openRungPort
         }
 
+        val effectiveChosen = ensureTunnelBearServerKey(chosen, upstreamPort)
         val caFile = File(stateDir, "ca.pem").apply {
-            if (chosen.caPem.isNotBlank()) { writeText(chosen.caPem, Charsets.UTF_8); setPrivateFileMode(this) }
+            if (effectiveChosen.caPem.isNotBlank()) { writeText(effectiveChosen.caPem, Charsets.UTF_8); setPrivateFileMode(this) }
             else delete()
         }
         val certFile = File(stateDir, "client.crt").apply {
-            if (chosen.certPem.isNotBlank()) { writeText(chosen.certPem, Charsets.UTF_8); setPrivateFileMode(this) }
+            if (effectiveChosen.certPem.isNotBlank()) { writeText(effectiveChosen.certPem, Charsets.UTF_8); setPrivateFileMode(this) }
             else delete()
         }
         val keyFile = File(stateDir, "client.key").apply {
-            if (chosen.keyPem.isNotBlank()) { writeText(chosen.keyPem, Charsets.UTF_8); setPrivateFileMode(this) }
+            if (effectiveChosen.keyPem.isNotBlank()) { writeText(effectiveChosen.keyPem, Charsets.UTF_8); setPrivateFileMode(this) }
             else delete()
+        }
+        if (certFile.exists() && keyFile.exists()) {
+            logs.append("TunnelBear", LogLevel.INFO, "OpenVPN mTLS client cert + PrivateKey.key ready")
         }
 
         val preResolvedIp = if (mode == "direct") {
-            val resolved = DnsWireCodec.resolveCleanIpv4Direct(chosen.host, timeoutMs = 2500)
-            if (!resolved.isNullOrBlank() && resolved != chosen.host) {
-                logs.append("TunnelBear", LogLevel.INFO, "Pre-resolved ${chosen.host} -> $resolved via encrypted DoH/DoT (bypassing ISP DNS reset)")
+            val resolved = DnsWireCodec.resolveCleanIpv4Direct(effectiveChosen.host, timeoutMs = 2500)
+            if (!resolved.isNullOrBlank() && resolved != effectiveChosen.host) {
+                logs.append("TunnelBear", LogLevel.INFO, "Pre-resolved ${effectiveChosen.host} -> $resolved via encrypted DoH/DoT (bypassing ISP DNS reset)")
             }
             resolved
         } else {
             null
         }
         val cfgJson = OpenVpnConfigBuilder.buildSingBoxOpenVpnConfig(
-            server = chosen,
+            server = effectiveChosen,
             username = email,
             password = password,
             localSocksPort = localSocksPort,
@@ -3969,10 +4048,9 @@ class NativeProcessManager @Inject constructor(
                         }
                     }
                 }
+                waitForCompat(activeBridgeProc, 1_500L)
                 val code = runCatching { activeBridgeProc.exitValue() }.getOrNull()
-                if (code != null) {
-                    logs.append("OpenRung-WSS", LogLevel.WARN, "WSS bridge exited (code=$code, last=${lastWssLine.take(140)})")
-                }
+                logs.append("OpenRung-WSS", LogLevel.WARN, "WSS bridge exited (code=${code ?: "still-running"}, last=${lastWssLine.take(140)})")
             }
         } else {
             waitForCompat(activeBridgeProc, 2_000L)

@@ -383,6 +383,7 @@ fun ProtonDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                                 bridgeType = protonChain,
                                 settings = app.chainBridgeSettings,
                                 onUpdate = { block -> holder.updateChainBridgeSettings(block) },
+                                savedProfiles = state.persisted.profiles,
                             )
                         }
                         HorizontalDivider()

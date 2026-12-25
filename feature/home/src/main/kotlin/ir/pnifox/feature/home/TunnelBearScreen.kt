@@ -145,11 +145,14 @@ private data class TunnelBearAuxState(
 @HiltViewModel
 class TunnelBearViewModel @Inject constructor(
     private val prefs: PreferencesRepository,
+    private val dataRepo: ir.pnifox.core.database.PnifoxDataRepository,
     private val vpnController: VpnController,
     private val processManager: NativeProcessManager,
     private val binaryRegistry: NativeBinaryRegistry,
     private val logRingBuffer: LogRingBuffer,
 ) : ViewModel() {
+    val savedProfiles: StateFlow<List<ir.pnifox.core.model.ProxyProfile>> = dataRepo.observeProfiles()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val auxFlow = MutableStateFlow(TunnelBearAuxState())
 
     private val trafficFlow = combine(
@@ -1007,10 +1010,12 @@ fun TunnelBearRoute(
                     )
                     if (!app.tunnelBearTransportMode.equals("direct", ignoreCase = true)) {
                         Spacer(Modifier.height(10.dp))
+                        val savedProfiles by viewModel.savedProfiles.collectAsStateWithLifecycle()
                         ChainBridgeSettingsCard(
                             bridgeType = app.tunnelBearTransportMode,
                             settings = app.chainBridgeSettings,
                             onUpdate = { block -> viewModel.updateChainBridgeSettings(block) },
+                            savedProfiles = savedProfiles,
                         )
                     }
                 }

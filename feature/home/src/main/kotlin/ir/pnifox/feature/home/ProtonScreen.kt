@@ -127,11 +127,14 @@ private data class ProtonAuxState(
 @HiltViewModel
 class ProtonViewModel @Inject constructor(
     private val prefs: PreferencesRepository,
+    private val dataRepo: ir.pnifox.core.database.PnifoxDataRepository,
     private val vpnController: VpnController,
     private val processManager: NativeProcessManager,
     private val binaryRegistry: NativeBinaryRegistry,
     private val logRingBuffer: LogRingBuffer,
 ) : ViewModel() {
+    val savedProfiles: StateFlow<List<ir.pnifox.core.model.ProxyProfile>> = dataRepo.observeProfiles()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val auxFlow = MutableStateFlow(ProtonAuxState())
 
     private val trafficFlow = combine(
@@ -639,10 +642,12 @@ fun ProtonRoute(
                                 onSelect = { viewModel.setProtonChain(it) },
                             )
                             if (pChain != "direct") {
+                                val savedProfiles by viewModel.savedProfiles.collectAsStateWithLifecycle()
                                 ChainBridgeSettingsCard(
                                     bridgeType = pChain,
                                     settings = app.chainBridgeSettings,
                                     onUpdate = { block -> viewModel.updateChainBridgeSettings(block) },
+                                    savedProfiles = savedProfiles,
                                 )
                             }
                             HorizontalDivider()

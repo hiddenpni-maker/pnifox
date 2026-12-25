@@ -519,6 +519,8 @@ data class ChainBridgeSettings(
     val warpPsiphonFallback: Boolean = true,
     val warpMimEnabled: Boolean = false,
     val warpMimEndpoint: String = "",
+    val warpSavedProfileId: String = "",
+    val warpSavedProfileName: String = "",
     val openRungManualMode: Boolean = false,
     val openRungMode: String = "auto",
     val openRungCountry: String = "AUTO",

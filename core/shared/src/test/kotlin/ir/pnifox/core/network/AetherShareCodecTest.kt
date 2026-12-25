@@ -80,4 +80,58 @@ class AetherShareCodecTest {
         assertNull(ShareLinkParser.decodeAetherSharePayload("aether://not_valid_base64!!!#bad"))
         assertTrue(ShareLinkParser.parseBatch("aether://#").isEmpty())
     }
+
+    @Test
+    fun `compact v2 aether URI is dramatically shorter and filters non-pure-WARP configs for Hop-1`() {
+        val pureWarp = AetherSettings(
+            protocol = AetherProtocol.MASQUE,
+            masqueTransport = MasqueTransport.HTTP2,
+            endpointIp = "162.159.198.2",
+            endpointPort = 443,
+            sni = "speed.cloudflare.com",
+            fragmentEnabled = true,
+            fragmentSizeBytes = "12-24",
+            fragmentDelayMs = "6-10",
+            psiphonEnabled = false,
+            torEnabled = false,
+        )
+        val uri = ShareLinkParser.encodeAetherShareUri(pureWarp, AppSettings(), "Irancell WARP")
+        assertTrue("Expected compact aether:// URI (< 220 chars), got ${uri.length}: $uri", uri.length < 220)
+
+        val pureProfile = ShareLinkParser.parseBatch(uri).single()
+        val psiphonUri = ShareLinkParser.encodeAetherShareUri(
+            pureWarp.copy(psiphonEnabled = true, psiphonMode = PsiphonChainMode.WARP_TO_PSIPHON),
+            AppSettings(activePreset = OneTapPreset.WARP_TO_PSIPHON),
+            "WARP+Psiphon",
+        )
+        val psiphonProfile = ShareLinkParser.parseBatch(psiphonUri).single()
+        val torUri = ShareLinkParser.encodeAetherShareUri(
+            pureWarp.copy(torEnabled = true),
+            AppSettings(activePreset = OneTapPreset.WARP_TO_TOR),
+            "WARP+Tor",
+        )
+        val torProfile = ShareLinkParser.parseBatch(torUri).single()
+
+        val eligible = ir.pnifox.core.vpn.ChainBridgeArgBuilder.filterEligibleWarpProfiles(
+            listOf(pureProfile, psiphonProfile, torProfile),
+        )
+        assertEquals(1, eligible.size)
+        assertEquals("Irancell WARP", eligible.first().first.name)
+
+        val applied = ir.pnifox.core.vpn.ChainBridgeArgBuilder.applySavedAetherToWarpBridge(
+            eligible.first().first,
+            eligible.first().second,
+            ir.pnifox.core.model.ChainBridgeSettings(),
+        )
+        assertTrue(applied.warpManualMode)
+        assertEquals("h2", applied.warpMasqueTransport)
+        assertEquals("162.159.198.2:443", applied.warpEndpoint)
+        assertEquals("speed.cloudflare.com", applied.warpSni)
+        assertEquals(12, applied.warpFragMin)
+        assertEquals(24, applied.warpFragMax)
+        assertEquals(6, applied.warpFragDelayMs)
+        assertFalse(applied.warpPsiphonFallback)
+        assertFalse(applied.warpAutopilot)
+        assertEquals("Irancell WARP", applied.warpSavedProfileName)
+    }
 }

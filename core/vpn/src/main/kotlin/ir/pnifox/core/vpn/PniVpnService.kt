@@ -1097,11 +1097,12 @@ class PniVpnService : VpnService() {
                 while (isActive && !userRequestedStop) {
                     delay(1500L)
                     if (!processManager.isPrimaryDaemonAlive() && !userRequestedStop) {
+                        val deadWho = processManager.describeDeadDaemon()
                         if (autoReconnectEnabled) {
-                            logs.append("Watchdog", LogLevel.WARN, "Native core process exited unexpectedly — scheduling auto-reconnect...")
-                            scheduleAutoReconnect("Native core exited", delayMs = 2500L)
+                            logs.append("Watchdog", LogLevel.WARN, "Native core process exited unexpectedly ($deadWho) — scheduling auto-reconnect...")
+                            scheduleAutoReconnect("Native core exited ($deadWho)", delayMs = 2500L)
                         } else {
-                            logs.append("Watchdog", LogLevel.ERROR, "Native core process exited unexpectedly (auto-reconnect disabled) — tearing down TUN.")
+                            logs.append("Watchdog", LogLevel.ERROR, "Native core process exited unexpectedly ($deadWho, auto-reconnect disabled) — tearing down TUN.")
                             vpnStateHolder.updateState(
                                 TunnelState.Error(
                                     activeSectionState,

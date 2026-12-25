@@ -52,6 +52,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import ir.pnifox.core.model.ChainBridgeSettings
+import ir.pnifox.core.model.ProxyProfile
+import ir.pnifox.core.vpn.ChainBridgeArgBuilder
 import ir.pnifox.core.ui.PnifoxBadgePill
 import ir.pnifox.core.ui.tr
 import ir.pnifox.core.vpn.JvmCdnScanner
@@ -226,11 +228,15 @@ fun ChainBridgeSettingsCard(
     bridgeType: String, // "warp" or "openrung"
     settings: ChainBridgeSettings,
     onUpdate: ((ChainBridgeSettings) -> ChainBridgeSettings) -> Unit,
+    savedProfiles: List<ProxyProfile> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     val isWarp = bridgeType.equals("warp", ignoreCase = true)
     val isManual = if (isWarp) settings.warpManualMode else settings.openRungManualMode
     var expanded by remember(bridgeType) { mutableStateOf(isManual) }
+    val eligibleWarpProfiles = remember(savedProfiles, isWarp) {
+        if (isWarp) ChainBridgeArgBuilder.filterEligibleWarpProfiles(savedProfiles) else emptyList()
+    }
 
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -274,7 +280,11 @@ fun ChainBridgeSettingsCard(
                     )
                 }
                 PnifoxBadgePill(
-                    if (isManual) tr("Manual", "دستی") else tr("Auto", "خودکار"),
+                    when {
+                        isWarp && isManual && settings.warpSavedProfileName.isNotBlank() -> settings.warpSavedProfileName.take(18)
+                        isManual -> tr("Manual", "دستی")
+                        else -> tr("Auto", "خودکار")
+                    },
                 )
                 Spacer(Modifier.width(4.dp))
                 Icon(
@@ -307,11 +317,69 @@ fun ChainBridgeSettingsCard(
                         onSelect = { chosen ->
                             val manual = chosen == "manual"
                             onUpdate {
-                                if (isWarp) it.copy(warpManualMode = manual)
-                                else it.copy(openRungManualMode = manual)
+                                if (isWarp) {
+                                    if (!manual) it.copy(warpManualMode = false, warpSavedProfileId = "", warpSavedProfileName = "")
+                                    else it.copy(warpManualMode = true)
+                                } else {
+                                    it.copy(openRungManualMode = manual)
+                                }
                             }
                         },
                     )
+
+                    if (isWarp) {
+                        val noneLabel = tr("None (Use Auto / Manual above)", "بدون کانفیگ ذخیره شده (تنظیمات بالا)")
+                        val noneSubtitle = tr("Manual or Auto defaults", "استفاده از حالت خودکار یا دستی")
+                        val autoScanLabel = tr("Auto Scan", "اسکن خودکار")
+                        val savedOptions = remember(eligibleWarpProfiles, noneLabel, noneSubtitle, autoScanLabel) {
+                            listOf(
+                                DropdownOption(
+                                    id = "",
+                                    label = noneLabel,
+                                    subtitle = noneSubtitle,
+                                ),
+                            ) + eligibleWarpProfiles.map { (prof, payload) ->
+                                val epDesc = if (payload.endpointIp.isNotBlank()) "${payload.endpointIp}:${payload.endpointPort}" else autoScanLabel
+                                DropdownOption(
+                                    id = prof.id,
+                                    label = prof.name,
+                                    subtitle = "MASQUE ${payload.masqueTransport.name} • $epDesc",
+                                )
+                            }
+                        }
+                        PnifoxListDropdown(
+                            label = tr("Use Saved AETHER WARP Config (Servers)", "استفاده از کانفیگ WARP ذخیره شده (بخش سرورها)"),
+                            selectedId = if (isManual && eligibleWarpProfiles.any { it.first.id == settings.warpSavedProfileId }) settings.warpSavedProfileId else "",
+                            options = savedOptions,
+                            onSelect = { chosenId ->
+                                if (chosenId.isBlank()) {
+                                    onUpdate { it.copy(warpSavedProfileId = "", warpSavedProfileName = "") }
+                                } else {
+                                    val match = eligibleWarpProfiles.firstOrNull { it.first.id == chosenId }
+                                    if (match != null) {
+                                        onUpdate { cur ->
+                                            ChainBridgeArgBuilder.applySavedAetherToWarpBridge(match.first, match.second, cur)
+                                        }
+                                    }
+                                }
+                            },
+                        )
+                        Text(
+                            text = if (eligibleWarpProfiles.isEmpty()) {
+                                tr(
+                                    "No pure WARP/MASQUE configs saved in Servers yet (Psiphon/Tor chained configs are excluded to prevent chain bugs).",
+                                    "هنوز کانفیگ WARP خالصی در بخش سرورها ذخیره نشده (کانفیگ‌های دارای سایفون یا تور برای جلوگیری از باگ زنجیره نمایش داده نمی‌شوند).",
+                                )
+                            } else {
+                                tr(
+                                    "Only pure WARP/MASQUE configs are listed (Psiphon/Tor configs are safely filtered out).",
+                                    "فقط کانفیگ‌های WARP/MASQUE خالص لیست شده‌اند (کانفیگ‌های سایفون و تور برای جلوگیری از باگ حذف شده‌اند).",
+                                )
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
 
                     if (!isManual) {
                         Text(
