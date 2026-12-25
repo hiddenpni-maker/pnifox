@@ -91,7 +91,8 @@ class PniVpnService : VpnService() {
         teardownAndStop(keepErrorState = true)
     }
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + serviceExceptionHandler)
-    private var tunInterface: ParcelFileDescriptor? = null
+    @Volatile private var tunInterface: ParcelFileDescriptor? = null
+    @Volatile private var lastUnderlyingNetwork: Network? = null
     private var tProxyService: TProxyService? = null
     private var tcpOnlySanitizer: TcpOnlySocks5Sanitizer? = null
     private var connectJob: Job? = null
@@ -116,9 +117,12 @@ class PniVpnService : VpnService() {
 
     private val underlyingNetworkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            val isNew = physicalNetworks.add(network)
+            physicalNetworks.add(network)
             val prevOnline = hasPhysicalInternet
             hasPhysicalInternet = true
+            if (!userRequestedStop) {
+                syncUnderlyingNetworks()
+            }
             if (!::vpnStateHolder.isInitialized || userRequestedStop || !autoReconnectEnabled) return
             val state = vpnStateHolder.tunnelState.value
             val isActiveOrWaiting = state is TunnelState.Connected || state is TunnelState.Error
@@ -134,6 +138,9 @@ class PniVpnService : VpnService() {
 
         override fun onLost(network: Network) {
             physicalNetworks.remove(network)
+            if (!userRequestedStop) {
+                syncUnderlyingNetworks(force = true)
+            }
             if (physicalNetworks.isEmpty()) {
                 hasPhysicalInternet = false
                 if (!userRequestedStop && autoReconnectEnabled && ::vpnStateHolder.isInitialized) {
@@ -268,6 +275,7 @@ class PniVpnService : VpnService() {
                 runCatching { processManager.stopAll() }
                 runCatching { tunInterface?.close() }
                 tunInterface = null
+                lastUnderlyingNetwork = null
                 delay(300L)
             }
 
@@ -902,7 +910,10 @@ class PniVpnService : VpnService() {
             }
         }
 
-        builder.establish()
+        builder.establish()?.also {
+            lastUnderlyingNetwork = null
+            applyUnderlyingNetworks(force = true)
+        }
     }.onFailure { err ->
         if (::logs.isInitialized) {
             logs.append(
@@ -912,6 +923,59 @@ class PniVpnService : VpnService() {
             )
         }
     }.getOrNull()
+
+    private fun resolveActivePhysicalNetworks(): Array<Network>? {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return null
+        val candidates = LinkedHashSet<Network>()
+
+        // Prefer the system's current active non-VPN network when available.
+        cm.activeNetwork?.let { active ->
+            val caps = cm.getNetworkCapabilities(active)
+            if (caps != null &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            ) {
+                candidates.add(active)
+            }
+        }
+
+        // Fall back to tracked physical networks (Ethernet > Wi-Fi > Cellular).
+        val tracked = physicalNetworks.toList().filter { net ->
+            val caps = cm.getNetworkCapabilities(net)
+            caps != null &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+        }.sortedBy { net ->
+            val caps = cm.getNetworkCapabilities(net)
+            when {
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> 0
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> 1
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> 2
+                else -> 3
+            }
+        }
+        candidates.addAll(tracked)
+
+        // Bind to the single active physical transport so Android/OEM NetworkStatsService
+        // attributes proxied app traffic to each app instead of lumping it under pnifox,
+        // and accurately inherits cellular meteredness.
+        return candidates.firstOrNull()?.let { arrayOf(it) }
+    }
+
+    private fun syncUnderlyingNetworks(force: Boolean = false) {
+        if (tunInterface == null) return
+        applyUnderlyingNetworks(force = force)
+    }
+
+    private fun applyUnderlyingNetworks(force: Boolean = false) {
+        runCatching {
+            val underlying = resolveActivePhysicalNetworks()
+            val primary = underlying?.firstOrNull()
+            if (!force && primary == lastUnderlyingNetwork) return
+            lastUnderlyingNetwork = primary
+            setUnderlyingNetworks(underlying)
+        }
+    }
 
     private fun resolveCaptivePortalPackages(): Set<String> {
         val pkgs = linkedSetOf(
@@ -1190,6 +1254,7 @@ class PniVpnService : VpnService() {
         }
         runCatching { tunInterface?.close() }
         tunInterface = null
+        lastUnderlyingNetwork = null
         if (!keepErrorState && ::vpnStateHolder.isInitialized) {
             vpnStateHolder.updateState(TunnelState.Disconnected)
         }
