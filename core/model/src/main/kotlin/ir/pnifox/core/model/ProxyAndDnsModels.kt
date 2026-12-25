@@ -240,6 +240,154 @@ enum class AccentColorPref(val colorHex: Long, val labelEn: String, val labelFa:
 }
 
 @Serializable
+enum class ThemePresetPref(
+    val labelEn: String,
+    val labelFa: String,
+    val preferLight: Boolean,
+    val bgHex: Long,
+    val cardHex: Long,
+    val drawerHex: Long,
+    val borderHex: Long,
+    val iconHex: Long,
+    val defaultAccent: AccentColorPref,
+) {
+    MIDNIGHT_OCEAN(
+        labelEn = "Midnight Ocean",
+        labelFa = "آبی شب",
+        preferLight = false,
+        bgHex = 0xFF101319,
+        cardHex = 0xFF1A212E,
+        drawerHex = 0xFF131821,
+        borderHex = 0xFF2C3545,
+        iconHex = 0xFF32D5EE,
+        defaultAccent = AccentColorPref.SPATIAL_BLUE,
+    ),
+    FOX_AMBER(
+        labelEn = "Fox Amber",
+        labelFa = "کهربایی روباه",
+        preferLight = false,
+        bgHex = 0xFF16110D,
+        cardHex = 0xFF241B14,
+        drawerHex = 0xFF1C140E,
+        borderHex = 0xFF473323,
+        iconHex = 0xFFF59E0B,
+        defaultAccent = AccentColorPref.FOX_ORANGE,
+    ),
+    AMOLED_OBSIDIAN(
+        labelEn = "AMOLED Black",
+        labelFa = "مشکی OLED",
+        preferLight = false,
+        bgHex = 0xFF000000,
+        cardHex = 0xFF101318,
+        drawerHex = 0xFF080A0D,
+        borderHex = 0xFF232833,
+        iconHex = 0xFF38BDF8,
+        defaultAccent = AccentColorPref.TEAL,
+    ),
+    EMERALD_MATRIX(
+        labelEn = "Emerald Forest",
+        labelFa = "سبز زمردی",
+        preferLight = false,
+        bgHex = 0xFF091410,
+        cardHex = 0xFF11241D,
+        drawerHex = 0xFF0C1A15,
+        borderHex = 0xFF1F4235,
+        iconHex = 0xFF34D399,
+        defaultAccent = AccentColorPref.EMERALD,
+    ),
+    CYBER_VIOLET(
+        labelEn = "Cyber Violet",
+        labelFa = "بنفش سایبری",
+        preferLight = false,
+        bgHex = 0xFF120E1D,
+        cardHex = 0xFF1E1733,
+        drawerHex = 0xFF161026,
+        borderHex = 0xFF382A5C,
+        iconHex = 0xFFC084FC,
+        defaultAccent = AccentColorPref.VIOLET,
+    ),
+    CRIMSON_NIGHT(
+        labelEn = "Crimson Night",
+        labelFa = "قرمز شب",
+        preferLight = false,
+        bgHex = 0xFF170D11,
+        cardHex = 0xFF26151C,
+        drawerHex = 0xFF1D1015,
+        borderHex = 0xFF4A2533,
+        iconHex = 0xFFFB7185,
+        defaultAccent = AccentColorPref.CRIMSON_MAKIMA,
+    ),
+    SNOW_FROST(
+        labelEn = "Snow Frost",
+        labelFa = "سفید برفی",
+        preferLight = true,
+        bgHex = 0xFFF3F6FB,
+        cardHex = 0xFFFFFFFF,
+        drawerHex = 0xFFE9EFF8,
+        borderHex = 0xFFD0DAE8,
+        iconHex = 0xFF2563EB,
+        defaultAccent = AccentColorPref.SPATIAL_BLUE,
+    ),
+    WARM_SAND(
+        labelEn = "Warm Sand",
+        labelFa = "شنی روشن",
+        preferLight = true,
+        bgHex = 0xFFF6F1E7,
+        cardHex = 0xFFFFFDF9,
+        drawerHex = 0xFFEDE4D5,
+        borderHex = 0xFFD9CBB6,
+        iconHex = 0xFFD97706,
+        defaultAccent = AccentColorPref.FOX_ORANGE,
+    ),
+}
+
+@Serializable
+enum class BackgroundPatternPref(val labelEn: String, val labelFa: String) {
+    SOLID("Solid", "ساده"),
+    SOFT_GRADIENT("Aurora Glow", "گرادینت نوری"),
+    SUBTLE_GRID("Tech Grid", "شبکه مدرن"),
+    DOT_MATRIX("Dot Matrix", "نقطه‌ای"),
+}
+
+@Serializable
+data class CustomThemePalette(
+    val preset: ThemePresetPref = ThemePresetPref.MIDNIGHT_OCEAN,
+    val pattern: BackgroundPatternPref = BackgroundPatternPref.SOFT_GRADIENT,
+    val customBgHex: Long = 0L,
+    val customCardHex: Long = 0L,
+    val customDrawerHex: Long = 0L,
+    val customIconHex: Long = 0L,
+    val customBorderHex: Long = 0L,
+) {
+    val hasCustomOverrides: Boolean
+        get() = customBgHex != 0L || customCardHex != 0L || customDrawerHex != 0L ||
+            customIconHex != 0L || customBorderHex != 0L
+}
+
+object ThemeSwatchesCatalog {
+    val backgroundSwatches = listOf(
+        0xFF000000, 0xFF101319, 0xFF0B1220, 0xFF16110D, 0xFF091410,
+        0xFF120E1D, 0xFF170D11, 0xFF18181B, 0xFFF3F6FB, 0xFFF6F1E7, 0xFFECFDF5,
+    )
+    val cardSwatches = listOf(
+        0xFF101318, 0xFF1A212E, 0xFF162033, 0xFF241B14, 0xFF11241D,
+        0xFF1E1733, 0xFF26151C, 0xFF27272A, 0xFFFFFFFF, 0xFFFFFDF9, 0xFFE2E8F0,
+    )
+    val drawerSwatches = listOf(
+        0xFF080A0D, 0xFF131821, 0xFF0F172A, 0xFF1C140E, 0xFF0C1A15,
+        0xFF161026, 0xFF1D1015, 0xFF1F1F23, 0xFFE9EFF8, 0xFFEDE4D5,
+    )
+    val iconSwatches = listOf(
+        0xFF32D5EE, 0xFF278CFF, 0xFF34D399, 0xFFF59E0B, 0xFFC084FC,
+        0xFFFB7185, 0xFFF4F6FA, 0xFF94A3B8, 0xFF0F172A, 0xFFEA580C,
+    )
+    val borderSwatches = listOf(
+        0xFF232833, 0xFF2C3545, 0xFF3B82F6, 0xFF473323, 0xFF1F4235,
+        0xFF382A5C, 0xFF4A2533, 0xFFF59E0B, 0xFF34D399, 0xFFD0DAE8,
+    )
+}
+
+@Serializable
 data class AppSettings(
     val language: AppLanguage = AppLanguage.ENGLISH,
     val activeSection: ActiveSectionEngine = ActiveSectionEngine.AETHER,
@@ -251,6 +399,7 @@ data class AppSettings(
     val activeProfileId: String? = null,
     val themeMode: ThemeModePref = ThemeModePref.DARK,
     val accentColor: AccentColorPref = AccentColorPref.SPATIAL_BLUE,
+    val themePalette: CustomThemePalette = CustomThemePalette(),
     val chainProxies: Boolean = false,
     val localDns: String = "1.1.1.1",
     val antiSanctionDns: String = "178.22.122.100",
@@ -278,6 +427,7 @@ data class AppSettings(
     val lastDismissedUpdateTag: String = "",
     val geoAssetsLastUpdatedLabel: String = "Chocolate4U Geo Assets ready",
     val firefoxIrancellBridgeEnabled: Boolean = false,
+    val firefoxBridgeMode: String = "",
     val pnifoxCoreAutoPilot: Boolean = true,
     val pnifoxCoreTlsRecordSplit: Boolean = true,
     val pnifoxCorePrewarmTtlSec: Int = 9,
@@ -295,6 +445,7 @@ data class AppSettings(
     val tunnelBearServerId: String = "",
     val tunnelBearTransportMode: String = "openrung",
     val tunnelBearProtocolOverride: String = "auto",
+    val chainBridgeSettings: ChainBridgeSettings = ChainBridgeSettings(),
 ) {
     fun effectiveDnsFor(section: ActiveSectionEngine): String {
         val override = perEngineDnsOverrides[section.name]?.trim().orEmpty()
@@ -304,4 +455,73 @@ data class AppSettings(
 
     fun effectiveDnsIpFor(section: ActiveSectionEngine): String =
         GlobalDnsCatalog.toPlainIp(effectiveDnsFor(section), fallback = "1.1.1.1")
+
+    fun effectiveFirefoxBridgeMode(): String = when (firefoxBridgeMode.trim().lowercase()) {
+        "warp", "aether" -> "warp"
+        "openrung" -> "openrung"
+        "direct", "off", "none" -> "direct"
+        else -> if (firefoxIrancellBridgeEnabled) "warp" else "direct"
+    }
+
+    fun effectiveProtonProtocol(): String = when (protonTransportMode.trim().lowercase()) {
+        "warp-wg", "warp", "wg-openrung", "wg-direct", "wireguard" -> "wg"
+        else -> "stealth"
+    }
+
+    fun effectiveProtonChain(): String = when (protonTransportMode.trim().lowercase()) {
+        "warp-wg", "warp", "stealth-warp" -> "warp"
+        "stealth", "wg-direct", "wireguard" -> "direct"
+        else -> "openrung"
+    }
+
+    companion object {
+        fun combineProtonTransportMode(protocol: String, chain: String): String {
+            val proto = if (protocol.trim().lowercase() in setOf("wg", "wireguard")) "wg" else "stealth"
+            val ch = when (chain.trim().lowercase()) {
+                "warp" -> "warp"
+                "direct" -> "direct"
+                else -> "openrung"
+            }
+            return when {
+                proto == "wg" && ch == "warp" -> "warp-wg"
+                proto == "wg" && ch == "openrung" -> "wg-openrung"
+                proto == "wg" && ch == "direct" -> "wg-direct"
+                proto == "stealth" && ch == "warp" -> "stealth-warp"
+                proto == "stealth" && ch == "direct" -> "stealth"
+                else -> "stealth-openrung"
+            }
+        }
+
+        fun normalizeProtonTransportMode(mode: String): String = when (mode.trim().lowercase()) {
+            "warp-wg", "warp" -> "warp-wg"
+            "wg-openrung" -> "wg-openrung"
+            "wg-direct", "wireguard" -> "wg-direct"
+            "stealth-warp" -> "stealth-warp"
+            "stealth" -> "stealth"
+            else -> "stealth-openrung"
+        }
+    }
 }
+
+@Serializable
+data class ChainBridgeSettings(
+    val warpManualMode: Boolean = false,
+    val warpMasqueTransport: String = "auto",
+    val warpEndpoint: String = "",
+    val warpSni: String = "",
+    val warpStunPreamble: Boolean = true,
+    val warpAutopilot: Boolean = true,
+    val warpTlsRecordSplit: Boolean = true,
+    val warpFragment: Boolean = true,
+    val warpFragMin: Int = 12,
+    val warpFragMax: Int = 36,
+    val warpFragDelayMs: Int = 8,
+    val warpPsiphonFallback: Boolean = true,
+    val warpMimEnabled: Boolean = false,
+    val warpMimEndpoint: String = "",
+    val openRungManualMode: Boolean = false,
+    val openRungMode: String = "auto",
+    val openRungCountry: String = "AUTO",
+    val openRungRelayId: String = "",
+    val openRungBrokerUrl: String = "",
+)

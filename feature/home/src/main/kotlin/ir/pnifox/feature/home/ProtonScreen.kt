@@ -141,9 +141,9 @@ class ProtonViewModel @Inject constructor(
         val bins = binaryRegistry.inspectAll()
         val hasProton = bins.any { it.binary == NativeBinaryId.PROTON && it.isAvailable }
         val hasSingBox = bins.any { it.binary == NativeBinaryId.SING_BOX && it.isAvailable }
-        val ok = when (app.protonTransportMode.lowercase()) {
-            "warp-wg", "warp" -> hasProton && hasSingBox && bins.any { it.binary == NativeBinaryId.PNIFOX_CORE && it.isAvailable }
-            "stealth" -> hasProton && hasSingBox
+        val ok = when (app.effectiveProtonChain()) {
+            "warp" -> hasProton && hasSingBox && bins.any { it.binary == NativeBinaryId.PNIFOX_CORE && it.isAvailable }
+            "direct" -> hasProton && hasSingBox
             else -> hasProton && hasSingBox &&
                 bins.any { it.binary == NativeBinaryId.OPENRUNG && it.isAvailable } &&
                 bins.any { it.binary == NativeBinaryId.XRAY && it.isAvailable }
@@ -243,13 +243,31 @@ class ProtonViewModel @Inject constructor(
     }
 
     fun setTransportMode(mode: String) {
-        val clean = when (mode.trim().lowercase()) {
-            "warp-wg" -> "warp-wg"
-            "stealth-openrung" -> "stealth-openrung"
-            else -> "stealth"
-        }
+        val clean = AppSettings.normalizeProtonTransportMode(mode)
         viewModelScope.launch {
             prefs.updateAppSettings { it.copy(protonTransportMode = clean) }
+        }
+    }
+
+    fun setProtonProtocol(protocol: String) {
+        viewModelScope.launch {
+            prefs.updateAppSettings {
+                it.copy(protonTransportMode = AppSettings.combineProtonTransportMode(protocol, it.effectiveProtonChain()))
+            }
+        }
+    }
+
+    fun setProtonChain(chain: String) {
+        viewModelScope.launch {
+            prefs.updateAppSettings {
+                it.copy(protonTransportMode = AppSettings.combineProtonTransportMode(it.effectiveProtonProtocol(), chain))
+            }
+        }
+    }
+
+    fun updateChainBridgeSettings(block: (ir.pnifox.core.model.ChainBridgeSettings) -> ir.pnifox.core.model.ChainBridgeSettings) {
+        viewModelScope.launch {
+            prefs.updateAppSettings { it.copy(chainBridgeSettings = block(it.chainBridgeSettings)) }
         }
     }
 
@@ -332,7 +350,13 @@ fun ProtonRoute(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            PnifoxBadgePill(tr("WARP UDP → Proton WireGuard", "لایه ۲: WARP UDP ← Proton WG"))
+                            val pProtoLabel = if (app.effectiveProtonProtocol() == "wg") "WireGuard" else "Stealth"
+                            val pHeroBadge = when (app.effectiveProtonChain()) {
+                                "warp" -> tr("WARP → Proton $pProtoLabel", "WARP ← Proton $pProtoLabel")
+                                "direct" -> tr("Direct Proton $pProtoLabel", "Proton $pProtoLabel مستقیم")
+                                else -> tr("OpenRung → Proton $pProtoLabel", "OpenRung ← Proton $pProtoLabel")
+                            }
+                            PnifoxBadgePill(pHeroBadge)
                             PnifoxBadgePill(
                                 text = if (state.coresReady) tr("Cores Ready", "هسته‌ها آماده") else tr("Core Missing", "هسته ناقص"),
                             )
@@ -558,22 +582,55 @@ fun ProtonRoute(
                                     fontWeight = FontWeight.Bold,
                                 )
                             }
-                            val pMode = app.protonTransportMode.trim().lowercase()
+                            val pProto = app.effectiveProtonProtocol()
+                            val pChain = app.effectiveProtonChain()
+                            Text(
+                                text = tr("Transport Protocol", "پروتکل / ترنسپورت"),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 listOf(
-                                    Triple("stealth-openrung", "Stealth via OpenRung", "Stealth OpenRung"),
-                                    Triple("stealth", "Stealth Direct (No WARP)", "Stealth Direct"),
-                                    Triple("warp-wg", "WARP UDP -> WG", "WARP -> WG"),
+                                    Triple("stealth", "Stealth (TLS 443)", "Stealth (TLS 443)"),
+                                    Triple("wg", "WireGuard (UDP)", "WireGuard (UDP)"),
                                 ).forEach { (id, en, fa) ->
                                     FilterChip(
-                                        selected = pMode == id || (id == "stealth-openrung" && pMode !in setOf("warp-wg", "stealth")),
-                                        onClick = { viewModel.setTransportMode(id) },
-                                        label = { Text(tr(en, fa), maxLines = 1) },
+                                        selected = pProto == id,
+                                        onClick = { viewModel.setProtonProtocol(id) },
+                                        label = { Text(tr(en, fa), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     )
                                 }
+                            }
+                            Text(
+                                text = tr("Chain / Upstream Bridge (Hop 1)", "چین / پل عبوری (لایه اول)"),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                listOf(
+                                    Triple("openrung", "OpenRung", "OpenRung"),
+                                    Triple("warp", "WARP / MASQUE", "WARP / MASQUE"),
+                                    Triple("direct", "Direct", "مستقیم"),
+                                ).forEach { (id, en, fa) ->
+                                    FilterChip(
+                                        selected = pChain == id,
+                                        onClick = { viewModel.setProtonChain(id) },
+                                        label = { Text(tr(en, fa), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    )
+                                }
+                            }
+                            if (pChain != "direct") {
+                                ChainBridgeSettingsCard(
+                                    bridgeType = pChain,
+                                    settings = app.chainBridgeSettings,
+                                    onUpdate = { block -> viewModel.updateChainBridgeSettings(block) },
+                                )
                             }
                             HorizontalDivider()
                             val countries = remember(state.accountStatus.countries) {

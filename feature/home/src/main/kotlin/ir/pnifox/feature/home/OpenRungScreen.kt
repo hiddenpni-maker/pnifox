@@ -372,7 +372,7 @@ fun OpenRungRoute(viewModel: OpenRungViewModel = hiltViewModel()) {
                                             height = 14.dp,
                                         )
                                     },
-                                    label = { Text(label, maxLines = 1) },
+                                    label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 )
                             }
                         }
@@ -391,7 +391,7 @@ fun OpenRungRoute(viewModel: OpenRungViewModel = hiltViewModel()) {
                                 FilterChip(
                                     selected = app.openRungTransportMode.equals(mode, ignoreCase = true),
                                     onClick = { viewModel.updateApp { it.copy(openRungTransportMode = mode) } },
-                                    label = { Text(label, maxLines = 1) },
+                                    label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 )
                             }
                         }

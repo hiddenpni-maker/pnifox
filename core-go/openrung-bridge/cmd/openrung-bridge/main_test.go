@@ -104,3 +104,21 @@ func TestBuildXrayConfigPoolRoundRobin(t *testing.T) {
 		t.Fatalf("expected pooled outbound tags")
 	}
 }
+
+func TestBuildWSSBrokerURLsExcludesUnboundFronts(t *testing.T) {
+	candidates := brokerapi.BrokerCandidates("")
+	urls := buildWSSBrokerURLs("https://broker.openrung.org", candidates.URLs)
+	if len(urls) == 0 {
+		t.Fatalf("expected at least one exact-TLS broker URL")
+	}
+	seen := make(map[string]bool, len(urls))
+	for _, u := range urls {
+		if brokerapi.EndpointUnboundBrokerFront(u) {
+			t.Fatalf("unbound broker front %q must not be included for WSS tickets", u)
+		}
+		if seen[u] {
+			t.Fatalf("duplicate broker URL %q", u)
+		}
+		seen[u] = true
+	}
+}

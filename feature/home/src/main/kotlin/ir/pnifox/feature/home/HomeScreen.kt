@@ -416,7 +416,7 @@ fun HomeRoute(
                                         ) {
                                             Icon(Icons.Rounded.Clear, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(14.dp))
                                             Spacer(Modifier.width(4.dp))
-                                            Text(tr("Clear IP", "حذف IP دستی"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error, maxLines = 1)
+                                            Text(tr("Clear IP", "حذف IP دستی"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                 }
@@ -531,7 +531,7 @@ fun HomeRoute(
                                     Text(
                                         text = if (state.isRegisteringKeys) tr("Wait...", "صبر...") else tr("Create Key", "ساخت کلید"),
                                         style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
@@ -747,7 +747,7 @@ fun HomeRoute(
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
                             softWrap = false,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
@@ -799,7 +799,7 @@ fun HomeRoute(
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                         color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
@@ -1117,7 +1117,7 @@ fun HomeRoute(
                                     ) {
                                         PnifoxCountryFlag(locationOrCode = activeRegion.code, width = 20.dp, height = 14.dp)
                                         Spacer(Modifier.width(6.dp))
-                                        Text(if (isFa) activeRegion.nameFa else activeRegion.code, maxLines = 1)
+                                        Text(if (isFa) activeRegion.nameFa else activeRegion.code, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                             }
@@ -1433,11 +1433,11 @@ fun HomeRoute(
                                         if (sniScanning) {
                                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                                             Spacer(Modifier.width(8.dp))
-                                            Text(tr("Testing MASQUE SNIs...", "در حال تست SNIها..."), maxLines = 1)
+                                            Text(tr("Testing MASQUE SNIs...", "در حال تست SNIها..."), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         } else {
                                             Icon(Icons.Rounded.Radar, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(8.dp))
-                                            Text(tr("Auto-Test Best MASQUE SNI", "تست خودکار بهترین SNI"), maxLines = 1)
+                                            Text(tr("Auto-Test Best MASQUE SNI", "تست خودکار بهترین SNI"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                     if (sniStatusMsg != null) {
@@ -1467,7 +1467,7 @@ fun HomeRoute(
                                                             item.tlsOnlyReachable -> "${item.sni} ⚠ فقط TLS"
                                                             else -> "${item.sni} ✕"
                                                         }
-                                                        Text(tag, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                                        Text(tag, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                     },
                                                 )
                                             }
@@ -1529,7 +1529,7 @@ fun HomeRoute(
                                                 enabled = !state.isFetchingEch,
                                                 shape = RoundedCornerShape(10.dp),
                                             ) {
-                                                Text(if (state.isFetchingEch) tr("Fetching...", "دریافت...") else tr("Fetch ECH", "دریافت ECH"), maxLines = 1)
+                                                Text(if (state.isFetchingEch) tr("Fetching...", "دریافت...") else tr("Fetch ECH", "دریافت ECH"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                             if (state.aetherSettings.echBase64Override.isNotBlank()) {
                                                 PnifoxBadgePill(
@@ -1663,7 +1663,7 @@ private fun AetherTopBar(
             Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Telegram", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
-                Text(tr("TG", "تلگرام"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(tr("TG", "تلگرام"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Surface(

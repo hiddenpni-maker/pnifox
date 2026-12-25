@@ -12,6 +12,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.DatagramPacket
@@ -469,6 +470,53 @@ object IranInternetRadarEngine {
             .build()
     }
 
+    private val radarDohBootstrapClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .proxy(Proxy.NO_PROXY)
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(4, TimeUnit.SECONDS)
+            .callTimeout(5, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private fun antiPoisonDirectDns(): Dns = object : Dns {
+        override fun lookup(hostname: String): List<InetAddress> {
+            val sys = runCatching { Dns.SYSTEM.lookup(hostname) }.getOrDefault(emptyList())
+            val cleanSys = sys.filterNot { isPoisonedIranDnsIp(it.hostAddress) }
+            if (cleanSys.isNotEmpty()) return cleanSys
+
+            for (dohUrl in listOf(
+                "https://1.1.1.1/dns-query?name=$hostname&type=A",
+                "https://1.0.0.1/dns-query?name=$hostname&type=A",
+                "https://8.8.8.8/resolve?name=$hostname&type=A",
+            )) {
+                val resolved = runCatching {
+                    val req = Request.Builder()
+                        .url(dohUrl)
+                        .header("Accept", "application/dns-json")
+                        .build()
+                    radarDohBootstrapClient.newCall(req).execute().use { r ->
+                        if (!r.isSuccessful) return@use emptyList()
+                        val obj = json.parseToJsonElement(r.body?.string().orEmpty()) as? JsonObject ?: return@use emptyList()
+                        val answers = obj["Answer"] as? JsonArray ?: return@use emptyList()
+                        answers.mapNotNull { el ->
+                            val ans = el as? JsonObject ?: return@mapNotNull null
+                            val type = ans["type"]?.jsonPrimitive?.intOrNull
+                            val data = ans["data"]?.jsonPrimitive?.content?.trim()
+                            if (type == 1 && !data.isNullOrBlank() && !isPoisonedIranDnsIp(data)) {
+                                InetAddress.getByName(data)
+                            } else {
+                                null
+                            }
+                        }
+                    }
+                }.getOrDefault(emptyList())
+                if (resolved.isNotEmpty()) return resolved
+            }
+            return sys
+        }
+    }
+
     private fun buildHttpClient(socksPort: Int?, timeoutSec: Long): OkHttpClient {
         val builder = OkHttpClient.Builder()
             .connectTimeout(timeoutSec, TimeUnit.SECONDS)
@@ -479,6 +527,7 @@ object IranInternetRadarEngine {
             builder.proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", socksPort)))
         } else {
             builder.proxy(Proxy.NO_PROXY)
+            builder.dns(antiPoisonDirectDns())
         }
         return builder.build()
     }
@@ -542,6 +591,7 @@ object IranInternetRadarEngine {
                 (sslFactory.createSocket(raw, target.host, 443, true) as SSLSocket).use { ssl ->
                     val params = ssl.sslParameters
                     params.serverNames = listOf(SNIHostName(target.host))
+                    params.endpointIdentificationAlgorithm = "HTTPS"
                     ssl.sslParameters = params
                     ssl.startHandshake()
                 }
@@ -588,13 +638,22 @@ object IranInternetRadarEngine {
     }
 
     private fun checkDohReachable(directClient: OkHttpClient): Boolean {
-        val req = Request.Builder()
-            .url("https://1.1.1.1/dns-query?name=example.com&type=A")
-            .header("Accept", "application/dns-json")
-            .build()
-        return runCatching {
-            directClient.newCall(req).execute().use { it.isSuccessful }
-        }.getOrDefault(false)
+        val urls = listOf(
+            "https://1.1.1.1/dns-query?name=example.com&type=A",
+            "https://1.0.0.1/dns-query?name=example.com&type=A",
+            "https://8.8.8.8/resolve?name=example.com&type=A",
+        )
+        for (u in urls) {
+            val ok = runCatching {
+                val req = Request.Builder()
+                    .url(u)
+                    .header("Accept", "application/dns-json")
+                    .build()
+                directClient.newCall(req).execute().use { it.isSuccessful }
+            }.getOrDefault(false)
+            if (ok) return true
+        }
+        return false
     }
 
     private fun checkUdpDnsReachable(): Boolean {
@@ -606,17 +665,21 @@ object IranInternetRadarEngine {
             0x03, 'c'.code.toByte(), 'o'.code.toByte(), 'm'.code.toByte(),
             0x00, 0x00, 0x01, 0x00, 0x01,
         )
-        return runCatching {
-            DatagramSocket().use { sock ->
-                sock.soTimeout = 2_500
-                val dest = InetAddress.getByName("1.1.1.1")
-                sock.send(DatagramPacket(query, query.size, dest, 53))
-                val resp = ByteArray(512)
-                val packet = DatagramPacket(resp, resp.size)
-                sock.receive(packet)
-                packet.length >= 12 && resp[0] == 0x12.toByte() && resp[1] == 0x34.toByte()
-            }
-        }.getOrDefault(false)
+        for (resolver in listOf("1.1.1.1", "8.8.8.8")) {
+            val ok = runCatching {
+                DatagramSocket().use { sock ->
+                    sock.soTimeout = 2_200
+                    val dest = InetAddress.getByName(resolver)
+                    sock.send(DatagramPacket(query, query.size, dest, 53))
+                    val resp = ByteArray(512)
+                    val packet = DatagramPacket(resp, resp.size)
+                    sock.receive(packet)
+                    packet.length >= 12 && resp[0] == 0x12.toByte() && resp[1] == 0x34.toByte()
+                }
+            }.getOrDefault(false)
+            if (ok) return true
+        }
+        return false
     }
 
     fun isPoisonedIranDnsIp(ip: String?): Boolean {

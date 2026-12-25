@@ -68,10 +68,11 @@ fun ProtonDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
     val openRungReady = state.binaries.firstOrNull { it.name.startsWith("openrung-bridge") }?.available == true
     val xrayReady = state.binaries.firstOrNull { it.name.startsWith("xray") }?.available == true
     val sbReady = state.binaries.firstOrNull { it.name.startsWith("sing-box") }?.available == true
-    val protonMode = app.protonTransportMode.trim().lowercase().ifBlank { "stealth-openrung" }
-    val coresReady = bridgeReady && sbReady && when (protonMode) {
-        "warp-wg" -> warpReady
-        "stealth" -> true
+    val protonProto = app.effectiveProtonProtocol()
+    val protonChain = app.effectiveProtonChain()
+    val coresReady = bridgeReady && sbReady && when (protonChain) {
+        "warp" -> warpReady
+        "direct" -> true
         else -> openRungReady && xrayReady
     }
     val showTunHint = state.persisted.windowsTunnelMode == WindowsTunnelMode.SYSTEM_PROXY &&
@@ -110,10 +111,11 @@ fun ProtonDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            val modeBadge = when (protonMode) {
-                                "warp-wg" -> dtr("Proton VPN • 2-Layer WARP UDP → WG 51820", "پروتون VPN • لایه ۲: WARP UDP ← WG 51820")
-                                "stealth-openrung" -> dtr("Proton VPN • Stealth TLS 443 via OpenRung (No WARP)", "پروتون VPN • Stealth روی OpenRung (بدون WARP)")
-                                else -> dtr("Proton VPN • Direct Stealth TLS 443 (No WARP)", "پروتون VPN • Stealth مستقیم TLS 443 (بدون WARP)")
+                            val protoTitle = if (protonProto == "wg") "WireGuard" else "Stealth"
+                            val modeBadge = when (protonChain) {
+                                "warp" -> dtr("Proton VPN • WARP → $protoTitle", "پروتون VPN • WARP ← $protoTitle")
+                                "direct" -> dtr("Proton VPN • Direct $protoTitle", "پروتون VPN • $protoTitle مستقیم")
+                                else -> dtr("Proton VPN • OpenRung → $protoTitle", "پروتون VPN • OpenRung ← $protoTitle")
                             }
                             DesktopBadgePill(modeBadge)
                             DesktopBadgePill(
@@ -327,21 +329,53 @@ fun ProtonDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                                 fontWeight = FontWeight.Bold,
                             )
                         }
+                        Text(
+                            text = dtr("Transport Protocol", "پروتکل / ترنسپورت"),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             listOf(
-                                Triple("stealth-openrung", "Stealth via OpenRung (UDP)", "Stealth روی OpenRung (پیشنهادی • UDP)"),
-                                Triple("stealth", "Stealth Direct (No WARP)", "Stealth مستقیم (بدون WARP)"),
-                                Triple("warp-wg", "WARP UDP → WG", "WARP UDP ← WG"),
+                                Triple("stealth", "Stealth (TLS 443)", "Stealth (TLS 443)"),
+                                Triple("wg", "WireGuard (UDP)", "WireGuard (UDP)"),
                             ).forEach { (id, en, fa) ->
                                 FilterChip(
-                                    selected = protonMode == id || (id == "stealth-openrung" && protonMode !in setOf("warp-wg", "stealth")),
-                                    onClick = { holder.setProtonTransportMode(id) },
-                                    label = { Text(dtr(en, fa), maxLines = 1) },
+                                    selected = protonProto == id,
+                                    onClick = { holder.setProtonProtocol(id) },
+                                    label = { Text(dtr(en, fa), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 )
                             }
+                        }
+                        Text(
+                            text = dtr("Chain / Upstream Bridge (Hop 1)", "چین / پل عبوری (لایه اول)"),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            listOf(
+                                Triple("openrung", "OpenRung", "OpenRung"),
+                                Triple("warp", "WARP / MASQUE", "WARP / MASQUE"),
+                                Triple("direct", "Direct", "مستقیم"),
+                            ).forEach { (id, en, fa) ->
+                                FilterChip(
+                                    selected = protonChain == id,
+                                    onClick = { holder.setProtonChain(id) },
+                                    label = { Text(dtr(en, fa), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                )
+                            }
+                        }
+                        if (protonChain != "direct") {
+                            DesktopChainBridgeSettingsCard(
+                                bridgeType = protonChain,
+                                settings = app.chainBridgeSettings,
+                                onUpdate = { block -> holder.updateChainBridgeSettings(block) },
+                            )
                         }
                         HorizontalDivider()
                         val countries = remember(state.protonStatus.countries) {
@@ -363,7 +397,7 @@ fun ProtonDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                                             height = 14.dp,
                                         )
                                     },
-                                    label = { Text(countryLabel, maxLines = 1) },
+                                    label = { Text(countryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 )
                             }
                         }

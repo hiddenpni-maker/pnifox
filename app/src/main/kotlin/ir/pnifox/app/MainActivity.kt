@@ -141,7 +141,9 @@ import ir.pnifox.core.network.ShareLinkParser
 import ir.pnifox.core.ui.LocalPnifoxDarkMode
 import ir.pnifox.core.ui.LocalTouchExplorationEnabled
 import ir.pnifox.core.ui.PnifoxRadius
+import ir.pnifox.core.ui.LocalPnifoxPalette
 import ir.pnifox.core.ui.PnifoxTheme
+import ir.pnifox.core.ui.PnifoxThemedBackground
 import ir.pnifox.core.ui.R as UiR
 import ir.pnifox.core.ui.tr
 import ir.pnifox.core.vpn.AndroidInAppUpdater
@@ -262,6 +264,7 @@ class MainActivity : ComponentActivity() {
                 language = appSettings.language,
                 themeMode = appSettings.themeMode,
                 accentColor = appSettings.accentColor,
+                themePalette = appSettings.themePalette,
             ) {
                 val view = LocalView.current
                 val touchExploration = LocalTouchExplorationEnabled.current
@@ -588,10 +591,22 @@ private fun PnifoxRootScreen(
 
     val hasBottomUpdate = availableUpdate != null || dlState !is UpdateDownloadState.Idle
 
+    val activePalette = LocalPnifoxPalette.current
+    val drawerItemColors = androidx.compose.material3.NavigationDrawerItemDefaults.colors(
+        selectedContainerColor = activePalette.primary.copy(alpha = 0.18f),
+        selectedIconColor = activePalette.primary,
+        selectedTextColor = activePalette.primary,
+        unselectedIconColor = activePalette.iconTint,
+        unselectedTextColor = activePalette.textPrimary,
+    )
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
-            ModalDrawerSheet(modifier = Modifier.width(290.dp)) {
+            ModalDrawerSheet(
+                modifier = Modifier.width(290.dp),
+                drawerContainerColor = activePalette.drawerBg,
+                drawerContentColor = activePalette.textPrimary,
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -618,6 +633,7 @@ private fun PnifoxRootScreen(
                     HubSubSection.entries.forEach { sub ->
                         val isSel = tabs.getOrNull(pagerState.currentPage) == BottomTab.HUB && activeHubSection == sub && !showScanner
                         NavigationDrawerItem(
+                            colors = drawerItemColors,
                             icon = { Icon(sub.icon, null, modifier = Modifier.size(20.dp)) },
                             label = { Text(if (language == AppLanguage.PERSIAN) sub.labelFa else sub.labelEn) },
                             selected = isSel,
@@ -629,6 +645,7 @@ private fun PnifoxRootScreen(
                     }
                     HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
                     NavigationDrawerItem(
+                            colors = drawerItemColors,
                         icon = { Icon(Icons.Rounded.Radar, null, modifier = Modifier.size(20.dp)) },
                         label = { Text(tr("IP Scanner", "اسکنر آی‌پی کلودفلر")) },
                         selected = showScanner,
@@ -638,24 +655,28 @@ private fun PnifoxRootScreen(
                         },
                     )
                     NavigationDrawerItem(
+                            colors = drawerItemColors,
                         icon = { Icon(Icons.Rounded.Storage, null, modifier = Modifier.size(20.dp)) },
                         label = { Text(tr("Servers", "سرورها")) },
                         selected = !showScanner && tabs.getOrNull(pagerState.currentPage) == BottomTab.SERVERS,
                         onClick = { navigateToTab(BottomTab.SERVERS) },
                     )
                     NavigationDrawerItem(
+                            colors = drawerItemColors,
                         icon = { Icon(Icons.Rounded.Dns, null, modifier = Modifier.size(20.dp)) },
                         label = { Text(tr("DNS Tunnel", "تونل DNS")) },
                         selected = !showScanner && tabs.getOrNull(pagerState.currentPage) == BottomTab.DNS,
                         onClick = { navigateToTab(BottomTab.DNS) },
                     )
                     NavigationDrawerItem(
+                            colors = drawerItemColors,
                         icon = { Icon(Icons.Rounded.BarChart, null, modifier = Modifier.size(20.dp)) },
                         label = { Text(tr("Stats & Speed Test", "آمار و تست سرعت")) },
                         selected = !showScanner && tabs.getOrNull(pagerState.currentPage) == BottomTab.STATS,
                         onClick = { navigateToTab(BottomTab.STATS) },
                     )
                     NavigationDrawerItem(
+                            colors = drawerItemColors,
                         icon = { Icon(Icons.Rounded.Settings, null, modifier = Modifier.size(20.dp)) },
                         label = { Text(tr("Settings", "تنظیمات")) },
                         selected = !showScanner && tabs.getOrNull(pagerState.currentPage) == BottomTab.SETTINGS,
@@ -663,6 +684,7 @@ private fun PnifoxRootScreen(
                     )
                     HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
                     NavigationDrawerItem(
+                            colors = drawerItemColors,
                         icon = { Icon(Icons.Rounded.Info, null, modifier = Modifier.size(20.dp)) },
                         label = { Text(tr("Telegram Channel", "کانال تلگرام @otaqe_pni")) },
                         selected = false,
@@ -675,11 +697,12 @@ private fun PnifoxRootScreen(
             }
         },
     ) {
-    Box(modifier = Modifier.fillMaxSize()) {
+    PnifoxThemedBackground(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             modifier = Modifier
                 .fillMaxSize()
                 .imePadding(),
+            containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets.safeDrawing,
             bottomBar = {
                 if (!showScanner) {
@@ -789,7 +812,7 @@ private fun PnifoxRootScreen(
                                             )
                                             Text(
                                                 lbl,
-                                                maxLines = 1,
+                                                maxLines = 1, overflow = TextOverflow.Ellipsis,
                                                 softWrap = false,
                                                 fontSize = 11.sp,
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
@@ -1077,7 +1100,7 @@ private fun TelegramCompactUpdateDock(
                         color = Color.White,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.size(28.dp))
                 }

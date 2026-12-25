@@ -141,7 +141,7 @@ fun DesktopIranRadarPanel(
                         Spacer(Modifier.width(6.dp))
                         Text(
                             text = if (snap.isScanning) dtr("Scanning...", "پایش...") else dtr("Live Scan", "بررسی زنده"),
-                            maxLines = 1,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
                             softWrap = false,
                         )
                     }
@@ -238,7 +238,7 @@ fun DesktopIranRadarPanel(
                         text = dtr("Domestic (Iran)", "سایت‌های داخلی"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     snap.domesticProbes.forEach { DesktopLocalProbeRow(it, isFa) }
                     Spacer(Modifier.height(6.dp))
@@ -246,7 +246,7 @@ fun DesktopIranRadarPanel(
                         text = dtr("International (TCP + TLS)", "سرویس‌های خارجی"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     snap.internationalProbes.forEach { DesktopLocalProbeRow(it, isFa) }
                 }
@@ -475,7 +475,7 @@ private fun DesktopLocalProbeRow(probe: LocalSiteProbeResult, isFa: Boolean) {
                     text = "${probe.latencyMs}ms",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                     softWrap = false,
                 )
             }
@@ -485,7 +485,7 @@ private fun DesktopLocalProbeRow(probe: LocalSiteProbeResult, isFa: Boolean) {
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = c,
-                    maxLines = 1,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                     softWrap = false,
                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                 )
@@ -526,7 +526,7 @@ private fun DesktopOperatorBgpRow(op: OperatorBgpSnapshot, isFa: Boolean) {
                 text = "AS${op.asn}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
                 softWrap = false,
             )
         }
@@ -539,7 +539,7 @@ private fun DesktopOperatorBgpRow(op: OperatorBgpSnapshot, isFa: Boolean) {
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
             color = color,
-            maxLines = 1,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
             softWrap = false,
         )
     }
@@ -591,7 +591,7 @@ private fun DesktopOoniRow(svc: OoniServiceSnapshot, isFa: Boolean) {
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = color,
-                maxLines = 1,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
                 softWrap = false,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
             )

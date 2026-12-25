@@ -1284,11 +1284,11 @@ fun FirefoxVpnRoute(
                             if (state.isPingingLocations) {
                                 CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                                 Spacer(Modifier.width(6.dp))
-                                Text(tr("Testing...", "در حال تست..."), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                                Text(tr("Testing...", "در حال تست..."), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
                             } else {
                                 Icon(Icons.Rounded.Speed, null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text(tr("Test Ping", "تست پینگ"), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                                Text(tr("Test Ping", "تست پینگ"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
                             }
                         }
                     }
@@ -1505,17 +1505,18 @@ fun FirefoxVpnRoute(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
                     Spacer(Modifier.height(10.dp))
 
-                    // Irancell / Restricted ISP Automatic Aether Bridge Toggle
+                    // Chain Mode (Direct / WARP / OpenRung)
+                    val ffBridgeMode = state.appSettings.effectiveFirefoxBridgeMode()
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = if (state.appSettings.firefoxIrancellBridgeEnabled) {
+                        color = if (ffBridgeMode != "direct") {
                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
                         } else {
                             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                         },
                         border = BorderStroke(
                             1.dp,
-                            if (state.appSettings.firefoxIrancellBridgeEnabled) {
+                            if (ffBridgeMode != "direct") {
                                 MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
                             } else {
                                 MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
@@ -1523,42 +1524,64 @@ fun FirefoxVpnRoute(
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = tr("Chain Mode (Upstream Bridge)", "اتصال زنجیره‌ای (پل عبوری)"),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = tr(
+                                    "On restricted networks (like Irancell), chain Firefox VPN through built-in WARP or OpenRung while keeping Mozilla's clean IP.",
+                                    "در شبکه‌های محدود (مثل ایرانسل) می‌توانید فایرفاکس VPN را از طریق WARP یا OpenRung زنجیره کنید و همچنان آی‌پی تمیز موزیلا بگیرید.",
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = tr("Irancell & Restricted ISP Mode (Auto Aether Bridge)", "حالت ایرانسل و خطوط محدود (پل خودکار Aether)"),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    Text(
-                                        text = tr(
-                                            "No external site or relay needed! Automatically routes Firefox VPN through pnifox's built-in Aether/WARP tunnel so it connects on Irancell while keeping Mozilla's clean IP.",
-                                            "بدون نیاز به ساخت سایت یا رله خارجی! وقتی روی ایرانسل مستقیم وصل نمی‌شود، این گزینه را روشن کنید تا pnifox خودکار فایرفاکس را از تونل داخلی Aether/WARP رد کند و آی‌پی تمیز موزیلا بگیرید.",
-                                        ),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                listOf(
+                                    "direct" to tr("Direct", "مستقیم"),
+                                    "warp" to tr("Chain via WARP", "زنجیره با WARP"),
+                                    "openrung" to tr("Chain via OpenRung", "زنجیره با OpenRung"),
+                                ).forEach { (modeId, label) ->
+                                    FilterChip(
+                                        selected = ffBridgeMode == modeId,
+                                        onClick = {
+                                            viewModel.updateApp {
+                                                it.copy(
+                                                    firefoxBridgeMode = modeId,
+                                                    firefoxIrancellBridgeEnabled = (modeId == "warp"),
+                                                )
+                                            }
+                                            if (isConnected) viewModel.reconnect()
+                                        },
+                                        label = { Text(label) },
                                     )
                                 }
-                                Spacer(Modifier.width(8.dp))
-                                Switch(
-                                    checked = state.appSettings.firefoxIrancellBridgeEnabled,
-                                    onCheckedChange = { enabled ->
-                                        viewModel.updateApp { it.copy(firefoxIrancellBridgeEnabled = enabled) }
-                                        if (isConnected) viewModel.reconnect()
+                            }
+                            if (ffBridgeMode != "direct") {
+                                ChainBridgeSettingsCard(
+                                    bridgeType = ffBridgeMode,
+                                    settings = state.appSettings.chainBridgeSettings,
+                                    onUpdate = { block ->
+                                        viewModel.updateApp { it.copy(chainBridgeSettings = block(it.chainBridgeSettings)) }
                                     },
                                 )
-                            }
-                            if (state.appSettings.firefoxIrancellBridgeEnabled) {
                                 Text(
-                                    text = tr(
-                                        "Active: On Connect, pnifox starts Aether on 127.0.0.1:10815 first, then chains Firefox VPN through it. Turn OFF on home Wi-Fi for maximum direct speed.",
-                                        "فعال است: موقع اتصال، ابتدا هسته داخلی Aether بالا می‌آید و فایرفاکس از طریق آن به موزیلا وصل می‌شود. روی وای‌فای خانگی برای حداکثر سرعت می‌توانید خاموشش کنید.",
-                                    ),
+                                    text = if (ffBridgeMode == "openrung") {
+                                        tr(
+                                            "Active: Starts built-in OpenRung on 127.0.0.1:10815 first, then chains Firefox VPN through it.",
+                                            "فعال: ابتدا رله داخلی OpenRung بالا می‌آید و فایرفاکس از طریق آن به موزیلا وصل می‌شود.",
+                                        )
+                                    } else {
+                                        tr(
+                                            "Active: Starts built-in WARP (Aether) on 127.0.0.1:10815 first, then chains Firefox VPN through it.",
+                                            "فعال: ابتدا تونل داخلی WARP (Aether) بالا می‌آید و فایرفاکس از طریق آن به موزیلا وصل می‌شود.",
+                                        )
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary,
                                 )

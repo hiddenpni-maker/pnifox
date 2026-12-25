@@ -125,29 +125,22 @@ fun responsiveListPadding(metrics: ViewportMetrics): PaddingValues = PaddingValu
 @Composable
 fun PnifoxCard(
     modifier: Modifier = Modifier,
-    containerColor: Color = if (LocalPnifoxDarkMode.current) {
-        PnifoxSpatialTokens.GlassSurface
-    } else {
-        MaterialTheme.colorScheme.surface
-    },
-    borderColor: Color = if (LocalPnifoxDarkMode.current) {
-        PnifoxSpatialTokens.BorderSubtle.copy(alpha = 0.72f)
-    } else {
-        MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
-    },
+    containerColor: Color = LocalPnifoxPalette.current.cardSurface,
+    borderColor: Color = LocalPnifoxPalette.current.cardBorder,
     contentPadding: Dp = PnifoxSpacing.lg,
     highlighted: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val palette = LocalPnifoxPalette.current
     val shape = RoundedCornerShape(PnifoxRadius.lg)
     val borderStroke = if (highlighted) {
         BorderStroke(
             width = 1.2.dp,
             brush = Brush.linearGradient(
                 listOf(
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
-                    PnifoxSpatialTokens.AccentCyan.copy(alpha = 0.55f),
-                    MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.78f),
+                    palette.iconTint.copy(alpha = 0.58f),
+                    palette.cardBorder.copy(alpha = 0.38f),
                 ),
             ),
         )

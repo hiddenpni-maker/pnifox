@@ -104,6 +104,7 @@ import ir.pnifox.core.ui.CoreLogsModalSheet
 import ir.pnifox.core.ui.LocalAppLanguage
 import ir.pnifox.core.ui.PnifoxBadgePill
 import ir.pnifox.core.ui.PnifoxCard
+import ir.pnifox.core.ui.PnifoxThemeStudioSection
 import ir.pnifox.core.ui.PnifoxSectionLabel
 import ir.pnifox.core.ui.PnifoxSwitchRow
 import ir.pnifox.core.ui.R as UiR
@@ -175,43 +176,36 @@ fun SettingsRoute(
                             FilterChip(
                                 selected = state.appSettings.language == lang,
                                 onClick = { viewModel.updateApp { it.copy(language = lang) } },
-                                label = { Text(lang.displayLabel, maxLines = 1) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Text(tr("Theme Mode", "پوسته برنامه"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(6.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ThemeModePref.entries.forEach { mode ->
-                            FilterChip(
-                                selected = state.appSettings.themeMode == mode,
-                                onClick = { viewModel.setThemeMode(mode) },
-                                label = { Text(if (isFa) mode.labelFa else mode.labelEn, maxLines = 1) },
+                                label = { Text(lang.displayLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 modifier = Modifier.weight(1f),
                             )
                         }
                     }
                     Spacer(Modifier.height(12.dp))
-                    Text(tr("Accent Color", "رنگ اصلی"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        AccentColorPref.entries.forEach { accent ->
-                            val selected = state.appSettings.accentColor == accent
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(accent.colorHex))
-                                    .then(if (selected) Modifier.border(2.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
-                                    .clickable { viewModel.setAccentColor(accent) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (selected) Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    PnifoxThemeStudioSection(
+                        themeMode = state.appSettings.themeMode,
+                        accentColor = state.appSettings.accentColor,
+                        palette = state.appSettings.themePalette,
+                        onSelectPreset = { preset ->
+                            viewModel.updateApp { cur ->
+                                cur.copy(
+                                    themeMode = if (preset.preferLight) ThemeModePref.LIGHT else ThemeModePref.DARK,
+                                    accentColor = preset.defaultAccent,
+                                    themePalette = cur.themePalette.copy(
+                                        preset = preset,
+                                        customBgHex = 0L,
+                                        customCardHex = 0L,
+                                        customDrawerHex = 0L,
+                                        customIconHex = 0L,
+                                        customBorderHex = 0L,
+                                    ),
+                                )
                             }
-                        }
-                    }
+                        },
+                        onSelectThemeMode = { mode -> viewModel.setThemeMode(mode) },
+                        onSelectAccent = { accent -> viewModel.setAccentColor(accent) },
+                        onUpdatePalette = { pal -> viewModel.updateApp { it.copy(themePalette = pal) } },
+                    )
                 }
             }
 
@@ -261,7 +255,7 @@ fun SettingsRoute(
                             FilterChip(
                                 selected = state.appSettings.localDns.trim().equals(preset.endpoint, ignoreCase = true),
                                 onClick = { viewModel.updateApp { it.copy(localDns = preset.endpoint) } },
-                                label = { Text(if (isFa) preset.labelFa else preset.labelEn, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                                label = { Text(if (isFa) preset.labelFa else preset.labelEn, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             )
                         }
                     }
@@ -291,7 +285,7 @@ fun SettingsRoute(
                             FilterChip(
                                 selected = state.appSettings.antiSanctionDns.trim().equals(preset.endpoint, ignoreCase = true),
                                 onClick = { viewModel.updateApp { it.copy(antiSanctionDns = preset.endpoint) } },
-                                label = { Text(if (isFa) preset.labelFa else preset.labelEn, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                                label = { Text(if (isFa) preset.labelFa else preset.labelEn, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             )
                         }
                     }
@@ -364,7 +358,7 @@ fun SettingsRoute(
                             onClick = { showPerAppDialog = true },
                             shape = RoundedCornerShape(10.dp),
                         ) {
-                            Text(tr("Configure", "انتخاب اپ‌ها"), maxLines = 1)
+                            Text(tr("Configure", "انتخاب اپ‌ها"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -686,11 +680,11 @@ fun SettingsRoute(
                         if (state.updateState is UpdateCheckState.Checking) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(8.dp))
-                            Text(tr("Checking...", "در حال بررسی..."), maxLines = 1)
+                            Text(tr("Checking...", "در حال بررسی..."), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         } else {
                             Icon(Icons.Rounded.SystemUpdate, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(tr("Check for Updates", "بررسی آپدیت جدید"), maxLines = 1)
+                            Text(tr("Check for Updates", "بررسی آپدیت جدید"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     val avail = state.updateState as? UpdateCheckState.UpdateAvailable
@@ -849,7 +843,7 @@ fun SettingsRoute(
                                                 fontWeight = FontWeight.Bold,
                                                 color = Color(0xFFF59E0B),
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                                maxLines = 1,
+                                                maxLines = 1, overflow = TextOverflow.Ellipsis,
                                             )
                                         }
                                     }
@@ -887,7 +881,7 @@ fun SettingsRoute(
                                             Text(
                                                 text = if (isCopied) tr("Copied ✓", "کپی شد ✓") else tr("Copy Address", "کپی آدرس"),
                                                 style = MaterialTheme.typography.labelSmall,
-                                                maxLines = 1,
+                                                maxLines = 1, overflow = TextOverflow.Ellipsis,
                                             )
                                         }
                                         OutlinedButton(

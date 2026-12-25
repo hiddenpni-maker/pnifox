@@ -28,7 +28,7 @@ import (
 	"github.com/openrung/openrung/wsscore"
 )
 
-const bridgeVersion = "1.0.3"
+const bridgeVersion = "1.0.4"
 const defaultDirectPoolSize = 5
 
 type relaySummary struct {
@@ -322,6 +322,30 @@ func hasUsableClientID(relays []brokerapi.RelayDescriptor) bool {
 	return true
 }
 
+func buildWSSBrokerURLs(primary string, candidates []string) []string {
+	seen := make(map[string]struct{}, len(candidates)+1)
+	var exact []string
+	addIfExact := func(raw string) {
+		u := strings.TrimSpace(raw)
+		if u == "" {
+			return
+		}
+		if _, dup := seen[u]; dup {
+			return
+		}
+		if brokerapi.EndpointUnboundBrokerFront(u) {
+			return
+		}
+		seen[u] = struct{}{}
+		exact = append(exact, u)
+	}
+	addIfExact(primary)
+	for _, u := range candidates {
+		addIfExact(u)
+	}
+	return exact
+}
+
 func runConnect(args []string) error {
 	fs := flag.NewFlagSet("connect", flag.ContinueOnError)
 	relayID := fs.String("relay-id", "", "specific relay ID or label to connect to")
@@ -488,51 +512,75 @@ func runConnect(args []string) error {
 	}
 
 	if targetHost == "" {
-		// Fall back to WSS/CDN (CloudFront/Bunny no-SNI) via wsscore
+		// Fall back to WSS/CDN (CloudFront/Bunny no-SNI) via wsscore.
+		// RequestWSSTicket requires exact TLS authentication of the broker endpoint,
+		// so skip unbound domain-fronted brokers and try every exact-TLS candidate.
 		sessionID := randomHex(8)
+		wssBrokerURLs := buildWSSBrokerURLs(brokerURL, candidates.URLs)
+		if len(wssBrokerURLs) == 0 && strings.TrimSpace(brokerURL) != "" {
+			wssBrokerURLs = []string{brokerURL}
+		}
+		failedBrokers := make(map[string]bool, len(wssBrokerURLs))
 		var lastWSSErr error
 		for _, rel := range relays {
 			if len(rel.WSSFronts) == 0 {
 				continue
 			}
 			for _, front := range rel.WSSFronts {
-				wssCtx, wssCancel := context.WithTimeout(brokerapi.WithAzureSNI(ctx, useAzureSNI), 18*time.Second)
-				ticket, tErr := client.RequestWSSTicket(wssCtx, brokerURL, brokerapi.WSSTicketRequest{
-					RelayID: rel.ID,
-					FrontID: front.ID,
-					Identity: brokerapi.Identity{
-						ClientID:  clientIdentityID,
-						SessionID: sessionID,
-					},
-				})
-				if tErr != nil {
-					wssCancel()
-					lastWSSErr = tErr
-					continue
+				for _, wssBroker := range wssBrokerURLs {
+					if failedBrokers[wssBroker] {
+						continue
+					}
+					tCtx, tCancel := context.WithTimeout(brokerapi.WithAzureSNI(ctx, false), 8*time.Second)
+					ticket, tErr := client.RequestWSSTicket(tCtx, wssBroker, brokerapi.WSSTicketRequest{
+						RelayID: rel.ID,
+						FrontID: front.ID,
+						Identity: brokerapi.Identity{
+							ClientID:  clientIdentityID,
+							SessionID: sessionID,
+						},
+					})
+					tCancel()
+					if tErr != nil {
+						lastWSSErr = tErr
+						errText := strings.ToLower(tErr.Error())
+						if errors.Is(tErr, context.DeadlineExceeded) ||
+							strings.Contains(errText, "tls authentication of the exact broker endpoint") ||
+							strings.Contains(errText, "deadline exceeded") ||
+							strings.Contains(errText, "timeout") {
+							failedBrokers[wssBroker] = true
+						}
+						continue
+					}
+					dialCtx, dialCancel := context.WithTimeout(ctx, 12*time.Second)
+					wc, dErr := wsscore.DialClient(dialCtx, wsscore.ClientOptions{
+						URL:              ticket.URL,
+						Ticket:           ticket.Ticket,
+						NativeFrontNoSNI: true,
+						HandshakeTimeout: 12 * time.Second,
+					})
+					dialCancel()
+					if dErr != nil {
+						lastWSSErr = dErr
+						break
+					}
+					h, p := wc.Endpoint()
+					chosen = rel
+					brokerURL = wssBroker
+					wssClient = wc
+					transport = "wss"
+					targetHost = h
+					targetPort = p
+					if u, uErr := url.Parse(ticket.URL); uErr == nil && u.Hostname() != "" {
+						poolAddresses = resolveIPv4Strings(u.Hostname())
+					}
+					break
 				}
-				wc, dErr := wsscore.DialClient(wssCtx, wsscore.ClientOptions{
-					URL:              ticket.URL,
-					Ticket:           ticket.Ticket,
-					NativeFrontNoSNI: true,
-					HandshakeTimeout: 12 * time.Second,
-				})
-				wssCancel()
-				if dErr != nil {
-					lastWSSErr = dErr
-					continue
+				if wssClient != nil || len(failedBrokers) >= len(wssBrokerURLs) {
+					break
 				}
-				h, p := wc.Endpoint()
-				chosen = rel
-				wssClient = wc
-				transport = "wss"
-				targetHost = h
-				targetPort = p
-				if u, uErr := url.Parse(ticket.URL); uErr == nil && u.Hostname() != "" {
-					poolAddresses = resolveIPv4Strings(u.Hostname())
-				}
-				break
 			}
-			if wssClient != nil {
+			if wssClient != nil || len(failedBrokers) >= len(wssBrokerURLs) {
 				break
 			}
 		}

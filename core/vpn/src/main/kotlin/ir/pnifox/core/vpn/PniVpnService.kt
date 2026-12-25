@@ -447,14 +447,25 @@ class PniVpnService : VpnService() {
                     appSettings.activePreset == ir.pnifox.core.model.OneTapPreset.WARP_TO_TOR
                 )) || section == ActiveSectionEngine.MHR ||
                 section == ActiveSectionEngine.OPENRUNG ||
-                (section == ActiveSectionEngine.PROTON && appSettings.protonTransportMode.equals("stealth-openrung", ignoreCase = true)) ||
+                section == ActiveSectionEngine.FIREFOX_VPN ||
+                (section == ActiveSectionEngine.PROTON && (
+                    appSettings.effectiveProtonChain() == "openrung" ||
+                        appSettings.effectiveProtonProto() == "stealth"
+                    )) ||
                 (section == ActiveSectionEngine.TUNNELBEAR && !appSettings.tunnelBearTransportMode.equals("direct", ignoreCase = true)) ||
                 (section == ActiveSectionEngine.DNS &&
                     dnsSettings.engineType == DnsEngineType.CUSTOM_DNSTT &&
                     dnsSettings.innerProtocol != DnsInnerProtocol.VLESS)
+            val localRoutingPolicy = if (!isDnsChangerOnly && section != ActiveSectionEngine.GAMING) {
+                LocalSocksRoutingPolicy.fromAppSettings(appSettings)
+            } else {
+                null
+            }
+            val localRoutingActive = localRoutingPolicy?.isActive == true
             val useMapDns = !isDnsChangerOnly && (
                 appSettings.fakeDnsEnabled ||
                     isTcpOnlyCore ||
+                    localRoutingActive ||
                     section == ActiveSectionEngine.DNS ||
                     section == ActiveSectionEngine.MHR ||
                     section == ActiveSectionEngine.PROTON ||
@@ -505,8 +516,14 @@ class PniVpnService : VpnService() {
             val effectiveSocksPort = if (section == ActiveSectionEngine.FIREFOX_VPN) 10810 else aetherSettings.localSocksPort
             runCatching { tcpOnlySanitizer?.stop() }
             tcpOnlySanitizer = null
-            val tunTargetSocksPort = if (!enableUdp) {
-                TcpOnlySocks5Sanitizer(upstreamPort = effectiveSocksPort, authUser = LocalSocksSessionAuth.activeUser, authPass = LocalSocksSessionAuth.activePass).also { tcpOnlySanitizer = it }.start()
+            val tunTargetSocksPort = if (!enableUdp || localRoutingActive) {
+                TcpOnlySocks5Sanitizer(
+                    upstreamPort = effectiveSocksPort,
+                    authUser = LocalSocksSessionAuth.activeUser,
+                    authPass = LocalSocksSessionAuth.activePass,
+                    blockNonTcp = !enableUdp,
+                    routingPolicy = localRoutingPolicy?.takeIf { it.isActive },
+                ).also { tcpOnlySanitizer = it }.start()
             } else {
                 effectiveSocksPort
             }
@@ -540,7 +557,7 @@ class PniVpnService : VpnService() {
             logs.append(
                 "TProxy",
                 LogLevel.INFO,
-                "hev-socks5-tunnel started (fd=${pfd.fd}, tunSocks=:$tunTargetSocksPort -> core=:$effectiveSocksPort, dns=$tunDns, mapdns=$useMapDns, udp=$enableUdp, 0x05-guard=${!enableUdp})",
+                "hev-socks5-tunnel started (fd=${pfd.fd}, tunSocks=:$tunTargetSocksPort -> core=:$effectiveSocksPort, dns=$tunDns, mapdns=$useMapDns, udp=$enableUdp, 0x05-guard=${!enableUdp}, localRouter=$localRoutingActive)",
             )
 
             val engine = binaryRegistry.resolveEngineForSection(section, appSettings, aetherSettings, profile, dnsSettings, gamingSettings)
@@ -565,7 +582,11 @@ class PniVpnService : VpnService() {
                     DnsEngineType.CUSTOM_DNSTT -> "${dnsSettings.nameserver} (${dnsSettings.innerProtocol.label})"
                 }
                 ActiveSectionEngine.MHR -> "${mhrSettings.mode.labelEn} • ${mhrSettings.googleIp}"
-                ActiveSectionEngine.FIREFOX_VPN -> if (appSettings.firefoxIrancellBridgeEnabled) "Mozilla Fastly (Irancell Bridge)" else "Mozilla Fastly (HTTP/2-3)"
+                ActiveSectionEngine.FIREFOX_VPN -> when (appSettings.effectiveFirefoxBridgeMode()) {
+                    "warp" -> "Mozilla Fastly (via WARP)"
+                    "openrung" -> "Mozilla Fastly (via OpenRung)"
+                    else -> "Mozilla Fastly (HTTP/2-3)"
+                }
                 ActiveSectionEngine.PNIFOX_CORE -> if (appSettings.pnifoxCoreTurboDualExit) "PNIFOX Core v1.0.1 (Turbo 3-Lane)" else "PNIFOX Core v1.0.1 (Auto-Pilot)"
                 ActiveSectionEngine.OPENRUNG -> processManager.lastOpenRungSnapshot?.displayEndpointLabel() ?: "OpenRung (VLESS Reality)"
                 ActiveSectionEngine.PROTON -> processManager.lastProtonSnapshot?.displayEndpointLabel() ?: "Proton VPN (WARP UDP)"

@@ -84,11 +84,13 @@ class AppUpdateChecker {
             val attempt = runCatching {
                 httpClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) {
-                        return@withContext if (resp.code == 404) {
-                            UpdateCheckState.UpToDate(currentVersionName)
-                        } else {
-                            UpdateCheckState.Error("HTTP ${resp.code}: ${resp.message}")
+                        if (resp.code == 404) {
+                            return@withContext UpdateCheckState.UpToDate(currentVersionName)
                         }
+                        if (resp.code == 403 || resp.code == 429 || resp.code >= 500) {
+                            error("HTTP ${resp.code}: ${resp.message}")
+                        }
+                        return@withContext UpdateCheckState.Error("HTTP ${resp.code}: ${resp.message}")
                     }
                     val body = resp.body?.string().orEmpty()
                     parseReleaseJson(

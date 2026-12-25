@@ -10,6 +10,8 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.math.BigInteger
+import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -202,7 +204,7 @@ object JvmCdnScanner {
             candidates.map { (ip, port) ->
                 async {
                     quickSem.withPermit {
-                        val ms = measureTcpConnectMs(ip, port, style.quickTimeoutMs)
+                        val ms = measureQuickProbeMs(ip, port, provider, style.quickTimeoutMs)
                         val t = phase1Tested.incrementAndGet()
                         onProgress(JvmScanProgress(tested = t, total = total, healthy = healthyCount.get()))
                         if (ms != null) Triple(ip, port, ms) else null
@@ -282,7 +284,7 @@ object JvmCdnScanner {
     ): JvmScanCandidateResult {
         val latencies = mutableListOf(firstRttMs)
         repeat((attempts - 1).coerceIn(0, 4)) {
-            val ms = measureTcpConnectMs(ip, port, timeoutMs)
+            val ms = measureQuickProbeMs(ip, port, provider, timeoutMs)
             if (ms != null) latencies += ms
         }
 
@@ -351,12 +353,12 @@ object JvmCdnScanner {
         val avg = if (likelyLocalTunTcp && tlsMs != null) tlsMs!! else rawAvg
         val min = if (likelyLocalTunTcp && tlsMs != null) tlsMs!! else latencies.min()
         val jitter = if (likelyLocalTunTcp) 0 else if (latencies.size >= 2) abs(latencies.max() - latencies.min()) else 1
-        val lossPct = if (likelyLocalTunTcp && tlsMs == null) {
+        val tlsFailedWhenRequested = testTls && tlsMs == null
+        val lossPct = if ((likelyLocalTunTcp && tlsMs == null) || tlsFailedWhenRequested) {
             100.0
         } else {
             (((attempts - latencies.size).coerceAtLeast(0).toDouble()) / attempts.toDouble()) * 100.0
         }
-        val tlsFailedWhenRequested = testTls && tlsMs == null
         var score = (1000.0 / avg.toDouble()) * (1.0 - (lossPct / 100.0)) - (jitter * 0.15)
         if (tlsMs != null) score += 1.5
         if (tlsFailedWhenRequested) score *= 0.25
@@ -382,6 +384,57 @@ object JvmCdnScanner {
             grade = grade,
             score = score,
         )
+    }
+
+    private fun measureQuickProbeMs(ip: String, port: Int, provider: String, timeoutMs: Int): Int? {
+        val isUdpWarpPort = port in setOf(2408, 500, 4500, 1701)
+        if (isUdpWarpPort) {
+            // WireGuard port 2408 silently drops unauthenticated UDP handshakes by design;
+            // probe QUIC Version Negotiation on MASQUE UDP ports (500/443) or the requested UDP port,
+            // with TCP 443 edge reachability fallback so WARP scanner works reliably in Iran.
+            val udpPort = if (port == 2408) 500 else port
+            return measureUdpQuicVersionNegMs(ip, udpPort, timeoutMs)
+                ?: measureUdpQuicVersionNegMs(ip, 443, timeoutMs)
+                ?: measureTcpConnectMs(ip, 443, timeoutMs)
+        }
+        if (provider.equals("warp", ignoreCase = true) && port in setOf(443, 4443, 8443, 8095)) {
+            return measureUdpQuicVersionNegMs(ip, port, timeoutMs)
+                ?: measureTcpConnectMs(ip, port, timeoutMs)
+        }
+        return measureTcpConnectMs(ip, port, timeoutMs)
+    }
+
+    /**
+     * Sends an RFC-9000 1200-byte QUIC Initial packet with a GREASE version (0x1a2a3a4a).
+     * Active QUIC/MASQUE endpoints reply immediately with a QUIC Version Negotiation packet,
+     * giving real 1x UDP RTT and confirming UDP is not blocked by the ISP.
+     */
+    private fun measureUdpQuicVersionNegMs(ip: String, port: Int, timeoutMs: Int): Int? = try {
+        val pkt = ByteArray(1200)
+        pkt[0] = 0xC0.toByte() // Long header + Fixed bit + Initial
+        pkt[1] = 0x1A; pkt[2] = 0x2A; pkt[3] = 0x3A; pkt[4] = 0x4A // GREASE version
+        pkt[5] = 8 // DCID len
+        for (i in 0 until 8) pkt[6 + i] = Random.nextInt(256).toByte()
+        pkt[14] = 8 // SCID len
+        for (i in 0 until 8) pkt[15 + i] = Random.nextInt(256).toByte()
+        DatagramSocket().use { sock ->
+            sock.soTimeout = timeoutMs.coerceIn(600, 3500)
+            val addr = InetAddress.getByName(ip)
+            val t0 = System.nanoTime()
+            sock.send(DatagramPacket(pkt, pkt.size, addr, port))
+            val rx = ByteArray(512)
+            val resp = DatagramPacket(rx, rx.size)
+            sock.receive(resp)
+            if (resp.length >= 7) {
+                ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
+            } else {
+                null
+            }
+        }
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (_: Throwable) {
+        null
     }
 
     private fun measureTcpConnectMs(ip: String, port: Int, timeoutMs: Int): Int? = try {

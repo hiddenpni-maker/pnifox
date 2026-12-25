@@ -38,26 +38,63 @@ object PnifoxRulesetsCatalog {
     )
 
     val iranPopularNonIrDomains: List<String> = listOf(
+        // E-commerce & Marketplace
         "digikala.com",
+        "digikalajet.com",
+        "digistyle.com",
+        "digipay.com",
         "basalam.com",
+        "torob.com",
+        "sheypoor.com",
+        "okala.com",
+        "technolife.com",
+        "banimode.com",
+        "khanoumi.com",
+        "modiseh.com",
+        "meghdadit.com",
+        "lioncomputer.com",
+        "mobit.com",
+        "kalatik.com",
+        // Ride-hailing, Food, Travel & Services
+        "snapp.cab",
+        "snapp.market",
+        "snapp.site",
+        "snappbox.com",
+        "snappexpress.com",
+        "tapsi.cab",
+        "mrbilit.com",
+        "jabama.com",
+        "otaghak.com",
+        "jajiga.com",
+        "shab.com",
+        "achareh.co",
+        "hamrah-mechanic.com",
+        "khodro45.com",
+        "azki.com",
+        "bimebazar.com",
+        "bimito.com",
+        "paziresh24.com",
+        "doctoreto.com",
+        // Video, Streaming, Books & Entertainment
         "aparat.com",
-        "telewebion.com",
         "filimo.com",
+        "telewebion.com",
         "tamasha.com",
+        "taaghche.com",
+        "fidibo.com",
+        "castbox.fm",
+        // Messengers & Social
         "eitaa.com",
         "bale.ai",
         "rubika.com",
-        "neshan.org",
-        "torob.com",
-        "sheypoor.com",
+        "igap.net",
+        "gap.im",
+        "virasty.com",
+        "ninisite.com",
+        "blogfa.com",
+        "mihanblog.com",
+        // Banking, Payment & Fintech
         "blubank.com",
-        "taaghche.com",
-        "fidibo.com",
-        "varzesh3.com",
-        "digiato.com",
-        "zoomit.com",
-        "shahrekhabar.com",
-        "khabaronline.ir",
         "shaparak.com",
         "sb24.com",
         "bankmellat.com",
@@ -65,20 +102,39 @@ object PnifoxRulesetsCatalog {
         "bankpasargad.com",
         "samanbank.com",
         "zarinpal.com",
-        "snapp.cab",
-        "snapp.market",
-        "snapp.site",
-        "tapsi.cab",
-        "mrbilit.com",
+        "ramzinex.com",
+        "tgju.org",
+        "bonbast.com",
+        // News, Sports & Tech
+        "varzesh3.com",
+        "tarafdari.com",
+        "digiato.com",
+        "zoomit.com",
+        "vigiato.net",
+        "shahrekhabar.com",
+        "mehrnews.com",
+        "tasnimnews.com",
+        "donya-e-eqtesad.com",
+        "eghtesadnews.com",
+        "irantalent.com",
+        "karlancer.com",
+        // Downloads, Android Stores & Dev/Edu
         "downloadha.com",
         "yasdl.com",
         "sarzamindownload.com",
+        "p30world.com",
+        "farsroid.com",
         "virgool.io",
         "quera.org",
         "faradars.org",
         "maktabkhooneh.org",
+        // Cloud, Hosting & Maps
         "arvancloud.com",
         "parspack.com",
+        "iranhost.com",
+        "iranserver.com",
+        "hostiran.net",
+        "neshan.org",
     )
 
     val adBlockDomains: List<String> = listOf(
@@ -132,45 +188,85 @@ object PnifoxRulesetsCatalog {
             .toList()
     }
 
-    private fun classifyRuleToken(token: String): ParsedRuleEntry? {
-        val clean = token
+    private fun sanitizeHostToken(raw: String): String {
+        var v = raw.trim()
             .removePrefix("https://")
             .removePrefix("http://")
             .substringBefore('/')
+            .substringBefore('?')
+            .substringBefore('#')
             .trim()
-        if (clean.isBlank()) return null
+        // Strip :port from hostnames/IPv4 (but preserve bracketed or multi-colon IPv6)
+        if (v.count { it == ':' } == 1 && !v.startsWith("[")) {
+            v = v.substringBefore(':')
+        }
+        return v.removePrefix("*.").removePrefix(".").trimEnd('.').lowercase()
+    }
+
+    private fun classifyRuleToken(token: String): ParsedRuleEntry? {
+        val trimmed = token.trim()
+        if (trimmed.isBlank()) return null
 
         return when {
-            clean.startsWith("full:", ignoreCase = true) -> {
-                val v = clean.substringAfter(':').trim().lowercase()
-                if (v.isBlank()) null else ParsedRuleEntry(ParsedRuleKind.DOMAIN_EXACT, v, "full:$v")
+            trimmed.startsWith("full:", ignoreCase = true) -> {
+                val v = sanitizeHostToken(trimmed.substringAfter(':'))
+                if (v.isBlank() || v.any { it.isWhitespace() }) null
+                else ParsedRuleEntry(ParsedRuleKind.DOMAIN_EXACT, v, "full:$v")
             }
-            clean.startsWith("keyword:", ignoreCase = true) -> {
-                val v = clean.substringAfter(':').trim().lowercase()
-                if (v.isBlank()) null else ParsedRuleEntry(ParsedRuleKind.DOMAIN_KEYWORD, v, "keyword:$v")
+            trimmed.startsWith("keyword:", ignoreCase = true) -> {
+                val v = trimmed.substringAfter(':').trim().lowercase()
+                if (v.isBlank() || v.any { it.isWhitespace() }) null
+                else ParsedRuleEntry(ParsedRuleKind.DOMAIN_KEYWORD, v, "keyword:$v")
             }
-            clean.startsWith("regexp:", ignoreCase = true) -> {
-                val v = clean.substringAfter(':').trim()
-                if (v.isBlank()) null else ParsedRuleEntry(ParsedRuleKind.DOMAIN_REGEX, v, "regexp:$v")
+            trimmed.startsWith("regexp:", ignoreCase = true) -> {
+                val v = trimmed.substringAfter(':').trim()
+                if (v.isBlank() || runCatching { Regex(v) }.isFailure) null
+                else ParsedRuleEntry(ParsedRuleKind.DOMAIN_REGEX, v, "regexp:$v")
             }
-            clean.startsWith("domain:", ignoreCase = true) -> {
-                val v = clean.substringAfter(':').trim().removePrefix(".").lowercase()
-                if (v.isBlank()) null else ParsedRuleEntry(ParsedRuleKind.DOMAIN_SUFFIX, v, v)
+            trimmed.startsWith("domain:", ignoreCase = true) -> {
+                val v = sanitizeHostToken(trimmed.substringAfter(':'))
+                if (v.isBlank() || v.any { it.isWhitespace() }) null
+                else ParsedRuleEntry(ParsedRuleKind.DOMAIN_SUFFIX, v, v)
             }
-            isIpOrCidr(clean) -> ParsedRuleEntry(ParsedRuleKind.IP_OR_CIDR, clean, clean)
             else -> {
-                val v = clean.removePrefix("*.").removePrefix(".").lowercase()
-                if (v.isBlank()) null else ParsedRuleEntry(ParsedRuleKind.DOMAIN_SUFFIX, v, v)
+                val noScheme = trimmed
+                    .removePrefix("https://")
+                    .removePrefix("http://")
+                    .substringBefore('?')
+                    .substringBefore('#')
+                    .trim()
+                // Preserve CIDR slash if it is an IP/CIDR; otherwise strip URL path
+                val ipCandidate = if (noScheme.count { it == ':' } == 1 && !noScheme.startsWith("[")) {
+                    noScheme.substringBefore(':')
+                } else {
+                    noScheme.removePrefix("[").removeSuffix("]")
+                }
+                if (isIpOrCidr(ipCandidate)) {
+                    ParsedRuleEntry(ParsedRuleKind.IP_OR_CIDR, ipCandidate, ipCandidate)
+                } else {
+                    val v = sanitizeHostToken(trimmed)
+                    if (v.isBlank() || v.any { it.isWhitespace() } || !validDomainRegex.matches(v)) null
+                    else ParsedRuleEntry(ParsedRuleKind.DOMAIN_SUFFIX, v, v)
+                }
             }
         }
     }
 
     private val ipv4OrCidrRegex = Regex("""^\d{1,3}(?:\.\d{1,3}){3}(?:/\d{1,2})?$""")
+    private val ipv6OrCidrRegex = Regex("""^[0-9a-fA-F:]+(?:/\d{1,3})?$""")
+    private val validDomainRegex = Regex("""^[a-z0-9](?:[a-z0-9\-_.]*[a-z0-9])?$""")
 
     private fun isIpOrCidr(token: String): Boolean {
-        if (ipv4OrCidrRegex.matches(token)) return true
-        // IPv6 address or CIDR
-        if (token.contains(':') && !token.startsWith("port:", ignoreCase = true)) return true
+        if (ipv4OrCidrRegex.matches(token)) {
+            val parts = token.substringBefore('/').split('.')
+            if (parts.any { (it.toIntOrNull() ?: 999) > 255 }) return false
+            val prefix = token.substringAfter('/', "").toIntOrNull()
+            return prefix == null || prefix in 0..32
+        }
+        if (token.count { it == ':' } >= 2 && ipv6OrCidrRegex.matches(token)) {
+            val prefix = token.substringAfter('/', "").toIntOrNull()
+            return prefix == null || prefix in 0..128
+        }
         return false
     }
 }

@@ -2688,12 +2688,24 @@ class DesktopStateHolder {
     }
 
     fun setProtonTransportMode(mode: String) {
-        val clean = when (mode.trim().lowercase()) {
-            "warp-wg" -> "warp-wg"
-            "stealth" -> "stealth"
-            else -> "stealth-openrung"
-        }
+        val clean = AppSettings.normalizeProtonTransportMode(mode)
         store.updateAppSettings { it.copy(protonTransportMode = clean) }
+    }
+
+    fun setProtonProtocol(protocol: String) {
+        store.updateAppSettings {
+            it.copy(protonTransportMode = AppSettings.combineProtonTransportMode(protocol, it.effectiveProtonChain()))
+        }
+    }
+
+    fun setProtonChain(chain: String) {
+        store.updateAppSettings {
+            it.copy(protonTransportMode = AppSettings.combineProtonTransportMode(it.effectiveProtonProtocol(), chain))
+        }
+    }
+
+    fun updateChainBridgeSettings(block: (ir.pnifox.core.model.ChainBridgeSettings) -> ir.pnifox.core.model.ChainBridgeSettings) {
+        store.updateAppSettings { it.copy(chainBridgeSettings = block(it.chainBridgeSettings)) }
     }
 
     fun setOpenRungCountry(code: String) {

@@ -226,7 +226,7 @@ fun ScannerRoute(
                             OutlinedButton(onClick = {
                                 clipboard.setText(AnnotatedString(topHealthy.joinToString("\n")))
                             }) {
-                                Text(tr("Copy TXT", "کپی TXT"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                Text(tr("Copy TXT", "کپی TXT"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             OutlinedButton(onClick = {
                                 val csv = buildString {
@@ -237,7 +237,7 @@ fun ScannerRoute(
                                 }
                                 clipboard.setText(AnnotatedString(csv))
                             }) {
-                                Text(tr("Copy CSV", "کپی CSV"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                Text(tr("Copy CSV", "کپی CSV"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -307,7 +307,7 @@ fun ScannerRoute(
                         FilterChip(
                             selected = state.categoryFilter == cat,
                             onClick = { viewModel.selectCategoryFilter(cat) },
-                            label = { Text(if (isFa) cat.labelFa else cat.labelEn, maxLines = 1) },
+                            label = { Text(if (isFa) cat.labelFa else cat.labelEn, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         )
                     }
                 }
@@ -353,7 +353,7 @@ fun ScannerRoute(
                         Spacer(Modifier.height(8.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             OutlinedButton(onClick = { viewModel.applyToAether(row) }) {
-                                Text(tr("Use in Unblock", "اعمال به رفع فیلتر"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                Text(tr("Use in Unblock", "اعمال به رفع فیلتر"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             if (row.provider == ScanProvider.AKAMAI) {
                                 OutlinedButton(onClick = { viewModel.applyIpsToPsiphonCdn(listOf(row.ip), row.provider) }) {

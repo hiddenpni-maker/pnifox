@@ -107,6 +107,7 @@ class SubscriptionClient @Inject constructor(
             // Fallback DoH JSON lookup via Cloudflare & Google public resolvers
             for (dohUrl in listOf(
                 "https://1.1.1.1/dns-query?name=$hostname&type=A",
+                "https://1.0.0.1/dns-query?name=$hostname&type=A",
                 "https://8.8.8.8/resolve?name=$hostname&type=A",
             )) {
                 val resolved = runCatching {

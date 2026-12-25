@@ -248,11 +248,11 @@ object OpenVpnConfigBuilder {
         clientCertPath: String = "",
         clientKeyPath: String = "",
     ): String {
-        // Always use TCP when chaining over a local SOCKS5 Hop 1 (OpenRung / WARP)
+        // Respect explicit TCP/UDP user selection; in Auto mode default to TCP when chaining over SOCKS5
         val effectiveNetwork = when {
-            upstreamSocksPort != null -> "tcp"
             protocolOverride.equals("tcp", ignoreCase = true) -> "tcp"
             protocolOverride.equals("udp", ignoreCase = true) -> "udp"
+            upstreamSocksPort != null -> "tcp"
             else -> if (server.proto.equals("tcp", ignoreCase = true)) "tcp" else "udp"
         }
 
@@ -355,13 +355,22 @@ object OpenVpnConfigBuilder {
                 put("detour", "upstream-socks")
             }
         } else {
-            // Avoid Android sing-box "local" DNS hitting [::1]:53 (connection refused) in Direct mode.
+            // Use IP-literal DoH (8.8.8.8:443 / dns.google) instead of plain UDP/53 in Direct mode so
+            // Iran ISP UDP/53 DNS poisoning (10.10.34.x) cannot hijack *.tunnelbear.com lookups,
+            // while avoiding any bootstrap domain lookup or empty-direct detour error in sing-box v1.12+.
             buildJsonObject {
-                put("type", "udp")
+                put("type", "https")
                 put("tag", "bootstrap-dns")
                 put("server", "8.8.8.8")
-                put("server_port", 53)
-                put("detour", "direct")
+                put("server_port", 443)
+                put("path", "/dns-query")
+                put(
+                    "tls",
+                    buildJsonObject {
+                        put("enabled", true)
+                        put("server_name", "dns.google")
+                    },
+                )
             }
         }
 

@@ -1,5 +1,6 @@
 package ir.pnifox.feature.settings
 
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -65,13 +66,13 @@ fun AdvancedAetherSection(
                 enabled = !isFetchingKeys,
                 modifier = Modifier.weight(1f),
             ) {
-                Text(if (isFetchingKeys) "Registering..." else "API Key Fallback", maxLines = 1)
+                Text(if (isFetchingKeys) "Registering..." else "API Key Fallback", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             OutlinedButton(
                 onClick = { onFetchWarpKeys("MASQUE") },
                 enabled = !isFetchingKeys,
             ) {
-                Text("MASQUE", maxLines = 1)
+                Text("MASQUE", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         OutlinedTextField(
@@ -281,11 +282,11 @@ fun AdvancedAetherSection(
             onCheckedChange = { c -> onUpdateAether { it.copy(psiphonUseBundledServersDat = c) } },
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onClearPsiphonData) { Text("Clear Psiphon Data", maxLines = 1) }
+            OutlinedButton(onClick = onClearPsiphonData) { Text("Clear Psiphon Data", maxLines = 1, overflow = TextOverflow.Ellipsis) }
             FilterChip(
                 selected = aether.torEnabled,
                 onClick = { onUpdateAether { it.copy(torEnabled = !it.torEnabled) } },
-                label = { Text("Tor Exit", maxLines = 1) },
+                label = { Text("Tor Exit", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             )
         }
 
