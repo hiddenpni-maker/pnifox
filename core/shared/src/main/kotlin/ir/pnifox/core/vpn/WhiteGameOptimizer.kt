@@ -117,7 +117,7 @@ object WhiteGameOptimizer {
         DnsSpyResolverEntry("bepass_1", "Asiatech Gaming", "آسیاتک گیم", "194.225.62.80", "Gaming"),
         // Encrypted RFC-8484 Wire DoH (Immune to Port-53 ISP Hijacking)
         DnsSpyResolverEntry("cf_doh", "Cloudflare DoH", "کلودفلر رمزنگاری (DoH)", "1.1.1.1", "DoH", dohUrl = "https://1.1.1.1/dns-query", secondaryIp = "1.0.0.1"),
-        DnsSpyResolverEntry("google_doh", "Google DoH", "گوگل رمزنگاری (DoH)", "8.8.8.8", "DoH", dohUrl = "https://dns.google/dns-query", secondaryIp = "8.8.4.4"),
+        DnsSpyResolverEntry("google_doh", "Google DoH", "گوگل رمزنگاری (DoH)", "8.8.8.8", "DoH", dohUrl = "https://8.8.8.8/dns-query", secondaryIp = "8.8.4.4"),
         DnsSpyResolverEntry("quad9_doh", "Quad9 Unfiltered DoH", "کواد۹ بدون فیلتر (DoH)", "9.9.9.10", "DoH", dohUrl = "https://dns10.quad9.net/dns-query", secondaryIp = "149.112.112.10"),
         DnsSpyResolverEntry("adguard_doh", "AdGuard Unfiltered DoH", "ادگارد بدون فیلتر (DoH)", "94.140.14.140", "DoH", dohUrl = "https://unfiltered.adguard-dns.com/dns-query", secondaryIp = "94.140.14.141"),
         DnsSpyResolverEntry("controld_doh", "ControlD DoH", "کنترل‌دی (DoH)", "76.76.2.0", "DoH", dohUrl = "https://freedns.controld.com/p0", secondaryIp = "76.76.10.0"),

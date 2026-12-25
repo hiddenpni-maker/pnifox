@@ -14,6 +14,10 @@ import java.util.Locale
  */
 object ConnectionErrorAdvisor {
 
+    private val ANSI_ESCAPE_REGEX = Regex("\u001B\\[[0-9;]*[A-Za-z]")
+
+    fun stripAnsi(text: String): String = ANSI_ESCAPE_REGEX.replace(text, "")
+
     fun diagnose(
         rawError: ConnectionError,
         lastLogLine: String,
@@ -25,13 +29,29 @@ object ConnectionErrorAdvisor {
         if (rawError is ConnectionError.MissingBinary || rawError is ConnectionError.PermissionDenied) {
             return rawError
         }
+        val cleanLastLog = stripAnsi(lastLogLine).trim()
+        val cleanRawReason = stripAnsi(rawError.reasonEn).trim()
         val combined = buildString {
-            append(lastLogLine)
+            append(cleanLastLog)
             append(' ')
-            append(rawError.reasonEn)
+            append(cleanRawReason)
         }.lowercase()
 
         return when {
+            combined.contains("authentication failed") ||
+                combined.contains("auth-retry none") ||
+                combined.contains("auth_failed") ||
+                combined.contains("invalid credentials") ||
+                combined.contains("bad credentials") -> {
+                ConnectionError.ProcessExited(
+                    exitCode = (rawError as? ConnectionError.ProcessExited)?.exitCode ?: -1,
+                    lastLogLine = cleanLastLog.ifBlank { cleanRawReason },
+                    reasonEn = "Account authentication failed. Please double-check your email and password (for TunnelBear, make sure you verified your email address).",
+                    reasonFa = "احراز هویت اکانت توسط سرور رد شد. ایمیل و رمز عبور را با دقت بررسی کنید (برای تانل‌بیر حتماً لینک تایید ایمیل را باز کرده باشید).",
+                    suggestions = listOf(RecoveryAction.OPEN_LOGS),
+                )
+            }
+
             combined.contains("address already in use") || combined.contains("only one usage of each socket address") -> {
                 ConnectionError.ProcessExited(
                     exitCode = (rawError as? ConnectionError.ProcessExited)?.exitCode ?: -1,
@@ -206,7 +226,7 @@ object ConnectionErrorAdvisor {
             }
 
             else -> {
-                val snippet = lastLogLine.trim().take(100)
+                val snippet = cleanLastLog.take(100)
                 val suffixEn = if (snippet.isNotBlank()) " ($snippet)" else ""
                 val suffixFa = if (snippet.isNotBlank()) " ($snippet)" else ""
                 ConnectionError.HandshakeTimeout(
@@ -240,7 +260,7 @@ object ConnectionErrorAdvisor {
         if (rawError is ConnectionError.MissingBinary || rawError is ConnectionError.PermissionDenied) {
             return rawError
         }
-        val tail = recentLogs.takeLast(35)
+        val tail = recentLogs.takeLast(35).map { stripAnsi(it) }
         val joined = tail.joinToString("\n").lowercase()
         val bestErrorLine = tail.lastOrNull { line ->
             val l = line.lowercase()
@@ -296,7 +316,10 @@ object ConnectionErrorAdvisor {
             rawError.reasonFa == ConnectionError.HandshakeTimeout().reasonFa ||
             rawError.reasonFa.isBlank()
 
-        val hasSpecificLogSignal = joined.contains("address already in use") ||
+        val hasSpecificLogSignal = joined.contains("authentication failed") ||
+            joined.contains("auth-retry none") ||
+            joined.contains("auth_failed") ||
+            joined.contains("address already in use") ||
             joined.contains("parse sing-box") ||
             joined.contains("legacy dns server") ||
             joined.contains("connect-ip") ||

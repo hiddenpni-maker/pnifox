@@ -385,7 +385,7 @@ class LocalDpiDesyncServer(
     private fun resolveViaDoh(domain: String): InetAddress? {
         val endpoints = listOf(
             "https://1.1.1.1/dns-query?name=$domain&type=A",
-            "https://dns.google/resolve?name=$domain&type=A",
+            "https://8.8.8.8/resolve?name=$domain&type=A",
             "https://1.0.0.1/dns-query?name=$domain&type=A",
         )
         for (url in endpoints) {

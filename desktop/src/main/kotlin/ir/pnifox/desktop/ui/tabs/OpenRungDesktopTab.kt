@@ -164,45 +164,24 @@ fun OpenRungDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                         "FR" to dtr("France", "فرانسه"),
                         "GB" to dtr("UK", "انگلیس"),
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        countries.forEach { (code, label) ->
-                            FilterChip(
-                                selected = app.openRungCountry.equals(code, ignoreCase = true),
-                                onClick = { holder.setOpenRungCountry(code) },
-                                leadingIcon = {
-                                    ir.pnifox.desktop.ui.DesktopCountryFlag(
-                                        locationOrCode = code,
-                                        width = 20.dp,
-                                        height = 14.dp,
-                                    )
-                                },
-                                label = { Text(label, maxLines = 1) },
-                            )
-                        }
-                    }
-
-                    HorizontalDivider()
+                    DesktopListDropdown(
+                        label = dtr("Relay Country", "کشور رله خروجی"),
+                        selectedId = app.openRungCountry,
+                        options = countries.map { (code, label) -> DesktopDropdownOption(code, label) },
+                        onSelect = { code -> holder.setOpenRungCountry(code) },
+                    )
 
                     val transports = listOf(
                         "auto" to dtr("Auto (REALITY → WSS)", "خودکار (REALITY ← WSS)"),
                         "reality" to dtr("REALITY Direct", "مستقیم REALITY"),
                         "wss" to dtr("WSS CDN Only", "فقط WSS روی CDN"),
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        transports.forEach { (mode, label) ->
-                            FilterChip(
-                                selected = app.openRungTransportMode.equals(mode, ignoreCase = true),
-                                onClick = { holder.setOpenRungTransportMode(mode) },
-                                label = { Text(label, maxLines = 1) },
-                            )
-                        }
-                    }
+                    DesktopListDropdown(
+                        label = dtr("Transport Mode", "روش اتصال / ترنسپورت"),
+                        selectedId = app.openRungTransportMode,
+                        options = transports.map { (mode, label) -> DesktopDropdownOption(mode, label) },
+                        onSelect = { mode -> holder.setOpenRungTransportMode(mode) },
+                    )
                 }
             }
         }

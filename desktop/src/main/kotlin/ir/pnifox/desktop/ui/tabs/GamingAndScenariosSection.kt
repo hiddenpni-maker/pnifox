@@ -164,7 +164,7 @@ fun GamingDesktopTab(
                                 onClick = { holder.enableTunAndReconnect(ActiveSectionEngine.GAMING) },
                                 shape = RoundedCornerShape(8.dp),
                             ) {
-                                Text(dtr("Enable TUN Mode", "روشن کردن TUN Mode"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                Text(dtr("Enable TUN Mode", "روشن کردن TUN Mode"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -317,7 +317,7 @@ fun GamingDesktopTab(
                         if (state.isTestingGamingPings) CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                         else Icon(Icons.Rounded.Speed, null, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(5.dp))
-                        Text(dtr("Ping DNS", "تست پینگ"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        Text(dtr("Ping DNS", "تست پینگ"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -437,7 +437,7 @@ fun GamingDesktopTab(
                         enabled = !state.isRunningDnsSpy && !state.isAutoOptimizingDns,
                         shape = RoundedCornerShape(10.dp),
                     ) {
-                        Text(if (state.isRunningDnsSpy) dtr("Scanning DNS...", "در حال اسکن...") else dtr("Run DNS Spy Scan", "اسکن DNS Spy"), maxLines = 1)
+                        Text(if (state.isRunningDnsSpy) dtr("Scanning DNS...", "در حال اسکن...") else dtr("Run DNS Spy Scan", "اسکن DNS Spy"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     OutlinedButton(
                         onClick = { holder.autoPickBestGamingDns() },
@@ -448,14 +448,14 @@ fun GamingDesktopTab(
                             CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(5.dp))
                         }
-                        Text(if (state.isAutoOptimizingDns) dtr("Auto-Picking...", "در حال انتخاب...") else dtr("Auto Best DNS", "انتخاب خودکار بهترین DNS"), maxLines = 1)
+                        Text(if (state.isAutoOptimizingDns) dtr("Auto-Picking...", "در حال انتخاب...") else dtr("Auto Best DNS", "انتخاب خودکار بهترین DNS"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     OutlinedButton(
                         onClick = { holder.runGameCatalogPing() },
                         enabled = !state.isProbingGames,
                         shape = RoundedCornerShape(10.dp),
                     ) {
-                        Text(if (state.isProbingGames) dtr("Testing Games...", "در حال تست بازی‌ها...") else dtr("Test Games & Regions", "تست بازی‌ها و سرورها"), maxLines = 1)
+                        Text(if (state.isProbingGames) dtr("Testing Games...", "در حال تست بازی‌ها...") else dtr("Test Games & Regions", "تست بازی‌ها و سرورها"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Button(
                         onClick = { holder.verifyActiveGamingDns() },
@@ -464,7 +464,7 @@ fun GamingDesktopTab(
                     ) {
                         Text(
                             if (state.isVerifyingActiveDns) dtr("Checking Active DNS...", "در حال تست DNS فعلی...") else dtr("Verify DNS After Connect", "تست DNS پس از اتصال"),
-                            maxLines = 1,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
                     OutlinedButton(
@@ -474,7 +474,7 @@ fun GamingDesktopTab(
                     ) {
                         Text(
                             if (state.isCheckingNat) dtr("Checking NAT...", "تشخیص NAT...") else dtr("NAT Type (STUN)", "تست NAT Type (STUN)"),
-                            maxLines = 1,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -536,7 +536,7 @@ fun GamingDesktopTab(
                         enabled = !state.isProbingCustomGame && customGameHost.isNotBlank(),
                         shape = RoundedCornerShape(10.dp),
                     ) {
-                        Text(if (state.isProbingCustomGame) dtr("Pinging...", "در حال پینگ...") else dtr("Ping Target", "تست پینگ"), maxLines = 1)
+                        Text(if (state.isProbingCustomGame) dtr("Pinging...", "در حال پینگ...") else dtr("Ping Target", "تست پینگ"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 state.customGamePingResult?.let { customRes ->
@@ -628,7 +628,7 @@ fun GamingDesktopTab(
                                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                                             fontWeight = FontWeight.Bold,
                                             color = statusColor,
-                                            maxLines = 1,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                                         )
                                     }
@@ -641,7 +641,7 @@ fun GamingDesktopTab(
                                             shape = RoundedCornerShape(8.dp),
                                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                         ) {
-                                            Text(dtr("Use", "اعمال"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                            Text(dtr("Use", "اعمال"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                 }
@@ -749,7 +749,7 @@ fun ScenarioPresetsDesktopCard(
             ) {
                 Icon(Icons.Rounded.Bolt, null, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(4.dp))
-                Text(dtr("Connect", "اتصال سریع"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                Text(dtr("Connect", "اتصال سریع"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             OutlinedButton(
                 onClick = { showGuideDialog = true },
@@ -757,7 +757,7 @@ fun ScenarioPresetsDesktopCard(
             ) {
                 Icon(Icons.Rounded.Info, null, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(4.dp))
-                Text(dtr("Guide", "توضیحات"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                Text(dtr("Guide", "توضیحات"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Spacer(Modifier.height(8.dp))

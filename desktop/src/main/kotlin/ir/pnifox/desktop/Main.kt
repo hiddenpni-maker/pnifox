@@ -43,7 +43,9 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.SystemUpdate
 import ir.pnifox.desktop.ui.DesktopSpatialTokens
+import ir.pnifox.desktop.ui.DesktopThemedBackground
 import ir.pnifox.desktop.ui.LocalDesktopDarkMode
+import ir.pnifox.desktop.ui.LocalDesktopPalette
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -256,18 +258,19 @@ fun main(args: Array<String>) {
             language = app.language,
             themeMode = app.themeMode,
             accent = app.accentColor,
+            themePalette = app.themePalette,
         ) {
-            Surface(
+            val activePalette = LocalDesktopPalette.current
+            DesktopThemedBackground(
                 modifier = Modifier.fillMaxSize(),
-                color = MaterialTheme.colorScheme.background,
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                 Row(modifier = Modifier.fillMaxSize()) {
                     // Futuristic Spatial Left Navigation Rail
                     Surface(
                         modifier = Modifier.width(236.dp).fillMaxHeight(),
-                        color = if (LocalDesktopDarkMode.current) DesktopSpatialTokens.RailBg else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
+                        color = activePalette.drawerBg,
+                        border = BorderStroke(1.dp, activePalette.cardBorder.copy(alpha = 0.72f)),
                     ) {
                         DesktopScrollableColumn(
                             modifier = Modifier.fillMaxSize(),
@@ -331,7 +334,7 @@ fun main(args: Array<String>) {
                                                         Brush.verticalGradient(
                                                             listOf(
                                                                 MaterialTheme.colorScheme.primary,
-                                                                DesktopSpatialTokens.AccentCyan,
+                                                                activePalette.iconTint,
                                                             ),
                                                         ),
                                                     ),
@@ -341,7 +344,7 @@ fun main(args: Array<String>) {
                                         Icon(
                                             icon,
                                             contentDescription = null,
-                                            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            tint = if (selected) MaterialTheme.colorScheme.primary else activePalette.iconTint.copy(alpha = 0.82f),
                                             modifier = Modifier.size(20.dp),
                                         )
                                         Spacer(Modifier.width(10.dp))
@@ -546,7 +549,7 @@ fun main(args: Array<String>) {
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = ir.pnifox.desktop.ui.DesktopSpatialTokens.Success,
-                                            maxLines = 1,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }
@@ -653,12 +656,12 @@ fun main(args: Array<String>) {
                                                     FilterChip(
                                                         selected = !showIranRadar,
                                                         onClick = { showIranRadar = false },
-                                                        label = { Text(dtr("Speed Test & Traffic", "تست سرعت و آمار"), maxLines = 1, softWrap = false) },
+                                                        label = { Text(dtr("Speed Test & Traffic", "تست سرعت و آمار"), maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
                                                     )
                                                     FilterChip(
                                                         selected = showIranRadar,
                                                         onClick = { showIranRadar = true },
-                                                        label = { Text(dtr("Iran Internet Radar", "رادار اینترنت ایران"), maxLines = 1, softWrap = false) },
+                                                        label = { Text(dtr("Iran Internet Radar", "رادار اینترنت ایران"), maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
                                                     )
                                                 }
                                             }
@@ -897,7 +900,7 @@ private fun DesktopCompactUpdateDock(
                             color = Color.White,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                         Spacer(Modifier.size(26.dp))
                     }

@@ -197,13 +197,13 @@ fun ServersRoute(
                         ) {
                             Icon(Icons.Rounded.Shield, null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.width(4.dp))
-                            Text(tr("Rules", "قوانین"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            Text(tr("Rules", "قوانین"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     FilterChip(
                         selected = state.appSettings.transportMode == TransportMode.FRAGMENT,
                         onClick = viewModel::toggleFragmentMode,
-                        label = { Text("Fragment", maxLines = 1) },
+                        label = { Text("Fragment", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     )
                 }
             }
@@ -464,7 +464,7 @@ fun ServersRoute(
                         FilterChip(
                             selected = state.selectedCategory == category,
                             onClick = { viewModel.selectCategory(category) },
-                            label = { Text(if (isFa) category.labelFa else category.labelEn, maxLines = 1) },
+                            label = { Text(if (isFa) category.labelFa else category.labelEn, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         )
                     }
                 }
@@ -646,19 +646,19 @@ fun ServersRoute(
                         FilterChip(
                             selected = shareTab == 0,
                             onClick = { shareTab = 0 },
-                            label = { Text(tr("URI Link", "لینک"), maxLines = 1, style = MaterialTheme.typography.labelSmall) },
+                            label = { Text(tr("URI Link", "لینک"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall) },
                             modifier = Modifier.weight(1f),
                         )
                         FilterChip(
                             selected = shareTab == 1,
                             onClick = { shareTab = 1 },
-                            label = { Text(tr("QR Code", "کد QR"), maxLines = 1, style = MaterialTheme.typography.labelSmall) },
+                            label = { Text(tr("QR Code", "کد QR"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall) },
                             modifier = Modifier.weight(1f),
                         )
                         FilterChip(
                             selected = shareTab == 2,
                             onClick = { shareTab = 2 },
-                            label = { Text("JSON", maxLines = 1, style = MaterialTheme.typography.labelSmall) },
+                            label = { Text("JSON", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall) },
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -692,7 +692,7 @@ fun ServersRoute(
                                 ) {
                                     Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text(tr("Copy", "کپی لینک"), maxLines = 1)
+                                    Text(tr("Copy", "کپی لینک"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 OutlinedButton(
                                     onClick = { shareTextViaIntent(profile.name, shareUri) },
@@ -701,7 +701,7 @@ fun ServersRoute(
                                 ) {
                                     Icon(Icons.Rounded.Share, null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text(tr("Send", "ارسال"), maxLines = 1)
+                                    Text(tr("Send", "ارسال"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
@@ -728,7 +728,7 @@ fun ServersRoute(
                                 ) {
                                     Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text(tr("Copy URI", "کپی لینک"), maxLines = 1)
+                                    Text(tr("Copy URI", "کپی لینک"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 OutlinedButton(
                                     onClick = { shareTextViaIntent(profile.name, shareUri) },
@@ -737,7 +737,7 @@ fun ServersRoute(
                                 ) {
                                     Icon(Icons.Rounded.Share, null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text(tr("Send", "ارسال"), maxLines = 1)
+                                    Text(tr("Send", "ارسال"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
@@ -771,7 +771,7 @@ fun ServersRoute(
                                 ) {
                                     Icon(Icons.Rounded.Code, null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text(tr("Copy JSON", "کپی JSON"), maxLines = 1)
+                                    Text(tr("Copy JSON", "کپی JSON"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 OutlinedButton(
                                     onClick = { shareTextViaIntent(ConfigShareExporter.suggestedFilename(profile, "json"), exportedJson.json) },
@@ -780,7 +780,7 @@ fun ServersRoute(
                                 ) {
                                     Icon(Icons.Rounded.Share, null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text(tr("Send JSON", "ارسال"), maxLines = 1)
+                                    Text(tr("Send JSON", "ارسال"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
@@ -949,13 +949,13 @@ private fun EditServerProfileDialog(
                         FilterChip(
                             selected = !useRawTab,
                             onClick = { useRawTab = false },
-                            label = { Text(tr("Quick Fields", "ویرایش سریع"), maxLines = 1) },
+                            label = { Text(tr("Quick Fields", "ویرایش سریع"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             modifier = Modifier.weight(1f),
                         )
                         FilterChip(
                             selected = useRawTab,
                             onClick = { useRawTab = true },
-                            label = { Text("Raw JSON", maxLines = 1) },
+                            label = { Text("Raw JSON", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -1172,7 +1172,7 @@ private fun ServerProfileCard(
                     FilterChip(
                         selected = profile.spoofLocalhost40443,
                         onClick = onToggleSpoof,
-                        label = { Text("Spoof 40443", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                        label = { Text("Spoof 40443", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     )
                     OutlinedButton(
                         onClick = onShare,

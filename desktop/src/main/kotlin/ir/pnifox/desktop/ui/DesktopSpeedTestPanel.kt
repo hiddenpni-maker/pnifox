@@ -330,7 +330,7 @@ fun DesktopSpeedTestCard(
                                     selected = snap.mode == m,
                                     onClick = { onSelectMode(m) },
                                     enabled = !snap.isRunning,
-                                    label = { Text(if (isFa) m.labelFa else m.labelEn, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                                    label = { Text(if (isFa) m.labelFa else m.labelEn, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 )
                             }
                         }
@@ -348,7 +348,7 @@ fun DesktopSpeedTestCard(
                                         text = if (snap.isRunning) dtr("STOP", "توقف") else dtr("TEST AGAIN", "تست مجدد"),
                                         color = if (snap.isRunning) Color(0xFFEF4444) else DeskCyan,
                                         fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
@@ -572,7 +572,7 @@ fun DesktopSpeedTestCard(
 @Composable
 private fun DeskOoklaMetric(label: String, value: String, accent: Color, active: Boolean, modifier: Modifier = Modifier) {
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, color = if (active) accent else Color(0xFF94A3B8), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(label, color = if (active) accent else Color(0xFF94A3B8), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(2.dp))
         Text(value, color = if (value == "—" || value == "N/A") Color(0xFF64748B) else Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -581,7 +581,7 @@ private fun DeskOoklaMetric(label: String, value: String, accent: Color, active:
 @Composable
 private fun DeskSparklineBox(title: String, samples: List<Float>, color: Color, modifier: Modifier = Modifier) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(title, color = color, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(title, color = color, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Canvas(modifier = Modifier.fillMaxWidth().height(48.dp)) {
             if (samples.size < 2) return@Canvas
             val maxVal = (samples.maxOrNull() ?: 1f).coerceAtLeast(1f)
@@ -613,7 +613,7 @@ private fun DeskTagPill(text: String, accent: Color) {
             color = accent,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
-            maxLines = 1,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
         )
     }
@@ -653,7 +653,7 @@ private fun DeskQualityBadge(
                     color = tierColor,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
         }

@@ -357,44 +357,24 @@ fun OpenRungRoute(viewModel: OpenRungViewModel = hiltViewModel()) {
                             "FR" to tr("France", "فرانسه"),
                             "GB" to tr("UK", "انگلیس"),
                         )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            countries.forEach { (code, label) ->
-                                FilterChip(
-                                    selected = app.openRungCountry.equals(code, ignoreCase = true),
-                                    onClick = { viewModel.updateApp { it.copy(openRungCountry = code, openRungRelayId = "") } },
-                                    leadingIcon = {
-                                        ir.pnifox.core.ui.PnifoxCountryFlag(
-                                            locationOrCode = code,
-                                            width = 20.dp,
-                                            height = 14.dp,
-                                        )
-                                    },
-                                    label = { Text(label, maxLines = 1) },
-                                )
-                            }
-                        }
-                        HorizontalDivider()
+                        PnifoxListDropdown(
+                            label = tr("Relay Country", "کشور رله خروجی"),
+                            selectedId = app.openRungCountry,
+                            options = countries.map { (code, label) -> DropdownOption(code, label) },
+                            onSelect = { code -> viewModel.updateApp { it.copy(openRungCountry = code, openRungRelayId = "") } },
+                        )
 
                         val transports = listOf(
                             "auto" to tr("Auto (REALITY → WSS)", "خودکار (REALITY ← WSS)"),
                             "reality" to tr("REALITY Direct", "مستقیم REALITY"),
                             "wss" to tr("WSS CDN Only", "فقط WSS روی CDN"),
                         )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            transports.forEach { (mode, label) ->
-                                FilterChip(
-                                    selected = app.openRungTransportMode.equals(mode, ignoreCase = true),
-                                    onClick = { viewModel.updateApp { it.copy(openRungTransportMode = mode) } },
-                                    label = { Text(label, maxLines = 1) },
-                                )
-                            }
-                        }
+                        PnifoxListDropdown(
+                            label = tr("Transport Mode", "روش اتصال / ترنسپورت"),
+                            selectedId = app.openRungTransportMode,
+                            options = transports.map { (mode, label) -> DropdownOption(mode, label) },
+                            onSelect = { mode -> viewModel.updateApp { it.copy(openRungTransportMode = mode) } },
+                        )
                     }
                 }
             }

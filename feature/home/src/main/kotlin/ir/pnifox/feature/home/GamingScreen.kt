@@ -164,7 +164,7 @@ fun GamingRoute(
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.Send, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr("TG", "تلگرام"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text(tr("TG", "تلگرام"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     IconButton(onClick = { showLogsSheet = true }, modifier = Modifier.size(36.dp)) {
@@ -392,7 +392,7 @@ fun GamingRoute(
                         ) {
                             Icon(Icons.Rounded.Speed, null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(if (state.isTestingDnsPing) "..." else tr("Ping", "پینگ"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            Text(if (state.isTestingDnsPing) "..." else tr("Ping", "پینگ"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     Spacer(Modifier.height(8.dp))
@@ -760,7 +760,7 @@ fun GamingRoute(
                                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                                                     fontWeight = FontWeight.Bold,
                                                     color = statusColor,
-                                                    maxLines = 1,
+                                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                                 )
                                             }
@@ -770,7 +770,7 @@ fun GamingRoute(
                                                     shape = RoundedCornerShape(8.dp),
                                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                                 ) {
-                                                    Text(tr("Use", "اعمال"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                                    Text(tr("Use", "اعمال"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                 }
                                             }
                                         }

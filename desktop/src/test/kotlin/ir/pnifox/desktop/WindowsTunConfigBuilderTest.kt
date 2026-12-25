@@ -132,4 +132,32 @@ class WindowsTunConfigBuilderTest {
         assertFalse(dualStack.contains("\"strategy\":\"ipv4_only\""))
         assertFalse(dualStack.contains("\"query_type\":[\"AAAA\"]"))
     }
+
+    @Test
+    fun `custom direct rules emit separate OR sing-box rules and sanitize URLs, ports, and IPv6`() {
+        val json = WindowsTunConfigBuilder.buildTunBridgeConfig(
+            appSettings = AppSettings(
+                bypassIranEnabled = true,
+                customDirectRules = """
+                    https://my-bank.com:443/login
+                    full:exact.example.org
+                    keyword:shaparak
+                    185.143.234.10
+                    2001:db8::1
+                """.trimIndent(),
+            ),
+        )
+        // Must sanitize URL/port into domain suffix, never misclassify as ip_cidr
+        assertTrue(json.contains("\"my-bank.com\""))
+        assertFalse(json.contains("\"my-bank.com:443/32\""))
+        assertFalse(json.contains("https://"))
+        // Must format IPv4 with /32 and IPv6 with /128
+        assertTrue(json.contains("\"185.143.234.10/32\""))
+        assertTrue(json.contains("\"2001:db8::1/128\""))
+        assertFalse(json.contains("\"2001:db8::1/32\""))
+        // Must NOT combine domain_suffix and domain (or domain_keyword / ip_cidr) inside the same rule object
+        assertFalse(json.contains("\"domain_suffix\":[") && json.contains("],\"domain\":["))
+        assertFalse(json.contains("\"domain\":[") && json.contains("],\"domain_keyword\":["))
+        assertFalse(json.contains("\"domain_keyword\":[") && json.contains("],\"ip_cidr\":["))
+    }
 }

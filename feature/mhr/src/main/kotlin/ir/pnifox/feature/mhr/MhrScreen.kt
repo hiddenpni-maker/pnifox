@@ -193,7 +193,7 @@ fun MhrRoute(
                         ) {
                             Icon(Icons.Rounded.Shield, null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.width(4.dp))
-                            Text(tr("Rules", "قوانین"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            Text(tr("Rules", "قوانین"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -274,7 +274,7 @@ fun MhrRoute(
                             FilterChip(
                                 selected = state.settings.mode == mode,
                                 onClick = { viewModel.setMode(mode) },
-                                label = { Text(if (isFa) mode.labelFa else mode.labelEn, maxLines = 1) },
+                                label = { Text(if (isFa) mode.labelFa else mode.labelEn, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             )
                         }
                     }

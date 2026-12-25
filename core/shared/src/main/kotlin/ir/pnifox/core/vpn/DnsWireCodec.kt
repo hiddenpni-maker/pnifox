@@ -66,6 +66,8 @@ object DnsWireCodec {
         val clean = ip.trim()
         if (clean.isEmpty()) return false
         return clean.startsWith("10.10.34.") ||
+            clean.startsWith("10.10.35.") ||
+            clean.startsWith("10.10.36.") ||
             clean == "0.0.0.0" ||
             clean == "127.0.0.1" ||
             clean == "127.0.0.53" ||

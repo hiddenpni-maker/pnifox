@@ -286,7 +286,11 @@ class PniProxyService : Service() {
                     DnsEngineType.CUSTOM_DNSTT -> "${dnsSettings.nameserver} (${dnsSettings.innerProtocol.label})"
                 }
                 ActiveSectionEngine.MHR -> "${mhrSettings.mode.labelEn} • ${mhrSettings.googleIp}"
-                ActiveSectionEngine.FIREFOX_VPN -> if (appSettings.firefoxIrancellBridgeEnabled) "Mozilla Fastly (Irancell Bridge)" else "Mozilla Fastly (HTTP/2-3)"
+                ActiveSectionEngine.FIREFOX_VPN -> when (appSettings.effectiveFirefoxBridgeMode()) {
+                    "warp" -> "Mozilla Fastly (via WARP)"
+                    "openrung" -> "Mozilla Fastly (via OpenRung)"
+                    else -> "Mozilla Fastly (HTTP/2-3)"
+                }
                 ActiveSectionEngine.PNIFOX_CORE -> if (appSettings.pnifoxCoreTurboDualExit) "PNIFOX Core (Turbo 3-Lane)" else "PNIFOX Core (Auto-Pilot)"
                 ActiveSectionEngine.OPENRUNG -> processManager.lastOpenRungSnapshot?.displayEndpointLabel() ?: "OpenRung (VLESS Reality)"
                 ActiveSectionEngine.PROTON -> processManager.lastProtonSnapshot?.displayEndpointLabel() ?: "Proton VPN (WARP UDP)"

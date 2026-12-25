@@ -24,6 +24,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -208,26 +216,37 @@ class TunnelBearViewModel @Inject constructor(
         }
     }
 
-    fun saveCredentials(email: String, password: String) {
+    fun saveCredentials(email: String, password: String): Boolean {
         val cleanEmail = email.trim()
-        if (cleanEmail.isBlank() || password.isBlank()) {
+        val emailPattern = Regex("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\$")
+        if (!emailPattern.matches(cleanEmail)) {
             auxFlow.update {
                 it.copy(
-                    statusMessage = "لطفاً هم ایمیل و هم رمز عبور TunnelBear را وارد کنید.",
+                    statusMessage = "فرمت ایمیل معتبر نیست! لطفاً ایمیل واقعی اکانت TunnelBear را وارد کنید (مثلاً user@gmail.com).",
                     statusIsError = true,
                 )
             }
-            return
+            return false
+        }
+        if (password.length < 4 || password.isBlank()) {
+            auxFlow.update {
+                it.copy(
+                    statusMessage = "رمز عبور باید حداقل ۴ کاراکتر باشد.",
+                    statusIsError = true,
+                )
+            }
+            return false
         }
         processManager.saveTunnelBearCredentials(cleanEmail, password)
         auxFlow.update {
             it.copy(
                 savedEmail = cleanEmail,
                 hasSavedPassword = true,
-                statusMessage = "اطلاعات اکانت فقط روی حافظه امن گوشی ذخیره شد.",
+                statusMessage = "اطلاعات اکانت ذخیره شد — صحت ایمیل و رمز هنگام اتصال توسط سرور TunnelBear بررسی می‌شود.",
                 statusIsError = false,
             )
         }
+        return true
     }
 
     fun clearCredentials() {
@@ -362,6 +381,12 @@ class TunnelBearViewModel @Inject constructor(
         }
     }
 
+    fun updateChainBridgeSettings(block: (ir.pnifox.core.model.ChainBridgeSettings) -> ir.pnifox.core.model.ChainBridgeSettings) {
+        viewModelScope.launch {
+            prefs.updateAppSettings { it.copy(chainBridgeSettings = block(it.chainBridgeSettings)) }
+        }
+    }
+
     fun reportError(msg: String) {
         auxFlow.update { it.copy(statusMessage = msg, statusIsError = true) }
     }
@@ -392,11 +417,6 @@ fun TunnelBearRoute(
 
     LaunchedEffect(Unit) {
         viewModel.refreshLocalState()
-    }
-    LaunchedEffect(state.savedEmail) {
-        if (emailInput.isBlank() && state.savedEmail.isNotBlank()) {
-            emailInput = state.savedEmail
-        }
     }
     LaunchedEffect(state.servers.size, state.hasSavedPassword) {
         if (state.servers.isNotEmpty() && state.hasSavedPassword) {
@@ -487,11 +507,16 @@ fun TunnelBearRoute(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
+                            val tbProtoTag = when (app.tunnelBearProtocolOverride.trim().lowercase()) {
+                                "tcp" -> "TCP"
+                                "udp" -> "UDP"
+                                else -> "Auto"
+                            }
                             PnifoxBadgePill(
                                 when (app.tunnelBearTransportMode.lowercase()) {
-                                    "direct" -> tr("Direct OpenVPN", "OpenVPN مستقیم")
-                                    "warp" -> tr("WARP → OpenVPN", "WARP ← OpenVPN")
-                                    else -> tr("OpenRung → OpenVPN", "OpenRung ← OpenVPN")
+                                    "direct" -> tr("Direct OpenVPN ($tbProtoTag)", "OpenVPN مستقیم ($tbProtoTag)")
+                                    "warp" -> tr("WARP → OpenVPN ($tbProtoTag)", "WARP ← OpenVPN ($tbProtoTag)")
+                                    else -> tr("OpenRung → OpenVPN ($tbProtoTag)", "OpenRung ← OpenVPN ($tbProtoTag)")
                                 },
                             )
                             PnifoxBadgePill(
@@ -590,30 +615,35 @@ fun TunnelBearRoute(
                             )
                             Text(
                                 text = tr(
-                                    "1) Tap 'Create Free Account' below, sign up with email, and verify your email inbox.\n" +
-                                        "2) Tap 'Download Config Pack' (or pick any .zip / .ovpn manually). Tip: if direct download is filtered, connect via Unblock or OpenRung first!\n" +
-                                        "3) Enter the exact same TunnelBear email & password below and tap Save (stored privately on your phone only).\n" +
-                                        "4) Pick a country (e.g. Germany, Netherlands, US) and keep 'OpenRung → OpenVPN' selected so Iran DPI cannot block OpenVPN.\n" +
-                                        "5) Tap Connect! Note: any standard .ovpn config file also works here.",
-                                    "۱) روی دکمه «ساخت اکانت رایگان TunnelBear» بزنید، با ایمیل ثبت‌نام کنید و ایمیل تایید رو باز کنید.\n" +
-                                        "۲) روی «دانلود خودکار کانفیگ‌ها (openvpn.zip)» بزنید تا همه کشورها اضافه بشن (اگر دانلود مستقیم فیلتر بود، اول با رفع فیلتر یا OpenRung وصل بشید و بعد بزنید؛ یا فایل .zip / .ovpn رو دستی انتخاب کنید).\n" +
-                                        "۳) همون ایمیل و رمز اکانت TunnelBear رو پایین وارد کنید و «ذخیره» رو بزنید (فقط داخل حافظه امن همین گوشی ذخیره میشه).\n" +
-                                        "۴) یک کشور (مثلاً آلمان، هلند یا آمریکا) انتخاب کنید و حالت «OpenRung ← OpenVPN» رو نگه دارید تا DPI نتونه ترافیک رو ببنده.\n" +
-                                        "۵) دکمه اتصال رو بزنید! (هر فایل .ovpn استاندارد دیگه هم اینجا پشتیبانی میشه.)",
+                                    "1) Tap 'Sign Up / Login on TunnelBear' below (opens the account creation page directly; if the site is blocked, connect via Unblock or OpenRung first).\n" +
+                                        "2) Enter your email & a password (min 8 chars), tap Create Account, then open the confirmation email in your inbox to activate your account. (Already have one? Tap 'Or use an existing account' on that page.)\n" +
+                                        "3) In Step 1 below, tap 'Download Official Pack' to load all countries automatically (or import a .zip / .ovpn manually).\n" +
+                                        "4) In Step 2 below, enter that exact same email & password and tap 'Save Securely' — your active account will appear in a separate confirmed box.\n" +
+                                        "5) In Step 3, pick a country (e.g. Germany, Netherlands, US), choose your bridge (OpenRung or WARP / MASQUE), and tap Connect!",
+                                    "۱) روی دکمه «ثبت‌نام / ورود به حساب TunnelBear» زیر بزنید تا مستقیم وارد صفحه ساخت اکانت بشید (اگر سایت فیلتر بود، اول با بخش رفع فیلتر یا OpenRung وصل بشید و بعد بازش کنید).\n" +
+                                        "۲) ایمیل و یک رمز عبور (حداقل ۸ کاراکتر) وارد کنید و Create Account رو بزنید، بعد حتماً وارد ایمیل‌تون بشید و لینک تایید TunnelBear رو بزنید تا اکانت فعال بشه. (اگر از قبل اکانت دارید، همون‌جا روی Or use an existing account بزنید.)\n" +
+                                        "۳) توی مرحله ۱ پایین، روی «دانلود بسته رسمی openvpn.zip» بزنید تا همه کشورها خودکار اضافه بشن (یا فایل .zip / .ovpn رو دستی ایمپورت کنید).\n" +
+                                        "۴) توی مرحله ۲ پایین، همون ایمیل و رمز اکانت TunnelBear رو وارد کنید و «ذخیره امن» رو بزنید تا اکانت‌تون در کادر مجزای اکانت ثبت‌شده نمایش داده بشه.\n" +
+                                        "۵) توی مرحله ۳ یک کشور (مثلاً آلمان، هلند یا آمریکا) و مسیر عبور مناسب (OpenRung یا WARP / MASQUE) رو انتخاب کنید و دکمه اتصال رو بزنید!",
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             OutlinedButton(
                                 onClick = {
                                     runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.tunnelbear.com/")))
+                                        context.startActivity(
+                                            Intent(
+                                                Intent.ACTION_VIEW,
+                                                Uri.parse("https://www.tunnelbear.com/account/signup"),
+                                            ),
+                                        )
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Icon(Icons.Rounded.OpenInBrowser, null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text(tr("Create / Open TunnelBear Account", "ساخت / باز کردن اکانت TunnelBear"))
+                                Text(tr("Sign Up / Login on TunnelBear", "ثبت‌نام / ورود به حساب TunnelBear"))
                             }
                         }
                     }
@@ -713,59 +743,143 @@ fun TunnelBearRoute(
                             modifier = Modifier.padding(top = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            if (state.savedEmail.isNotBlank()) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            if (state.savedEmail.isNotBlank() && state.hasSavedPassword) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                                    modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Text(
-                                        text = maskEmailForPrivacy(state.savedEmail, revealed = revealAccountEmail),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    FoxEyePrivacyToggle(
-                                        revealed = revealAccountEmail,
-                                        onToggle = { revealAccountEmail = !revealAccountEmail },
-                                    )
-                                }
-                            }
-                            OutlinedTextField(
-                                value = emailInput,
-                                onValueChange = { emailInput = it },
-                                label = { Text(tr("TunnelBear Email", "ایمیل اکانت TunnelBear")) },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            OutlinedTextField(
-                                value = passwordInput,
-                                onValueChange = { passwordInput = it },
-                                label = { Text(tr("TunnelBear Password", "رمز عبور اکانت TunnelBear")) },
-                                singleLine = true,
-                                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                                trailingIcon = {
-                                    FoxEyePrivacyToggle(
-                                        revealed = showPassword,
-                                        onToggle = { showPassword = !showPassword },
-                                    )
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Button(onClick = {
-                                    viewModel.saveCredentials(emailInput, passwordInput)
-                                    passwordInput = ""
-                                }) {
-                                    Text(tr("Save Securely", "ذخیره امن"))
-                                }
-                                if (state.hasSavedPassword) {
-                                    OutlinedButton(onClick = { viewModel.clearCredentials() }) {
-                                        Text(tr("Remove", "حذف اکانت"))
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                modifier = Modifier.weight(1f),
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.CheckCircle,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                                Text(
+                                                    text = tr("Saved Credentials (Verified on Connect)", "اکانت ذخیره شده (تایید هنگام اتصال)"),
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                )
+                                            }
+                                            FoxEyePrivacyToggle(
+                                                revealed = revealAccountEmail,
+                                                onToggle = { revealAccountEmail = !revealAccountEmail },
+                                            )
+                                        }
+                                        Text(
+                                            text = maskEmailForPrivacy(state.savedEmail, revealed = revealAccountEmail),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(
+                                                text = tr("Verified by TunnelBear server on connect", "صحت رمز هنگام اتصال به سرور بررسی می‌شود"),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            OutlinedButton(
+                                                onClick = { viewModel.clearCredentials() },
+                                            ) {
+                                                Icon(Icons.Rounded.Close, null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(tr("Remove", "حذف اکانت"))
+                                            }
+                                        }
                                     }
                                 }
+                                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                                Text(
+                                    text = tr("Replace with another account:", "ثبت یا جایگزینی با اکانت جدید:"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            val tbEmailRegex = remember { Regex("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\$") }
+                            val emailValid = tbEmailRegex.matches(emailInput.trim())
+                            val showEmailErr = emailInput.isNotBlank() && !emailValid
+                            val passValid = passwordInput.length >= 4
+                            val showPassErr = passwordInput.isNotBlank() && !passValid
+
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                OutlinedTextField(
+                                    value = emailInput,
+                                    onValueChange = { emailInput = it },
+                                    label = { Text(tr("TunnelBear Email", "ایمیل اکانت TunnelBear"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    placeholder = { Text("name@example.com") },
+                                    leadingIcon = { Icon(Icons.Rounded.Email, null, modifier = Modifier.size(18.dp)) },
+                                    isError = showEmailErr,
+                                    supportingText = if (showEmailErr) {
+                                        { Text(tr("Enter a valid email address", "فرمت ایمیل صحیح نیست (مثال: name@gmail.com)")) }
+                                    } else null,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                OutlinedTextField(
+                                    value = passwordInput,
+                                    onValueChange = { passwordInput = it },
+                                    label = { Text(tr("TunnelBear Password", "رمز عبور اکانت TunnelBear"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    leadingIcon = { Icon(Icons.Rounded.Lock, null, modifier = Modifier.size(18.dp)) },
+                                    isError = showPassErr,
+                                    supportingText = if (showPassErr) {
+                                        { Text(tr("Password must be at least 4 characters", "رمز عبور باید حداقل ۴ کاراکتر باشد")) }
+                                    } else null,
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                    trailingIcon = {
+                                        IconButton(onClick = { showPassword = !showPassword }) {
+                                            Icon(
+                                                imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                contentDescription = if (showPassword) tr("Hide password", "مخفی کردن رمز") else tr("Show password", "نمایش رمز"),
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    if (viewModel.saveCredentials(emailInput, passwordInput)) {
+                                        emailInput = ""
+                                        passwordInput = ""
+                                        showPassword = false
+                                    }
+                                },
+                                enabled = emailValid && passValid,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    if (state.hasSavedPassword) {
+                                        tr("Save New Account", "ذخیره اکانت جدید")
+                                    } else {
+                                        tr("Save Account", "ذخیره اکانت")
+                                    },
+                                )
                             }
                             Text(
                                 text = tr(
@@ -827,46 +941,35 @@ fun TunnelBearRoute(
                     }
 
                     Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = tr("Anti-DPI Transport (Hop 1)", "مسیر عبور ضد فیلتر"),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
+                    PnifoxListDropdown(
+                        label = tr("OpenVPN Transport Protocol", "پروتکل / ترنسپورت OpenVPN"),
+                        selectedId = app.tunnelBearProtocolOverride,
+                        options = listOf(
+                            DropdownOption("auto", tr("Auto", "خودکار (Auto)"), tr("Automatically picks TCP or UDP", "انتخاب هوشمند TCP یا UDP")),
+                            DropdownOption("tcp", "TCP 443", tr("Stable over OpenRung & strict firewalls", "پایدار روی OpenRung و شبکه‌های محدود")),
+                            DropdownOption("udp", "UDP 443", tr("Fastest over WARP / Direct", "سریع‌ترین روی WARP و مستقیم")),
+                        ),
+                        onSelect = { viewModel.setProtocolOverride(it) },
                     )
-                    Spacer(Modifier.height(6.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        FilterChip(
-                            selected = app.tunnelBearTransportMode.equals("openrung", ignoreCase = true),
-                            onClick = { viewModel.setTransportMode("openrung") },
-                            label = { Text(tr("OpenRung (Best for Iran)", "OpenRung (پیشنهادی ایران)")) },
-                        )
-                        FilterChip(
-                            selected = app.tunnelBearTransportMode.equals("warp", ignoreCase = true),
-                            onClick = { viewModel.setTransportMode("warp") },
-                            label = { Text(tr("WARP / MASQUE", "WARP / MASQUE")) },
-                        )
-                        FilterChip(
-                            selected = app.tunnelBearTransportMode.equals("direct", ignoreCase = true),
-                            onClick = { viewModel.setTransportMode("direct") },
-                            label = { Text(tr("Direct", "مستقیم")) },
-                        )
-                    }
 
-                    if (app.tunnelBearTransportMode.equals("direct", ignoreCase = true)) {
-                        Spacer(Modifier.height(8.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            listOf("auto" to "Auto", "tcp" to "TCP 443", "udp" to "UDP 443").forEach { (key, lbl) ->
-                                FilterChip(
-                                    selected = app.tunnelBearProtocolOverride.equals(key, ignoreCase = true),
-                                    onClick = { viewModel.setProtocolOverride(key) },
-                                    label = { Text(lbl) },
-                                )
-                            }
-                        }
+                    Spacer(Modifier.height(8.dp))
+                    PnifoxListDropdown(
+                        label = tr("Chain / Upstream Bridge (Hop 1)", "چین / پل عبوری (لایه اول)"),
+                        selectedId = app.tunnelBearTransportMode,
+                        options = listOf(
+                            DropdownOption("openrung", "OpenRung", tr("VLESS+REALITY / WSS bridge", "عبور از پل OpenRung")),
+                            DropdownOption("warp", "WARP / MASQUE", tr("Cloudflare MASQUE H3/H2 bridge", "عبور از پل WARP / MASQUE")),
+                            DropdownOption("direct", tr("Direct", "مستقیم"), tr("Connect directly without Hop 1", "اتصال مستقیم بدون لایه اول")),
+                        ),
+                        onSelect = { viewModel.setTransportMode(it) },
+                    )
+                    if (!app.tunnelBearTransportMode.equals("direct", ignoreCase = true)) {
+                        Spacer(Modifier.height(10.dp))
+                        ChainBridgeSettingsCard(
+                            bridgeType = app.tunnelBearTransportMode,
+                            settings = app.chainBridgeSettings,
+                            onUpdate = { block -> viewModel.updateChainBridgeSettings(block) },
+                        )
                     }
                 }
             }

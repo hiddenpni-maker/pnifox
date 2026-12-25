@@ -91,6 +91,7 @@ object WindowsSecurityHelper {
             "openrung-xray.json",
             "proton-openrung-xray.json",
             "proton-login-openrung-xray.json",
+            "firefox-openrung-xray.json",
             "xray-gaming-dns.json",
             "config.json",
         )

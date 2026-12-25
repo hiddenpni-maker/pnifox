@@ -168,7 +168,7 @@ fun StatsRoute(
                     )
                     if (!showIranRadar) {
                         OutlinedButton(onClick = { confirmReset = true }) {
-                            Text(tr("Reset", "بازنشانی"), maxLines = 1, softWrap = false)
+                            Text(tr("Reset", "بازنشانی"), maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
                         }
                     }
                 }
@@ -183,14 +183,14 @@ fun StatsRoute(
                         FilterChip(
                             selected = !showIranRadar,
                             onClick = { showIranRadar = false },
-                            label = { Text(tr("Speed & Traffic", "تست سرعت و آمار"), maxLines = 1, softWrap = false) },
+                            label = { Text(tr("Speed & Traffic", "تست سرعت و آمار"), maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
                         )
                     }
                     item {
                         FilterChip(
                             selected = showIranRadar,
                             onClick = { showIranRadar = true },
-                            label = { Text(tr("Iran Radar", "رادار اینترنت"), maxLines = 1, softWrap = false) },
+                            label = { Text(tr("Iran Radar", "رادار اینترنت"), maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
                         )
                     }
                 }
@@ -594,7 +594,7 @@ private fun OoklaStyleSpeedTestCard(
                             selected = snap.mode == m,
                             onClick = { onSelectMode(m) },
                             enabled = !snap.isRunning,
-                            label = { Text(if (isFa) m.labelFa else m.labelEn, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                            label = { Text(if (isFa) m.labelFa else m.labelEn, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         )
                     }
                 }
@@ -766,7 +766,7 @@ private fun MobileTagPill(text: String, accent: Color) {
             color = accent,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
-            maxLines = 1,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
         )
     }
@@ -799,7 +799,7 @@ private fun MobileQualityPill(
         ) {
             Icon(icon, contentDescription = null, tint = tierColor, modifier = Modifier.size(15.dp))
             Text(label, color = Color(0xFF94A3B8), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(tier?.let { if (isFa) it.labelFa else it.labelEn } ?: "—", color = tierColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(tier?.let { if (isFa) it.labelFa else it.labelEn } ?: "—", color = tierColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -818,7 +818,7 @@ private fun OoklaHeaderMetric(
             color = if (active) accent else Color(0xFF94A3B8),
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
-            maxLines = 1,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(2.dp))
         Text(
@@ -826,7 +826,7 @@ private fun OoklaHeaderMetric(
             color = if (value == "—" || value == "N/A") Color(0xFF64748B) else Color.White,
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.ExtraBold,
-            maxLines = 1,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -894,7 +894,7 @@ private fun TrafficSevenDayChart(points: List<TrafficChartPoint>) {
         Spacer(Modifier.height(6.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             points.forEach { pt ->
-                Text(text = pt.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Text(text = pt.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
