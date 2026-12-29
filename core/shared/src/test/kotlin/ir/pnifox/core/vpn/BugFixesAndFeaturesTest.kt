@@ -172,6 +172,7 @@ class BugFixesAndFeaturesTest {
             port = 443,
             secret = "11111111-1111-1111-1111-111111111111",
             realityPublicKey = "pubKey123",
+            rawUri = "vless://11111111-1111-1111-1111-111111111111@1.2.3.4:443?security=reality&pbk=pubKey123&flow=xtls-rprx-vision",
         )
         val wsJson = ConfigBuilders.buildXrayConfig(base.copy(transport = "ws"), AppSettings(), hasGeoAssets = false)
         assertFalse(wsJson.contains("xtls-rprx-vision"))
@@ -181,6 +182,9 @@ class BugFixesAndFeaturesTest {
 
         val tcpJson = ConfigBuilders.buildXrayConfig(base.copy(transport = "tcp"), AppSettings(), hasGeoAssets = false)
         assertTrue(tcpJson.contains("xtls-rprx-vision"))
+
+        val tcpNoFlowJson = ConfigBuilders.buildXrayConfig(base.copy(transport = "tcp", rawUri = ""), AppSettings(), hasGeoAssets = false)
+        assertFalse(tcpNoFlowJson.contains("xtls-rprx-vision"))
     }
 
     @Test
