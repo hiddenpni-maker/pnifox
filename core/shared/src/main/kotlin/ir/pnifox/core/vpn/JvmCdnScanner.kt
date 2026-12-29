@@ -181,6 +181,7 @@ object JvmCdnScanner {
         measureColoAndSpeed: Boolean = false,
         gentleMode: Boolean = false,
         excludeIps: Set<String> = emptySet(),
+        concurrencyOverride: Int? = null,
         onProgress: (JvmScanProgress) -> Unit = {},
         onResult: (JvmScanCandidateResult) -> Unit = {},
     ): List<JvmScanCandidateResult> = withContext(Dispatchers.IO) {
@@ -196,7 +197,7 @@ object JvmCdnScanner {
         val total = candidates.size
         val phase1Tested = AtomicInteger(0)
         val healthyCount = AtomicInteger(0)
-        val phase1Workers = if (gentleMode) 6 else style.concurrency.coerceIn(8, 96)
+        val phase1Workers = if (gentleMode) 6 else (concurrencyOverride ?: style.concurrency).coerceIn(4, 96)
         val quickSem = Semaphore(phase1Workers)
 
         // Phase 1: Ultra-fast parallel reachability screen
@@ -267,9 +268,22 @@ object JvmCdnScanner {
         },
         testTls = port != 2408 && port != 80,
         measureColoAndSpeed = false,
+        concurrencyOverride = concurrency,
         onProgress = onProgress,
         onResult = onResult,
     )
+
+    private fun isLocalOrPrivateIp(ip: String): Boolean {
+        val clean = ip.trim().removePrefix("[").removeSuffix("]").lowercase()
+        if (clean == "::1" || clean.startsWith("fc") || clean.startsWith("fd") || clean.startsWith("fe80:")) return true
+        val parts = clean.split('.')
+        if (parts.size != 4) return false
+        val a = parts[0].toIntOrNull() ?: return false
+        val b = parts[1].toIntOrNull() ?: return false
+        return a == 127 || a == 10 || (a == 192 && b == 168) ||
+            (a == 172 && b in 16..31) || (a == 100 && b in 64..127) ||
+            (a == 169 && b == 254) || (a == 198 && b in 18..19)
+    }
 
     private fun deepVerifyCandidate(
         ip: String,
@@ -289,7 +303,7 @@ object JvmCdnScanner {
         }
 
         val rawAvg = latencies.average().toInt().coerceAtLeast(1)
-        val isPrivateIp = ip.startsWith("127.") || ip.startsWith("10.") || ip.startsWith("192.168.") || ip.startsWith("172.16.")
+        val isPrivateIp = isLocalOrPrivateIp(ip)
         val likelyLocalTunTcp = !isPrivateIp && rawAvg <= 5 && port !in setOf(2408, 500, 4500, 1701, 80)
 
         var tlsMs: Int? = null

@@ -76,8 +76,8 @@ fun PnifoxConnectButton(
     if (reduceMotion) {
         spinAngleState = remember { mutableFloatStateOf(0f) }
         waveExpandState = remember { mutableFloatStateOf(0.35f) }
-    } else {
-        val transition = rememberInfiniteTransition(label = "spatialOrbMotion")
+    } else if (isConnecting) {
+        val transition = rememberInfiniteTransition(label = "spatialOrbSpin")
         spinAngleState = transition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
@@ -87,6 +87,10 @@ fun PnifoxConnectButton(
             ),
             label = "ringSpin",
         )
+        waveExpandState = remember { mutableFloatStateOf(0f) }
+    } else {
+        val transition = rememberInfiniteTransition(label = "spatialOrbWave")
+        spinAngleState = remember { mutableFloatStateOf(0f) }
         waveExpandState = transition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
@@ -137,11 +141,15 @@ fun PnifoxConnectButton(
                         0.85f to PnifoxSpatialTokens.AccentCyan,
                         1.0f to Color.White.copy(alpha = 0.95f),
                     )
+                    val arcSize = baseR * 2f
+                    val arcTopLeft = androidx.compose.ui.geometry.Offset(center.x - baseR, center.y - baseR)
                     drawArc(
                         brush = sweep,
                         startAngle = 0f,
                         sweepAngle = 305f,
                         useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = androidx.compose.ui.geometry.Size(arcSize, arcSize),
                         style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round),
                     )
                 }

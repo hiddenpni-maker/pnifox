@@ -111,37 +111,50 @@ class RealDelayProber @Inject constructor(
             if (processManager.isXrayActive()) {
                 return@withLock ProfilePingResult.XrayBusyWithOtherProfile(processManager.activeXrayProfileId)
             }
-            val freePort = findUnusedLocalPort() ?: 10835
-            val cfg = ConfigBuilders.buildXrayConfig(
-                profile = profile,
-                appSettings = appSettings.copy(allowLan = false, bypassIranEnabled = false, blockAdsEnabled = false),
-                socksPort = freePort,
-                errorLogPath = null,
-                hasGeoAssets = false,
-            )
+            var lastFailure: ProfilePingResult? = null
+            for (attempt in 0..1) {
+                val freePort = findUnusedLocalPort() ?: (10835 + attempt)
+                val cfg = ConfigBuilders.buildXrayConfig(
+                    profile = profile,
+                    appSettings = appSettings.copy(allowLan = false, bypassIranEnabled = false, blockAdsEnabled = false),
+                    socksPort = freePort,
+                    errorLogPath = null,
+                    hasGeoAssets = false,
+                )
 
-            var startedTemp = false
-            try {
-                runCatching {
-                    Class.forName("go.Seq").getMethod("setContext", Context::class.java).invoke(null, context)
-                }
-                val cls = Class.forName("ir.pni.core.pnixray.Pnixray")
-                cls.getMethod("initEnv", String::class.java).invoke(null, processManager.geoDir.absolutePath)
-                cls.getMethod("startXray", String::class.java).invoke(null, cfg)
-                startedTemp = true
-                val ms = measureXrayRunningDelay(DEFAULT_PROBE_URL, timeoutMs)
-                if (ms != null) ProfilePingResult.Success(ms) else ProfilePingResult.Failed("Timeout / No response")
-            } catch (t: Throwable) {
-                val msg = (t.cause ?: t).message ?: t::class.java.simpleName
-                logs.append("RealPing", LogLevel.WARN, "${profile.name}: $msg")
-                ProfilePingResult.Failed(msg)
-            } finally {
-                if (startedTemp) {
+                var startedTemp = false
+                try {
                     runCatching {
-                        Class.forName("ir.pni.core.pnixray.Pnixray").getMethod("stopXray").invoke(null)
+                        Class.forName("go.Seq").getMethod("setContext", Context::class.java).invoke(null, context)
+                    }
+                    val cls = Class.forName("ir.pni.core.pnixray.Pnixray")
+                    cls.getMethod("initEnv", String::class.java).invoke(null, processManager.geoDir.absolutePath)
+                    cls.getMethod("startXray", String::class.java).invoke(null, cfg)
+                    startedTemp = true
+                    val ms = measureXrayRunningDelay(DEFAULT_PROBE_URL, timeoutMs)
+                    return@withLock if (ms != null) ProfilePingResult.Success(ms) else ProfilePingResult.Failed("Timeout / No response")
+                } catch (t: Throwable) {
+                    val msg = (t.cause ?: t).message ?: t::class.java.simpleName
+                    val isBindCollision = attempt == 0 && (
+                        msg.contains("address already in use", ignoreCase = true) ||
+                            msg.contains("bind", ignoreCase = true)
+                        )
+                    if (isBindCollision) {
+                        logs.append("RealPing", LogLevel.WARN, "${profile.name}: port $freePort bind collision, retrying on fresh port")
+                        continue
+                    }
+                    logs.append("RealPing", LogLevel.WARN, "${profile.name}: $msg")
+                    lastFailure = ProfilePingResult.Failed(msg)
+                    break
+                } finally {
+                    if (startedTemp) {
+                        runCatching {
+                            Class.forName("ir.pni.core.pnixray.Pnixray").getMethod("stopXray").invoke(null)
+                        }
                     }
                 }
             }
+            lastFailure ?: ProfilePingResult.Failed("Failed to allocate local probe port")
         }
     }
 
@@ -170,13 +183,17 @@ class RealDelayProber @Inject constructor(
         label: String,
         timeoutMs: Int,
     ): ProfilePingResult = withContext(Dispatchers.IO) {
-        val freePort = findUnusedLocalPort() ?: 10836
+        val freePort = findUnusedLocalPort()
+            ?: return@withContext ProfilePingResult.Failed("$label no free local port")
         val tmpCfg = File(context.cacheDir, "ping-${label.lowercase()}-${System.nanoTime()}.json")
         val procRef = java.util.concurrent.atomic.AtomicReference<Process?>(null)
         val sockRef = java.util.concurrent.atomic.AtomicReference<Socket?>(null)
         val timedOut = java.util.concurrent.atomic.AtomicBoolean(false)
+        val effectiveTimeoutMs = timeoutMs.coerceIn(1_000, 30_000)
+        val startupBudgetMs = minOf(2_500L, effectiveTimeoutMs.toLong())
+        val watchdogMs = (effectiveTimeoutMs.toLong() + startupBudgetMs).coerceAtLeast(3_500L)
         val watchdog = launch {
-            delay(5_500L)
+            delay(watchdogMs)
             timedOut.set(true)
             runCatching { sockRef.get()?.close() }
             procRef.get()?.let { p ->
@@ -197,7 +214,7 @@ class RealDelayProber @Inject constructor(
             pb.environment()["XRAY_LOCATION_ASSET"] = processManager.geoDir.absolutePath
             val proc = pb.start()
             procRef.set(proc)
-            val deadline = System.currentTimeMillis() + 2500L
+            val deadline = System.currentTimeMillis() + startupBudgetMs
             var portUp = false
             while (System.currentTimeMillis() < deadline && !timedOut.get()) {
                 val alive = runCatching { proc.exitValue(); false }.getOrDefault(true)
@@ -241,6 +258,9 @@ class RealDelayProber @Inject constructor(
                 runCatching { p.destroy() }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     runCatching { p.destroyForcibly() }
+                    runCatching { p.waitFor(500L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+                } else {
+                    runCatching { p.waitFor() }
                 }
             }
             runCatching { tmpCfg.delete() }
@@ -273,9 +293,20 @@ class RealDelayProber @Inject constructor(
     fun measureDnsResolverLatencyMs(dns: DnsTunnelSettings, timeoutMs: Int = 3500): Int? =
         RealDelaySocketProber.measureDnsResolverLatencyMs(dns, timeoutMs)
 
-    private fun findUnusedLocalPort(): Int? = runCatching {
-        ServerSocket(0).use { it.localPort }
-    }.getOrNull()
+    private val portAllocLock = Any()
+    private val recentAllocatedPorts = ArrayDeque<Int>()
+
+    private fun findUnusedLocalPort(): Int? = synchronized(portAllocLock) {
+        repeat(8) {
+            val port = runCatching { ServerSocket(0).use { it.localPort } }.getOrNull()
+            if (port != null && port !in recentAllocatedPorts) {
+                recentAllocatedPorts.addLast(port)
+                while (recentAllocatedPorts.size > 24) recentAllocatedPorts.removeFirst()
+                return@synchronized port
+            }
+        }
+        runCatching { ServerSocket(0).use { it.localPort } }.getOrNull()
+    }
 
     companion object {
         const val DEFAULT_PROBE_URL = RealDelaySocketProber.DEFAULT_PROBE_URL

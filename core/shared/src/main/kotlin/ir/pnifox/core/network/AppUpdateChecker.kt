@@ -73,36 +73,43 @@ class AppUpdateChecker {
             .header("User-Agent", "pnifox-android/$currentVersionName")
             .build()
 
-        val clientsToTry = buildList {
-            if (socksPort != null && socksPort > 0) {
-                add(buildDownloadClient(socksPort, readTimeoutSec = 15L))
-            }
-            add(client)
+        val transientSocksClient = if (socksPort != null && socksPort > 0) {
+            buildDownloadClient(socksPort, readTimeoutSec = 15L)
+        } else {
+            null
         }
+        val clientsToTry = listOfNotNull(transientSocksClient, client)
         var lastErr: Throwable? = null
-        for (httpClient in clientsToTry) {
-            val attempt = runCatching {
-                httpClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) {
-                        if (resp.code == 404) {
-                            return@withContext UpdateCheckState.UpToDate(currentVersionName)
+        try {
+            for (httpClient in clientsToTry) {
+                val attempt = runCatching {
+                    httpClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) {
+                            if (resp.code == 404) {
+                                return@withContext UpdateCheckState.UpToDate(currentVersionName)
+                            }
+                            if (resp.code == 403 || resp.code == 429 || resp.code >= 500) {
+                                error("HTTP ${resp.code}: ${resp.message}")
+                            }
+                            return@withContext UpdateCheckState.Error("HTTP ${resp.code}: ${resp.message}")
                         }
-                        if (resp.code == 403 || resp.code == 429 || resp.code >= 500) {
-                            error("HTTP ${resp.code}: ${resp.message}")
-                        }
-                        return@withContext UpdateCheckState.Error("HTTP ${resp.code}: ${resp.message}")
+                        val body = resp.body?.string().orEmpty()
+                        parseReleaseJson(
+                            body = body,
+                            currentVersionName = currentVersionName,
+                            ownerRepo = ownerRepo,
+                            supportedAbis = supportedAbis,
+                        )
                     }
-                    val body = resp.body?.string().orEmpty()
-                    parseReleaseJson(
-                        body = body,
-                        currentVersionName = currentVersionName,
-                        ownerRepo = ownerRepo,
-                        supportedAbis = supportedAbis,
-                    )
                 }
+                if (attempt.isSuccess) return@withContext attempt.getOrThrow()
+                lastErr = attempt.exceptionOrNull()
             }
-            if (attempt.isSuccess) return@withContext attempt.getOrThrow()
-            lastErr = attempt.exceptionOrNull()
+        } finally {
+            transientSocksClient?.let {
+                runCatching { it.dispatcher.executorService.shutdown() }
+                runCatching { it.connectionPool.evictAll() }
+            }
         }
         UpdateCheckState.Error(lastErr?.message ?: lastErr?.javaClass?.simpleName ?: "Network error")
     }
@@ -220,13 +227,18 @@ class AppUpdateChecker {
         if (sumsUrl.isNullOrBlank() || assetName.isBlank()) return@withContext null
         runCatching {
             val dlClient = buildDownloadClient(socksPort, readTimeoutSec = 15L)
-            val req = Request.Builder()
-                .url(sumsUrl)
-                .header("User-Agent", "pnifox-updater/2.7")
-                .build()
-            dlClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
-                parseSha256ForAsset(resp.body?.string().orEmpty(), assetName)
+            try {
+                val req = Request.Builder()
+                    .url(sumsUrl)
+                    .header("User-Agent", "pnifox-updater/2.7")
+                    .build()
+                dlClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    parseSha256ForAsset(resp.body?.string().orEmpty(), assetName)
+                }
+            } finally {
+                runCatching { dlClient.dispatcher.executorService.shutdown() }
+                runCatching { dlClient.connectionPool.evictAll() }
             }
         }.getOrNull()
     }
@@ -279,6 +291,7 @@ class AppUpdateChecker {
             runCatching { metaFile.writeText(url.trim(), Charsets.UTF_8) }
 
             val dlClient = buildDownloadClient(socksPort, readTimeoutSec = 60L)
+            try {
             var attempt = 0
             while (true) {
                 attempt++
@@ -384,6 +397,10 @@ class AppUpdateChecker {
                 }
             }
             destFile
+            } finally {
+                runCatching { dlClient.dispatcher.executorService.shutdown() }
+                runCatching { dlClient.connectionPool.evictAll() }
+            }
         }
     }
 

@@ -70,6 +70,7 @@ class NativeProcessManager @Inject constructor(
         },
     )
     private val geoLock = Any()
+    private val stopLifecycleGen = java.util.concurrent.atomic.AtomicLong(0L)
     private var activeProcess: Process? = null
     private var secondaryProcess: Process? = null
     private val extraDnsttProcesses = java.util.concurrent.CopyOnWriteArrayList<Process>()
@@ -77,6 +78,7 @@ class NativeProcessManager @Inject constructor(
     @Volatile private var dnsttLoadBalancer: LocalTcpLoadBalancer? = null
     private var outputPumpJob: Job? = null
     private var secondaryOutputPumpJob: Job? = null
+    private val extraPumpJobs = java.util.concurrent.CopyOnWriteArrayList<Job>()
     @Volatile private var xrayStarted = false
     @Volatile private var sniSpoofAarStarted = false
     @Volatile private var mhrSessionActive = false
@@ -1192,8 +1194,9 @@ class NativeProcessManager @Inject constructor(
             val fakeSni = profile.spoofFakeSni.ifBlank { profile.sni }.ifBlank { "www.cloudflare.com" }
             val xrayBin = File(nativeDir, "libxray.so")
             if (xrayBin.exists()) {
-                runCatching {
-                    val sp = ProcessBuilder(
+                val spoofErr = launchSecondaryAndAwaitTcpBind(
+                    tag = "SNI-Spoof",
+                    command = listOf(
                         xrayBin.absolutePath, "sni-spoof",
                         "--listen", "127.0.0.1:40443",
                         "--target", "${profile.address}:${profile.port}",
@@ -1201,12 +1204,15 @@ class NativeProcessManager @Inject constructor(
                         "--method", "fragment",
                         "--frag-len", "12",
                         "--frag-delay", "5",
-                    ).redirectErrorStream(true).start()
-                    secondaryProcess = sp
-                    secondaryOutputPumpJob?.cancel()
-                    secondaryOutputPumpJob = pumpProcessOutput("SNI-Spoof", sp, AtomicReference(""))
-                    logs.append("SNI-Spoof", LogLevel.INFO, "Started local SNI Spoof (libxray.so) 127.0.0.1:40443 -> ${profile.address}:${profile.port} (SNI=$fakeSni)")
+                    ),
+                    port = 40443,
+                    timeoutMs = 4_000L,
+                )
+                if (spoofErr != null) {
+                    logs.append("SNI-Spoof", LogLevel.ERROR, "Local SNI Spoof failed to bind 127.0.0.1:40443: ${spoofErr.reasonEn}")
+                    return@withContext spoofErr
                 }
+                logs.append("SNI-Spoof", LogLevel.INFO, "Started local SNI Spoof (libxray.so) 127.0.0.1:40443 -> ${profile.address}:${profile.port} (SNI=$fakeSni)")
             } else {
                 runCatching {
                     val cls = Class.forName("ir.pni.core.pnixray.Pnixray")
@@ -1320,11 +1326,17 @@ class NativeProcessManager @Inject constructor(
                 delay(1200L)
                 if (!logFile.exists()) continue
                 val len = logFile.length()
+                if (len < readOffset) readOffset = 0L
                 if (len > readOffset) {
                     runCatching {
                         val toRead = (len - readOffset).coerceAtMost(65_536L).toInt()
                         logFile.inputStream().use { ins ->
-                            ins.skip(readOffset)
+                            var rem = readOffset
+                            while (rem > 0L) {
+                                val skipped = ins.skip(rem)
+                                if (skipped <= 0L) break
+                                rem -= skipped
+                            }
                             val buf = ByteArray(toRead)
                             val actual = ins.read(buf)
                             if (actual <= 0) return@use
@@ -1492,6 +1504,7 @@ class NativeProcessManager @Inject constructor(
         val markerSeenRef = AtomicBoolean(readyMarkers.isEmpty())
         val earlyAbortRef = AtomicBoolean(false)
         val identityRejectHits = java.util.concurrent.atomic.AtomicInteger(0)
+        val cachedFailureHits = java.util.concurrent.atomic.AtomicInteger(0)
         val endpointRegex = Regex(
             """(?:selected (?:MASQUE gateway|WireGuard endpoint)|best (?:gateway|endpoint)|using cloudflare edge)\s+(\[?[0-9a-fA-F:.]+\]?):(\d+)""",
             RegexOption.IGNORE_CASE,
@@ -1549,7 +1562,7 @@ class NativeProcessManager @Inject constructor(
             if (abortOnCachedFailure && (
                     line.contains("tunnel startup timed out", ignoreCase = true) ||
                         line.contains("data-plane validation timed out", ignoreCase = true) ||
-                        (line.contains("connect-ip status: 400", ignoreCase = true) && identityRejectHits.incrementAndGet() >= 3)
+                        (line.contains("connect-ip status: 400", ignoreCase = true) && cachedFailureHits.incrementAndGet() >= 3)
                     )
             ) {
                 earlyAbortRef.set(true)
@@ -1797,6 +1810,9 @@ class NativeProcessManager @Inject constructor(
         val bridgePort = 10815
         val bridgeMode = appSettings.effectiveFirefoxBridgeMode()
         val bridgeEnabled = bridgeMode != "direct"
+        if (bridgeEnabled) {
+            ensureLocalPortFree(bridgePort, "FirefoxBridge")
+        }
         if (bridgeMode == "warp" && appSettings.chainBridgeSettings.warpManualMode && File(nativeDir, "libpnifoxcore.so").exists()) {
             onStageUpdate(
                 "Starting Manual WARP (MASQUE) chain bridge on 127.0.0.1:$bridgePort...",
@@ -1806,6 +1822,7 @@ class NativeProcessManager @Inject constructor(
             val ffWarpStateDir = File(context.filesDir, "firefox-vpn").apply { mkdirs() }
             val warpIdentity = File(ffWarpStateDir, "warp-masque-id.json")
             val warpCtrlPort = 19815
+            ensureLocalPortFree(warpCtrlPort, "FirefoxBridge-WARP-Ctrl")
             val warpCmd = ChainBridgeArgBuilder.buildWarpBridgeArgs(
                 binPath = warpBin.absolutePath,
                 bindPort = bridgePort,
@@ -2009,14 +2026,14 @@ class NativeProcessManager @Inject constructor(
             }
             if (orWss) {
                 extraDnsttProcesses.add(orProc)
-                scope.launch {
+                extraPumpJobs.add(scope.launch {
                     runCatching {
                         while (isActive) {
                             val ln = orReader.readLine() ?: break
                             if (ln.isNotBlank()) logs.append("Firefox-OR-WSS", LogLevel.INFO, ln)
                         }
                     }
-                }
+                })
             } else {
                 waitForCompat(orProc, 2_000L)
                 if (isProcessAlive(orProc)) terminateProcessGracefully(orProc)
@@ -2032,7 +2049,7 @@ class NativeProcessManager @Inject constructor(
                 return@withContext ConnectionError.ProcessExited(-1, err.message ?: "Failed to start libxray.so")
             }
             extraDnsttProcesses.add(orXrayProc)
-            scope.launch {
+            extraPumpJobs.add(scope.launch {
                 runCatching {
                     val xrReader = orXrayProc.inputStream.bufferedReader()
                     while (isActive) {
@@ -2040,7 +2057,7 @@ class NativeProcessManager @Inject constructor(
                         if (ln.isNotBlank()) logs.append("Firefox-OR-Xray", LogLevel.INFO, ln)
                     }
                 }
-            }
+            })
             val xrDeadline = System.currentTimeMillis() + 12_000L
             var xrReady = false
             while (System.currentTimeMillis() < xrDeadline && isProcessAlive(orXrayProc)) {
@@ -2154,6 +2171,10 @@ class NativeProcessManager @Inject constructor(
         val cleanLanePort = 10826
         val operaLanePort = 10828
         val operaBridgePort = 10829
+        ensureLocalPortFree(cleanLanePort, "PNIFOX-CleanExit")
+        ensureLocalPortFree(10827, "PNIFOX-CleanExit-Inner")
+        ensureLocalPortFree(operaLanePort, "PNIFOX-OperaVPN")
+        ensureLocalPortFree(operaBridgePort, "PNIFOX-OperaBridge")
         val fastUpstreamArg = ""
         val cleanUpstreams = mutableListOf<String>()
 
@@ -2223,7 +2244,7 @@ class NativeProcessManager @Inject constructor(
             }.getOrNull()
             if (cleanProc != null) {
                 extraDnsttProcesses.add(cleanProc)
-                pumpProcessOutput("PNIFOX-CleanExit", cleanProc, AtomicReference(""))
+                extraPumpJobs.add(pumpProcessOutput("PNIFOX-CleanExit", cleanProc, AtomicReference("")))
                 // Always include Psiphon (:10826) as backup behind Opera (:10828) when CleanExit is active
                 // so Global Clean Exit never deadlocks while OperaVPN is registering through Psiphon.
                 if (includePsiphonCleanExit || useOperaCleanExit) {
@@ -2400,7 +2421,7 @@ class NativeProcessManager @Inject constructor(
             }.getOrNull()
             if (operaProc != null) {
                 extraDnsttProcesses.add(operaProc)
-                pumpProcessOutput("PNIFOX-OperaVPN", operaProc, AtomicReference(""))
+                extraPumpJobs.add(pumpProcessOutput("PNIFOX-OperaVPN", operaProc, AtomicReference("")))
                 val modeDesc = if (turboEnabled) "API via CleanIP, Data via WARP" else "Direct Standalone"
                 logs.append("PNIFOX-Core", LogLevel.INFO, "Opera VPN Clean Exit ($operaRegion: $modeDesc) starting on http://127.0.0.1:$operaLanePort")
             }
@@ -2421,14 +2442,55 @@ class NativeProcessManager @Inject constructor(
         }
     }
 
+    private fun getOrCreateTunnelBearKey(): javax.crypto.SecretKey? = runCatching {
+        val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val alias = "pnifox_tb_creds_v1"
+        val existing = ks.getKey(alias, null) as? javax.crypto.SecretKey
+        if (existing != null) return@runCatching existing
+        val gen = javax.crypto.KeyGenerator.getInstance(
+            android.security.keystore.KeyProperties.KEY_ALGORITHM_AES,
+            "AndroidKeyStore",
+        )
+        gen.init(
+            android.security.keystore.KeyGenParameterSpec.Builder(
+                alias,
+                android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or
+                    android.security.keystore.KeyProperties.PURPOSE_DECRYPT,
+            )
+                .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build(),
+        )
+        gen.generateKey()
+    }.getOrNull()
+
     fun saveTunnelBearCredentials(email: String, password: String) {
         val dir = tunnelBearStateDir()
         val credFile = File(dir, "creds.json")
-        val obj = org.json.JSONObject().apply {
+        if (!credFile.exists()) {
+            runCatching { credFile.createNewFile() }
+        }
+        setPrivateFileMode(credFile)
+        val plainObj = org.json.JSONObject().apply {
             put("email", email.trim())
             put("password", password)
+        }.toString()
+        val encrypted = runCatching {
+            val key = getOrCreateTunnelBearKey() ?: return@runCatching null
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key)
+            val ct = cipher.doFinal(plainObj.toByteArray(Charsets.UTF_8))
+            org.json.JSONObject().apply {
+                put("enc", 1)
+                put("iv", android.util.Base64.encodeToString(cipher.iv, android.util.Base64.NO_WRAP))
+                put("ct", android.util.Base64.encodeToString(ct, android.util.Base64.NO_WRAP))
+            }.toString()
+        }.getOrNull()
+        val cipherPayload = checkNotNull(encrypted) {
+            "Android Keystore encryption unavailable; refusing to store plaintext TunnelBear credentials"
         }
-        credFile.writeText(obj.toString(), Charsets.UTF_8)
+        credFile.writeText(cipherPayload, Charsets.UTF_8)
         setPrivateFileMode(credFile)
     }
 
@@ -2437,7 +2499,23 @@ class NativeProcessManager @Inject constructor(
         if (!credFile.exists()) return "" to ""
         return runCatching {
             val obj = org.json.JSONObject(credFile.readText(Charsets.UTF_8))
-            obj.optString("email") to obj.optString("password")
+            if (obj.optInt("enc", 0) == 1) {
+                val key = getOrCreateTunnelBearKey() ?: return@runCatching "" to ""
+                val iv = android.util.Base64.decode(obj.optString("iv"), android.util.Base64.NO_WRAP)
+                val ct = android.util.Base64.decode(obj.optString("ct"), android.util.Base64.NO_WRAP)
+                val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(javax.crypto.Cipher.DECRYPT_MODE, key, javax.crypto.spec.GCMParameterSpec(128, iv))
+                val plain = org.json.JSONObject(String(cipher.doFinal(ct), Charsets.UTF_8))
+                plain.optString("email") to plain.optString("password")
+            } else {
+                val email = obj.optString("email")
+                val password = obj.optString("password")
+                if (email.isNotBlank() && password.isNotBlank()) {
+                    // Transparently migrate legacy plaintext creds to Keystore AES-GCM
+                    runCatching { saveTunnelBearCredentials(email, password) }
+                }
+                email to password
+            }
         }.getOrDefault("" to "")
     }
 
@@ -2501,26 +2579,31 @@ class NativeProcessManager @Inject constructor(
             }
         }
 
+    private fun buildTunnelBearHttpClient(socksPortOverride: Int?, connectSec: Long, readSec: Long): okhttp3.OkHttpClient {
+        val builder = okhttp3.OkHttpClient.Builder()
+            .connectTimeout(connectSec, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(readSec, java.util.concurrent.TimeUnit.SECONDS)
+            .followRedirects(true)
+        if (socksPortOverride != null && socksPortOverride > 0) {
+            LocalSocksSessionAuth.applySocks5RemoteDns(builder, socksPortOverride)
+        }
+        return builder.build()
+    }
+
     suspend fun downloadTunnelBearZip(socksPortOverride: Int? = null): Result<List<ir.pnifox.core.model.TunnelBearServerOption>> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val url = java.net.URL(OpenVpnConfigBuilder.TUNNELBEAR_OPENVPN_ZIP_URL)
-                val conn = if (socksPortOverride != null && socksPortOverride > 0) {
-                    val proxy = java.net.Proxy(
-                        java.net.Proxy.Type.SOCKS,
-                        java.net.InetSocketAddress("127.0.0.1", socksPortOverride),
-                    )
-                    url.openConnection(proxy)
-                } else {
-                    url.openConnection()
-                } as java.net.HttpURLConnection
-                conn.connectTimeout = 12_000
-                conn.readTimeout = 25_000
-                conn.setRequestProperty("User-Agent", "pnifox-android")
+                val client = buildTunnelBearHttpClient(socksPortOverride, connectSec = 12L, readSec = 25L)
                 try {
-                    val code = conn.responseCode
-                    check(code in 200..299) { "HTTP $code هنگام دریافت بسته رسمی TunnelBear" }
-                    val bytes = conn.inputStream.use { it.readBytes() }
+                    val req = okhttp3.Request.Builder()
+                        .url(OpenVpnConfigBuilder.TUNNELBEAR_OPENVPN_ZIP_URL)
+                        .header("User-Agent", "pnifox-android")
+                        .build()
+                    val bytes = client.newCall(req).execute().use { resp ->
+                        check(resp.isSuccessful) { "HTTP ${resp.code} هنگام دریافت بسته رسمی TunnelBear" }
+                        val body = resp.body ?: error("پاسخ سرور خالی بود.")
+                        body.byteStream().use { readBoundedBytes(it, 12 * 1024 * 1024) }
+                    }
                     check(bytes.size in 256..(12 * 1024 * 1024)) { "حجم بسته دریافت‌شده غیرعادی است." }
                     val extraKeyPem = fetchTunnelBearPrivateKeyPem(socksPortOverride)
                     val parsed = OpenVpnConfigBuilder.parseZipBundle(bytes, extraKeyPem = extraKeyPem)
@@ -2533,10 +2616,25 @@ class NativeProcessManager @Inject constructor(
                     }
                     parsed
                 } finally {
-                    conn.disconnect()
+                    runCatching { client.dispatcher.executorService.shutdown() }
+                    runCatching { client.connectionPool.evictAll() }
                 }
             }
         }
+
+    private fun readBoundedBytes(stream: java.io.InputStream, maxBytes: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val n = stream.read(buf)
+            if (n <= 0) break
+            total += n
+            check(total <= maxBytes) { "Response exceeds maximum allowed size ($maxBytes bytes)" }
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
 
     private fun fetchTunnelBearPrivateKeyPem(socksPortOverride: Int? = null): String {
         val stateDir = tunnelBearStateDir()
@@ -2546,30 +2644,25 @@ class NativeProcessManager @Inject constructor(
             if (cached.contains("PRIVATE KEY")) return cached
         }
         return runCatching {
-            val url = java.net.URL(OpenVpnConfigBuilder.TUNNELBEAR_PRIVATE_KEY_ZIP_URL)
-            val conn = if (socksPortOverride != null && socksPortOverride > 0) {
-                val proxy = java.net.Proxy(
-                    java.net.Proxy.Type.SOCKS,
-                    java.net.InetSocketAddress("127.0.0.1", socksPortOverride),
-                )
-                url.openConnection(proxy)
-            } else {
-                url.openConnection()
-            } as java.net.HttpURLConnection
-            conn.connectTimeout = 10_000
-            conn.readTimeout = 15_000
-            conn.setRequestProperty("User-Agent", "pnifox-android")
+            val client = buildTunnelBearHttpClient(socksPortOverride, connectSec = 10L, readSec = 15L)
             try {
-                if (conn.responseCode !in 200..299) return ""
-                val rawBytes = conn.inputStream.use { it.readBytes() }
-                val pem = OpenVpnConfigBuilder.extractPrivateKeyPem(rawBytes)
-                if (pem.isNotBlank()) {
-                    cachedFile.writeText(pem, Charsets.UTF_8)
-                    setPrivateFileMode(cachedFile)
+                val req = okhttp3.Request.Builder()
+                    .url(OpenVpnConfigBuilder.TUNNELBEAR_PRIVATE_KEY_ZIP_URL)
+                    .header("User-Agent", "pnifox-android")
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return ""
+                    val rawBytes = resp.body?.byteStream()?.use { readBoundedBytes(it, 256 * 1024) } ?: return ""
+                    val pem = OpenVpnConfigBuilder.extractPrivateKeyPem(rawBytes)
+                    if (pem.isNotBlank()) {
+                        cachedFile.writeText(pem, Charsets.UTF_8)
+                        setPrivateFileMode(cachedFile)
+                    }
+                    pem
                 }
-                pem
             } finally {
-                conn.disconnect()
+                runCatching { client.dispatcher.executorService.shutdown() }
+                runCatching { client.connectionPool.evictAll() }
             }
         }.getOrDefault("")
     }
@@ -2871,6 +2964,7 @@ class NativeProcessManager @Inject constructor(
                     environment()["PNIFOX_CONTROL_TOKEN"] = cToken
                 }.start()
             }.getOrElse { err ->
+                stopAll()
                 return@withContext ConnectionError.ProcessExited(-1, err.message ?: "Failed to start WARP MASQUE")
             }
             secondaryProcess = warpProc
@@ -2950,14 +3044,14 @@ class NativeProcessManager @Inject constructor(
             }
             if (orWss) {
                 extraDnsttProcesses.add(orProc)
-                scope.launch {
+                extraPumpJobs.add(scope.launch {
                     runCatching {
                         while (isActive) {
                             val ln = orReader.readLine() ?: break
                             if (ln.isNotBlank()) logs.append("TunnelBear-OR-WSS", LogLevel.INFO, ln)
                         }
                     }
-                }
+                })
             } else {
                 waitForCompat(orProc, 2_000L)
                 if (isProcessAlive(orProc)) terminateProcessGracefully(orProc)
@@ -2973,7 +3067,7 @@ class NativeProcessManager @Inject constructor(
                 return@withContext ConnectionError.ProcessExited(-1, err.message ?: "Failed to start libxray.so")
             }
             extraDnsttProcesses.add(orXrayProc)
-            scope.launch {
+            extraPumpJobs.add(scope.launch {
                 runCatching {
                     val xrReader = orXrayProc.inputStream.bufferedReader()
                     while (isActive) {
@@ -2981,7 +3075,7 @@ class NativeProcessManager @Inject constructor(
                         if (ln.isNotBlank()) logs.append("TunnelBear-OR-Xray", LogLevel.INFO, ln)
                     }
                 }
-            }
+            })
             val xrDeadline = System.currentTimeMillis() + 12_000L
             var xrReady = false
             while (System.currentTimeMillis() < xrDeadline && isProcessAlive(orXrayProc)) {
@@ -3197,6 +3291,12 @@ class NativeProcessManager @Inject constructor(
         val warpPort = 10862
         val warpCtrlPort = 19862
         val openRungPort = 10864
+        if (protonChain == "warp") {
+            ensureLocalPortFree(warpPort, "Proton-WARP")
+            ensureLocalPortFree(warpCtrlPort, "Proton-WARP-Ctrl")
+        } else if (protonChain == "openrung") {
+            ensureLocalPortFree(openRungPort, "Proton-OpenRung")
+        }
         var upstreamSocksPort = 0
         var dialProxyUrl = ""
 
@@ -3232,6 +3332,7 @@ class NativeProcessManager @Inject constructor(
                     }
                     .start()
             }.getOrElse { err ->
+                stopAll()
                 return@withContext ConnectionError.ProcessExited(-1, err.message ?: "Failed to start WARP MASQUE")
             }
             secondaryProcess = warpProc
@@ -3314,14 +3415,14 @@ class NativeProcessManager @Inject constructor(
             }
             if (orWss) {
                 extraDnsttProcesses.add(orProc)
-                scope.launch {
+                extraPumpJobs.add(scope.launch {
                     runCatching {
                         while (isActive) {
                             val ln = orReader.readLine() ?: break
                             if (ln.isNotBlank()) logs.append("Proton-OpenRung-WSS", LogLevel.INFO, ln)
                         }
                     }
-                }
+                })
             } else {
                 waitForCompat(orProc, 2_000L)
                 if (isProcessAlive(orProc)) terminateProcessGracefully(orProc)
@@ -3337,7 +3438,7 @@ class NativeProcessManager @Inject constructor(
                 return@withContext ConnectionError.ProcessExited(-1, err.message ?: "Failed to start libxray.so")
             }
             extraDnsttProcesses.add(orXrayProc)
-            scope.launch {
+            extraPumpJobs.add(scope.launch {
                 runCatching {
                     val xrReader = orXrayProc.inputStream.bufferedReader()
                     while (isActive) {
@@ -3345,7 +3446,7 @@ class NativeProcessManager @Inject constructor(
                         if (ln.isNotBlank()) logs.append("Proton-OpenRung-Xray", LogLevel.INFO, ln)
                     }
                 }
-            }
+            })
             val xrDeadline = System.currentTimeMillis() + 12_000L
             var xrReady = false
             while (System.currentTimeMillis() < xrDeadline && isProcessAlive(orXrayProc)) {
@@ -3442,14 +3543,14 @@ class NativeProcessManager @Inject constructor(
         }
         if (bridgeMode == "stealth") {
             extraDnsttProcesses.add(bridgeProc)
-            scope.launch {
+            extraPumpJobs.add(scope.launch {
                 runCatching {
                     while (isActive) {
                         val ln = reader.readLine() ?: break
                         if (ln.isNotBlank()) logs.append("Proton-Stealth", LogLevel.INFO, ln)
                     }
                 }
-            }
+            })
         } else {
             waitForCompat(bridgeProc, 2_000L)
             if (isProcessAlive(bridgeProc)) terminateProcessGracefully(bridgeProc)
@@ -3697,6 +3798,7 @@ class NativeProcessManager @Inject constructor(
             // Priority 3: Fallback to temporary WARP MASQUE proxy
             if (apiProxyArg.isBlank() && warpBin.exists()) {
                 val idFile = File(stateDir, "warp-masque-id.json")
+                val cToken = LocalSocksSessionAuth.activeControlToken ?: LocalSocksSessionAuth.generateControlToken()
                 tempWarp = ProcessBuilder(
                     warpBin.absolutePath,
                     "--mode", "proxy",
@@ -3708,10 +3810,13 @@ class NativeProcessManager @Inject constructor(
                     "--masque-transport", "auto",
                     "--stun-preamble=true",
                     "--identity", idFile.absolutePath,
-                    "--control-bind", "127.0.0.1:19864",
+                    "--control-bind", "127.0.0.1:19866",
                 ).directory(stateDir)
                     .redirectErrorStream(true)
-                    .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
+                    .apply {
+                        environment()["LD_LIBRARY_PATH"] = nativeDir
+                        environment()["PNIFOX_CONTROL_TOKEN"] = cToken
+                    }
                     .start()
                 val warpDrainRef = tempWarp
                 if (warpDrainRef != null) {
@@ -3742,7 +3847,7 @@ class NativeProcessManager @Inject constructor(
                 add("--username"); add(username.trim())
                 add("--password-env"); add("PROTON_PASS")
                 if (totp.isNotBlank()) {
-                    add("--totp"); add(totp.trim())
+                    add("--totp-env"); add("PROTON_TOTP")
                 }
                 if (apiProxyArg.isNotBlank()) {
                     add("--api-proxy"); add(apiProxyArg)
@@ -3754,6 +3859,9 @@ class NativeProcessManager @Inject constructor(
                 .apply {
                     environment()["LD_LIBRARY_PATH"] = nativeDir
                     environment()["PROTON_PASS"] = password
+                    if (totp.isNotBlank()) {
+                        environment()["PROTON_TOTP"] = totp.trim()
+                    }
                 }
                 .start()
             val loginWatchdog = scope.launch {
@@ -4072,6 +4180,7 @@ class NativeProcessManager @Inject constructor(
             "راه‌اندازی تونل Xray VLESS+REALITY (${snap.relayId})...",
         )
         val xrayErrFile = File(context.filesDir, "xray-openrung-err.log")
+        runCatching { if (xrayErrFile.exists()) xrayErrFile.delete() }
         startXrayEngine(
             xrayConfig = xrayCfgFile.readText(Charsets.UTF_8),
             profileId = "openrung:${snap.relayId}",
@@ -4192,6 +4301,7 @@ class NativeProcessManager @Inject constructor(
             val pb = ProcessBuilder(listOf(bin.absolutePath) + args)
                 .directory(aetherWorkDir)
                 .redirectErrorStream(true)
+                .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
             val proc = pb.start()
             val out = StringBuilder()
             val readerJob = java.lang.Thread {
@@ -4260,8 +4370,13 @@ class NativeProcessManager @Inject constructor(
         val basePort = 10831
         val healthyPorts = mutableListOf<Int>()
         logs.append("DNSTT", LogLevel.INFO, "Launching $channels parallel DNSTT frequency channels -> 127.0.0.1:$listenPort")
+        ensureLocalPortFree(basePort, "DNSTT#1")
         for (idx in 0 until channels) {
             val port = basePort + idx
+            if (idx > 0 && !isLocalPortBindable(port)) {
+                logs.append("DNSTT#${idx + 1}", LogLevel.WARN, "Port 127.0.0.1:$port busy — skipping channel #${idx + 1} without killing active channels.")
+                continue
+            }
             val args = argBuilder.buildDnsttArgs(dns, port)
             val pb = ProcessBuilder(listOf(exe.absolutePath) + args)
                 .directory(aetherWorkDir)
@@ -4271,13 +4386,13 @@ class NativeProcessManager @Inject constructor(
             if (idx == 0) {
                 if (verifySocksReply) activeProcess = proc else secondaryProcess = proc
             }
-            scope.launch {
+            extraPumpJobs.add(scope.launch {
                 runCatching {
                     proc.inputStream.bufferedReader().useLines { lines ->
                         lines.forEach { l -> logs.append("DNSTT#${idx + 1}", LogLevel.INFO, l) }
                     }
                 }
-            }
+            })
             val deadline = System.currentTimeMillis() + (timeoutMs / channels.coerceAtLeast(1)).coerceIn(3_000L, 8_000L)
             var ready = false
             while (System.currentTimeMillis() < deadline && isProcessAlive(proc)) {
@@ -4289,6 +4404,11 @@ class NativeProcessManager @Inject constructor(
             }
             if (ready) {
                 healthyPorts += port
+            } else {
+                extraDnsttProcesses.remove(proc)
+                if (activeProcess === proc) activeProcess = null
+                if (secondaryProcess === proc) secondaryProcess = null
+                terminateProcessGracefully(proc)
             }
         }
         if (healthyPorts.isEmpty()) {
@@ -4330,17 +4450,40 @@ class NativeProcessManager @Inject constructor(
 
     fun reconnectOfficialPsiphonIfActive(): Boolean = officialPsiphonManager.reconnectOnNetworkChange()
 
+    fun stopAllAsync(threadName: String = "pnifox-stop-all") {
+        val targetGen = stopLifecycleGen.incrementAndGet()
+        Thread({
+            runCatching { stopAllIfGeneration(targetGen) }
+        }, threadName).apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    @Synchronized
+    private fun stopAllIfGeneration(expectedGen: Long) {
+        if (stopLifecycleGen.get() != expectedGen) return
+        stopAllLocked()
+    }
+
     @Synchronized
     fun stopAll() {
+        stopLifecycleGen.incrementAndGet()
+        stopAllLocked()
+    }
+
+    private fun stopAllLocked() {
         LocalSocksSessionAuth.clear()
         officialPsiphonSessionActive = false
         mhrSessionActive = false
-        runCatching { mhrEngineManager.stop() }
+        runCatching { mhrEngineManager.stopBlocking() }
         runCatching { officialPsiphonManager.stop() }
         outputPumpJob?.cancel()
         outputPumpJob = null
         secondaryOutputPumpJob?.cancel()
         secondaryOutputPumpJob = null
+        extraPumpJobs.forEach { it.cancel() }
+        extraPumpJobs.clear()
         firefoxPanelPumpJob?.cancel()
         firefoxPanelPumpJob = null
         activeProcess?.let { proc ->

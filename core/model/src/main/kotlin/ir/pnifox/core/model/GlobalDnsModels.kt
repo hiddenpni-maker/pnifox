@@ -52,14 +52,22 @@ object GlobalDnsCatalog {
         return raw.split('.').all { (it.toIntOrNull() ?: 999) in 0..255 }
     }
 
+    private fun isValidIpv6(raw: String): Boolean {
+        val s = raw.trim().removeSurrounding("[", "]")
+        if (s.length < 2 || !s.contains(':')) return false
+        if (s.indexOf("::") != s.lastIndexOf("::")) return false
+        return s.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' }
+    }
+
     /**
-     * Converts a DoH/DoT/host:port or plain IP into a plain IPv4 literal for cores/APIs
+     * Converts a DoH/DoT/host:port or plain IP into a plain IPv4/IPv6 literal for cores/APIs
      * (like Android VpnService.addDnsServer or aether --dns) that only accept IP literals.
      */
     fun toPlainIp(raw: String, fallback: String = "1.1.1.1"): String {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return fallback
         if (isValidIpv4(trimmed)) return trimmed
+        if (isValidIpv6(trimmed)) return trimmed.removeSurrounding("[", "]")
         (foreignPresets + domesticPresets).firstOrNull { it.endpoint.equals(trimmed, ignoreCase = true) }?.let {
             return it.fallbackIp
         }
@@ -72,6 +80,7 @@ object GlobalDnsCatalog {
             hostPart
         }.lowercase()
         if (isValidIpv4(bareHost)) return bareHost
+        if (isValidIpv6(bareHost)) return bareHost
         return when (bareHost) {
             "dns.adguard-dns.com", "dns.adguard.com" -> "94.140.14.14"
             "unfiltered.adguard-dns.com" -> "94.140.14.140"

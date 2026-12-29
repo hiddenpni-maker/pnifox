@@ -192,6 +192,10 @@ class FirefoxVpnViewModel @Inject constructor(
         FirefoxTrafficTuple(rx, tx, sRx, sTx)
     }
 
+    private val coreOkCached: Boolean by lazy {
+        binaryRegistry.inspectAll().firstOrNull { it.binary == NativeBinaryId.FIREFOX_VPN }?.isAvailable ?: false
+    }
+
     val uiState: StateFlow<FirefoxVpnUiState> = combine(
         preferencesRepo.appSettingsFlow,
         vpnController.tunnelState,
@@ -199,7 +203,7 @@ class FirefoxVpnViewModel @Inject constructor(
         logRingBuffer.logsFlow,
         combine(isTestingPingFlow, panelStateFlow) { p, ps -> p to ps },
     ) { app, tunnel, traffic, logs, extra ->
-        val coreOk = binaryRegistry.inspectAll().firstOrNull { it.binary == NativeBinaryId.FIREFOX_VPN }?.isAvailable ?: false
+        val coreOk = coreOkCached
         val ps = extra.second
         FirefoxVpnUiState(
             appSettings = app,
@@ -1770,7 +1774,7 @@ fun FirefoxVpnRoute(
                                     "  ۱) اگر حساب ندارید روی «ساخت حساب» بزنید. اگر با جیمیل گوگل ثبت‌نام می‌کنید، در مرورگر وارد accounts.firefox.com/settings شوید، با گوگل لاگین کنید، در بخش Security -> Password یک رمز بسازید و بعد برگردید.\n" +
                                     "  ۲) ایمیل و رمز موزیلا را بالا وارد کنید (کد ایمیل، TOTP و کپچا همین‌جا داخل pnifox پرسیده می‌شود).\n" +
                                     "  ۳) کشور دلخواه یا «خودکار (سریع‌ترین)» را انتخاب کنید (تست پینگ بعد از اضافه کردن حساب فعال است).\n" +
-                                    "  ۴) اگر روی ایرانسل یا نت محدود وصل نشد، کافیست کلید «حالت ایرانسل (پل خودکار Aether)» را روشن کنید (بدون نیاز به ساخت سایت یا رله خارجی) و دکمه اتصال را بزنید!\n" +
+                                    "  ۴) اگر روی ایرانسل یا نت محدود وصل نشد، از منوی «حالت پل ورودی (Upstream Bridge Mode)» گزینه «زنجیره با WARP» یا «زنجیره با OpenRung» را انتخاب کنید و دکمه اتصال را بزنید!\n" +
                                     "• محدودیت پورت: مخصوص وب، اپ‌ها و تماس صوتی (پورت‌های 80/443/8080/8443)؛ برای SSH/22 یا بازی‌های با پورت خاص نیست.",
                             ),
                             style = MaterialTheme.typography.bodySmall,

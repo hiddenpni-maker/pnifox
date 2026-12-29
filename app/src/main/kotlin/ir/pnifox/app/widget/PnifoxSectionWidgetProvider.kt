@@ -79,47 +79,16 @@ abstract class PnifoxSectionWidgetProvider(
     }
 
     override fun onReceive(context: Context, intent: Intent) {
+        // Exported AppWidgetProvider only handles system widget lifecycle broadcasts;
+        // toggle actions are routed exclusively through non-exported PnifoxWidgetActionReceiver.
         super.onReceive(context, intent)
-        if (intent.action != ACTION_TOGGLE_SECTION) return
-        val targetName = intent.getStringExtra(EXTRA_SECTION) ?: section.name
-        val targetSection = runCatching { ActiveSectionEngine.valueOf(targetName) }.getOrDefault(section)
-        val ep = runCatching {
-            EntryPointAccessors.fromApplication(context.applicationContext, PnifoxWidgetEntryPoint::class.java)
-        }.getOrNull() ?: return
-        val controller = ep.vpnController()
-
-        val pendingResult = goAsync()
-        widgetScope.launch {
-            try {
-                // Only request Android VPN consent when VPN mode is active; Proxy-only mode needs no VpnService consent.
-                val currentState = controller.tunnelState.value
-                val needsVpnPermission = runCatching {
-                    ep.preferencesRepository().appSettingsFlow.first().connectionMode == ConnectionMode.VPN
-                }.getOrDefault(true)
-                if (needsVpnPermission &&
-                    currentState !is TunnelState.Connected &&
-                    currentState !is TunnelState.Connecting &&
-                    controller.prepareVpnPermissionIntent() != null
-                ) {
-                    val launch = Intent(context, MainActivity::class.java).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    }
-                    runCatching { context.startActivity(launch) }
-                    return@launch
-                }
-                controller.toggleOrSwitchSection(targetSection)
-                refreshAllWidgets(context.applicationContext, controller.tunnelState.value)
-            } finally {
-                runCatching { pendingResult.finish() }
-            }
-        }
     }
 
     companion object {
         const val ACTION_TOGGLE_SECTION = "ir.pnifox.app.widget.ACTION_TOGGLE_SECTION"
         const val EXTRA_SECTION = "extra_section"
 
-        private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        internal val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
         private val allProviders: List<Pair<Class<out PnifoxSectionWidgetProvider>, ActiveSectionEngine>> = listOf(
             AetherSectionWidgetProvider::class.java to ActiveSectionEngine.AETHER,
@@ -210,7 +179,7 @@ abstract class PnifoxSectionWidgetProvider(
             views.setInt(R.id.widget_root, "setBackgroundResource", bgRes)
             views.setImageViewResource(R.id.widget_status_dot, dotRes)
 
-            val toggleIntent = Intent(context, providerClass).apply {
+            val toggleIntent = Intent(context, PnifoxWidgetActionReceiver::class.java).apply {
                 action = ACTION_TOGGLE_SECTION
                 putExtra(EXTRA_SECTION, section.name)
             }
@@ -236,3 +205,38 @@ class PnifoxCoreSectionWidgetProvider : PnifoxSectionWidgetProvider(ActiveSectio
 class GamingSectionWidgetProvider : PnifoxSectionWidgetProvider(ActiveSectionEngine.GAMING)
 class MhrSectionWidgetProvider : PnifoxSectionWidgetProvider(ActiveSectionEngine.MHR)
 class DnsSectionWidgetProvider : PnifoxSectionWidgetProvider(ActiveSectionEngine.DNS)
+
+class PnifoxWidgetActionReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != PnifoxSectionWidgetProvider.ACTION_TOGGLE_SECTION) return
+        val targetName = intent.getStringExtra(PnifoxSectionWidgetProvider.EXTRA_SECTION) ?: return
+        val targetSection = runCatching { ActiveSectionEngine.valueOf(targetName) }.getOrNull() ?: return
+        val ep = runCatching {
+            EntryPointAccessors.fromApplication(context.applicationContext, PnifoxWidgetEntryPoint::class.java)
+        }.getOrNull() ?: return
+        val controller = ep.vpnController()
+
+        // Check VPN permission synchronously inside onReceive to preserve Android 12-15 BAL exemption.
+        val currentStateSync = controller.tunnelState.value
+        if (currentStateSync !is TunnelState.Connected &&
+            currentStateSync !is TunnelState.Connecting &&
+            controller.prepareVpnPermissionIntent() != null
+        ) {
+            val launch = Intent(context, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            runCatching { context.startActivity(launch) }
+            return
+        }
+
+        val pendingResult = goAsync()
+        PnifoxSectionWidgetProvider.widgetScope.launch {
+            try {
+                controller.toggleOrSwitchSection(targetSection)
+                PnifoxSectionWidgetProvider.refreshAllWidgets(context.applicationContext, controller.tunnelState.value)
+            } finally {
+                runCatching { pendingResult.finish() }
+            }
+        }
+    }
+}

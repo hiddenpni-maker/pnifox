@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -82,8 +83,9 @@ fun DesktopIranRadarPanel(
 ) {
     val isFa = LocalDesktopLanguage.current == AppLanguage.PERSIAN
     val accent = desktopRadarColor(snap.overallStatus)
+    val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
     val timeLabel = if (snap.lastUpdatedEpochMs > 0L) {
-        SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(snap.lastUpdatedEpochMs))
+        timeFmt.format(Date(snap.lastUpdatedEpochMs))
     } else {
         "--"
     }
@@ -607,15 +609,16 @@ private fun DesktopIodaSparkline(
 ) {
     Box(modifier = modifier) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            if (points.size < 2) return@Canvas
-            val maxV = (points.maxOrNull() ?: 100.0).coerceAtLeast(100.0)
+            val cleanPoints = points.filter { it.isFinite() }
+            if (cleanPoints.size < 2) return@Canvas
+            val maxV = (cleanPoints.maxOrNull() ?: 100.0).coerceAtLeast(100.0)
             val w = size.width
             val h = size.height
-            val stepX = w / (points.size - 1).coerceAtLeast(1)
+            val stepX = w / (cleanPoints.size - 1).coerceAtLeast(1)
 
             val strokePath = Path()
             val fillPath = Path()
-            points.forEachIndexed { idx, value ->
+            cleanPoints.forEachIndexed { idx, value ->
                 val x = idx * stepX
                 val y = h - ((value / maxV).toFloat().coerceIn(0f, 1f) * (h - 8f) + 4f)
                 if (idx == 0) {
@@ -641,7 +644,7 @@ private fun DesktopIodaSparkline(
                 color = lineColor,
                 style = Stroke(width = 3f, cap = StrokeCap.Round, join = StrokeJoin.Round),
             )
-            val lastY = h - ((points.last() / maxV).toFloat().coerceIn(0f, 1f) * (h - 8f) + 4f)
+            val lastY = h - ((cleanPoints.last() / maxV).toFloat().coerceIn(0f, 1f) * (h - 8f) + 4f)
             drawCircle(color = lineColor, radius = 5f, center = Offset(w, lastY))
         }
     }

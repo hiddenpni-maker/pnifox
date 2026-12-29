@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ir.pnifox.core.ui.tr
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -92,7 +93,7 @@ fun PerAppProxyDialog(
                         )
                     }
                     .sortedBy { it.label.lowercase() }
-            }.getOrDefault(emptyList())
+            }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
         }
         loading = false
     }

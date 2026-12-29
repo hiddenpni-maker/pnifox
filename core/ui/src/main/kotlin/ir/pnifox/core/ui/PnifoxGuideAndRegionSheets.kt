@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import ir.pnifox.core.model.AppLanguage
 import ir.pnifox.core.model.PnifoxRegionsCatalog
 import ir.pnifox.core.model.PnifoxUsageGuideCatalog
+import java.util.Locale
 import ir.pnifox.core.model.RegionOption
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -86,7 +87,7 @@ fun RegionPickerSheet(
                     fontWeight = FontWeight.Bold,
                 )
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close")
+                    Icon(Icons.Rounded.Close, contentDescription = tr("Close", "بستن"))
                 }
             }
             OutlinedTextField(
@@ -141,7 +142,7 @@ fun RegionPickerSheet(
                                             "Dynamic in Psiphon • auto-falls back if unavailable",
                                             "موقت در سایفون • اگر نبود خودکار سریع‌ترین می‌شود",
                                         )
-                                        else -> "${region.nameEn} • Code: ${region.code}"
+                                        else -> "${region.nameEn} • ${tr("Code", "کد")}: ${region.code}"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (highlightPsiphonAvailability && !region.psiphonSupported) {
@@ -156,7 +157,7 @@ fun RegionPickerSheet(
                             if (selected) {
                                 Icon(
                                     Icons.Rounded.CheckCircle,
-                                    contentDescription = "Selected",
+                                    contentDescription = tr("Selected", "انتخاب‌شده"),
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(20.dp),
                                 )
@@ -196,7 +197,7 @@ fun PnifoxUserGuideSheet(
                     overflow = TextOverflow.Ellipsis,
                 )
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close")
+                    Icon(Icons.Rounded.Close, contentDescription = tr("Close", "بستن"))
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -206,7 +207,7 @@ fun PnifoxUserGuideSheet(
                     .height(440.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                itemsIndexed(PnifoxUsageGuideCatalog.cards) { index, item ->
+                itemsIndexed(PnifoxUsageGuideCatalog.cards, key = { idx, item -> "${idx}_${item.titleEn}" }) { index, item ->
                     PnifoxCard(
                         highlighted = index == 0,
                         contentPadding = 14.dp,
@@ -216,7 +217,7 @@ fun PnifoxUserGuideSheet(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             PnifoxBadgePill(
-                                text = "%02d".format(index + 1),
+                                text = String.format(Locale.US, "%02d", index + 1),
                                 containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
                                 contentColor = MaterialTheme.colorScheme.primary,
                             )

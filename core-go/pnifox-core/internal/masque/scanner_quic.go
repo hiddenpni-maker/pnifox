@@ -130,6 +130,10 @@ func probeQUICEndpoint(
 	control func(network, address string, c syscall.RawConn) error,
 	timeout time.Duration,
 ) (time.Duration, bool) {
+	peerVerifier, pinErr := makePeerPubKeyVerifierStrict(peerPubKey)
+	if pinErr != nil {
+		return 0, false
+	}
 	remoteUDP, err := net.ResolveUDPAddr("udp4", endpoint)
 	if err != nil {
 		return 0, false
@@ -144,22 +148,16 @@ func probeQUICEndpoint(
 		_ = lpConn.Close()
 		return 0, false
 	}
-	defer udpConn.Close()
-
 	var pc net.PacketConn = udpConn
 	if stunCfg.Enabled {
 		pc = antidpi.WrapSTUNPreamble(udpConn, stunCfg)
 	}
+	defer pc.Close()
 	qTr := &quic.Transport{
 		Conn:               pc,
 		ConnectionIDLength: DefaultQUICConnIDLen,
 	}
 	defer qTr.Close()
-
-	peerVerifier, pinErr := makePeerPubKeyVerifierStrict(peerPubKey)
-	if pinErr != nil {
-		return 0, false
-	}
 	tlsCfg := &tls.Config{
 		ServerName:            sni,
 		Certificates:          []tls.Certificate{clientCert},

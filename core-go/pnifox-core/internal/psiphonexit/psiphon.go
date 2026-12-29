@@ -83,12 +83,6 @@ func Start(ctx context.Context, cfg Config) (*Exit, error) {
 		}
 	}
 	psiphonStartMu.Unlock()
-	defer func() {
-		// Release only if controller goroutine was not started.
-		if !released {
-			// Caller clears `released = true` right before launching controller goroutine.
-		}
-	}()
 	logf := cfg.Logf
 	if logf == nil {
 		logf = func(string, ...any) {}
@@ -298,13 +292,12 @@ func Start(ctx context.Context, cfg Config) (*Exit, error) {
 		cancel()
 		select {
 		case avail := <-unavailableRegionCh:
-		cancel()
-		select {
+			select {
+			case <-done:
+			case <-time.After(2 * time.Second):
+			}
+			return nil, fmt.Errorf("%w: %s (available: %s)", ErrRegionUnavailable, country, avail)
 		case <-done:
-		case <-time.After(2 * time.Second):
-		}
-		return nil, fmt.Errorf("%w: %s (available: %s)", ErrRegionUnavailable, country, avail)
-	case <-done:
 		case <-time.After(2 * time.Second):
 		}
 		return nil, fmt.Errorf("psiphon-exit: timed out after %s waiting for foreign-IP tunnel", timeout)
@@ -312,13 +305,12 @@ func Start(ctx context.Context, cfg Config) (*Exit, error) {
 		cancel()
 		select {
 		case avail := <-unavailableRegionCh:
-		cancel()
-		select {
+			select {
+			case <-done:
+			case <-time.After(2 * time.Second):
+			}
+			return nil, fmt.Errorf("%w: %s (available: %s)", ErrRegionUnavailable, country, avail)
 		case <-done:
-		case <-time.After(2 * time.Second):
-		}
-		return nil, fmt.Errorf("%w: %s (available: %s)", ErrRegionUnavailable, country, avail)
-	case <-done:
 		case <-time.After(2 * time.Second):
 		}
 		return nil, ctx.Err()
@@ -346,11 +338,13 @@ func (e *Exit) ProbeTrace(ctx context.Context) (ip, loc, colo string, rtt time.D
 	if e == nil || e.socksAddr == "" {
 		return "", "", "", 0, net.ErrClosed
 	}
+	tr := &http.Transport{
+		DialContext: e.DialContext,
+	}
+	defer tr.CloseIdleConnections()
 	client := &http.Client{
-		Timeout: 12 * time.Second,
-		Transport: &http.Transport{
-			DialContext: e.DialContext,
-		},
+		Timeout:   12 * time.Second,
+		Transport: tr,
 	}
 	start := time.Now()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://cloudflare.com/cdn-cgi/trace", nil)

@@ -120,16 +120,15 @@ object IranPresetsCatalog {
 
     fun isValidIpv4(value: String): Boolean = ipv4Regex.matches(value.trim())
 
+    private val dnsSchemeRegex = Regex("^(?i)(?:https|http|quic|tls|udp|tcp)://")
+
     /** Extracts clean hostname or IPv4 without URL scheme (`quic://`, `https://`, etc.) or `:port`. */
     fun extractDnsHostOrIp(raw: String): String {
         val stripped = raw.trim()
-            .removePrefix("https://")
-            .removePrefix("http://")
-            .removePrefix("quic://")
-            .removePrefix("tls://")
-            .removePrefix("udp://")
-            .removePrefix("tcp://")
+            .replaceFirst(dnsSchemeRegex, "")
             .substringBefore('/')
+            .substringBefore('?')
+            .substringBefore('#')
             .trim()
         if (stripped.startsWith("[")) {
             val end = stripped.indexOf(']')

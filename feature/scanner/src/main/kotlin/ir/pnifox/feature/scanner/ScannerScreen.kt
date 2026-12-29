@@ -339,8 +339,13 @@ fun ScannerRoute(
                                 contentColor = tierColor,
                             )
                             Spacer(Modifier.width(8.dp))
+                            val formattedEndpoint = if (row.ip.contains(':') && !row.ip.startsWith("[")) {
+                                "[${row.ip}]:${row.port}"
+                            } else {
+                                "${row.ip}:${row.port}"
+                            }
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("${row.ip}:${row.port}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(formattedEndpoint, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 val details = buildString {
                                     append("Ping ${row.latencyMs}ms (min ${row.minLatencyMs}) · Jitter ${row.jitterMs}ms · Loss ${row.packetLossPct}%")
                                     row.tlsHandshakeMs?.let { append(" · TLS ${it}ms") }
@@ -363,7 +368,8 @@ fun ScannerRoute(
                             OutlinedButton(onClick = { viewModel.applyToActiveServer(row) }) {
                                 Text(tr("Use in Server", "اعمال به سرور"), style = MaterialTheme.typography.labelSmall)
                             }
-                            TextButton(onClick = { clipboard.setText(AnnotatedString("${row.ip}:${row.port}")) }) {
+                            val copyEndpoint = if (row.ip.contains(':') && !row.ip.startsWith("[")) "[${row.ip}]:${row.port}" else "${row.ip}:${row.port}"
+                            TextButton(onClick = { clipboard.setText(AnnotatedString(copyEndpoint)) }) {
                                 Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(14.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("Copy", style = MaterialTheme.typography.labelSmall)

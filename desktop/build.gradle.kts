@@ -39,12 +39,17 @@ compose.desktop {
             vendor = "pnifox"
             includeAllModules = true
 
-            appResourcesRootDir.set(project.layout.projectDirectory.dir("cores"))
+            val coresDir = project.layout.projectDirectory.dir("cores")
+            if (coresDir.asFile.exists()) {
+                appResourcesRootDir.set(coresDir)
+            } else {
+                logger.warn("desktop/cores directory not found; run scripts/fetch-windows-cores.ps1 or scripts/fetch-linux-cores.sh before packaging.")
+            }
 
             windows {
                 menu = true
                 shortcut = true
-                perUserInstall = true
+                perUserInstall = false
                 menuGroup = "pnifox"
                 dirChooser = true
                 upgradeUuid = "9a1c4f0d-61b2-4e7a-9b25-8304c92a7b11"

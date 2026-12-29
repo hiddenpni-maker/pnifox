@@ -2,7 +2,9 @@ package ir.pnifox.core.model
 
 object CountryFlagHelper {
 
-    private val isoCodeRegex = Regex("""\b([A-Z]{2})\b""")
+    private val isoCodeRegex = Regex("""\b([A-Za-z]{2})\b""")
+    private val ambiguousEnglishIsoCodes = setOf("IN", "NO", "AT", "IT", "ID", "US", "BE", "IS", "OR", "TO", "DO", "ME", "BY", "AM", "AS", "GO", "SO")
+    private val persianCzechRegex = Regex("(?<![\\u0600-\\u06FF])چک(?![\\u0600-\\u06FF])")
 
     private val keywordToIso = listOf(
         "GERMANY" to "DE", "FRANKFURT" to "DE", "BERLIN" to "DE", "MUNICH" to "DE", "آلمان" to "DE",
@@ -25,7 +27,7 @@ object CountryFlagHelper {
         "POLAND" to "PL", "WARSAW" to "PL", "لهستان" to "PL",
         "ITALY" to "IT", "MILAN" to "IT", "ایتالیا" to "IT",
         "SPAIN" to "ES", "MADRID" to "ES", "اسپانیا" to "ES",
-        "CZECH" to "CZ", "PRAGUE" to "CZ", "چک" to "CZ",
+        "CZECH" to "CZ", "PRAGUE" to "CZ",
         "ROMANIA" to "RO", "رومانی" to "RO",
         "BULGARIA" to "BG", "بلغارستان" to "BG",
         "ESTONIA" to "EE", "استونی" to "EE",
@@ -67,22 +69,31 @@ object CountryFlagHelper {
 
         val upper = raw.uppercase()
         if (upper == "AUTO") return "AUTO"
-        if (upper.length == 2 && upper.all { it in 'A'..'Z' }) {
+        if (upper.length == 2 && upper in commonFlagCodes) {
             return if (upper == "UK") "GB" else upper
         }
 
-        // 2. Two-letter ISO token match (e.g. "DE - Frankfurt", "Frankfurt (DE)")
-        isoCodeRegex.findAll(upper).forEach { m ->
-            val candidate = m.groupValues[1]
-            if (candidate in commonFlagCodes) {
-                return if (candidate == "UK") "GB" else candidate
-            }
-        }
-
-        // 3. Country/city keyword match in English or Persian
+        // 2. Country/city keyword match in English or Persian (prioritized before 2-letter tokens
+        //    so phrases like "Server in Germany" match DE rather than IN)
         for ((needle, iso) in keywordToIso) {
             if (upper.contains(needle) || raw.contains(needle)) {
                 return iso
+            }
+        }
+        if (persianCzechRegex.containsMatchIn(raw)) {
+            return "CZ"
+        }
+
+        // 3. Two-letter ISO token match (e.g. "DE - Frankfurt", "Frankfurt (DE)").
+        //    For ambiguous English words (in/no/at/it/id/us), require explicit UPPERCASE in raw input.
+        isoCodeRegex.findAll(raw).forEach { m ->
+            val rawToken = m.groupValues[1]
+            val candidate = rawToken.uppercase()
+            if (candidate in commonFlagCodes) {
+                if (candidate in ambiguousEnglishIsoCodes && rawToken != candidate) {
+                    return@forEach
+                }
+                return if (candidate == "UK") "GB" else candidate
             }
         }
         return null

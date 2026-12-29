@@ -10,4 +10,6 @@
     <string name="widget_label_gaming">pnifox • Gaming &amp; Anti-Sanction</string>
     <string name="widget_label_mhr">pnifox • MHR Relay</string>
     <string name="widget_label_dns">pnifox • DNS Tunnel</string>
+    <string name="widget_status_off_connect">Off • Connect</string>
+    <string name="widget_status_indicator">Connection status</string>
 </resources>

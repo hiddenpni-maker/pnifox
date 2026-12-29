@@ -74,6 +74,7 @@ func EnrollMasqueWithDialer(ctx context.Context, apiBase string, id *Identity, f
 	bodyBytes, _ := json.Marshal(payload)
 
 	client := newCloudflareAPIClient(fragCfg, customDial)
+	defer client.CloseIdleConnections()
 
 	endpointURL := fmt.Sprintf("%s/reg/%s", strings.TrimRight(apiBase, "/"), id.DeviceID)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPatch, endpointURL, bytes.NewReader(bodyBytes))
@@ -197,15 +198,24 @@ func EnsureMasqueEnrolledWithProxy(ctx context.Context, path, zeroTrustJWT strin
 		}
 	}
 
+	var step1 *Identity
 	tryFullBase := func(apiBase string, d DialContextFunc) (*Identity, error) {
-		fresh, err := RegisterFreshWithDialer(ctx, apiBase, zeroTrustJWT, fragCfg, d)
-		if err != nil {
-			return nil, err
+		if step1 == nil {
+			fresh, err := RegisterFreshWithDialer(ctx, apiBase, zeroTrustJWT, fragCfg, d)
+			if err != nil {
+				return nil, err
+			}
+			// Persist Step-1 identity immediately so retries resume at Step-2 PATCH
+			// instead of creating duplicate accounts and hitting Cloudflare rate limits.
+			_ = Save(path, fresh)
+			step1 = fresh
 		}
-		// Persist Step-1 identity immediately so retries resume at Step-2 PATCH
-		// instead of creating duplicate accounts and hitting Cloudflare rate limits.
-		_ = Save(path, fresh)
-		return EnrollMasqueWithDialer(ctx, apiBase, fresh, fragCfg, d)
+		enr, eErr := EnrollMasqueWithDialer(ctx, apiBase, step1, fragCfg, d)
+		if eErr != nil && isPermanentAuthOrNotFound(eErr) {
+			step1 = nil
+			_ = Reset(path)
+		}
+		return enr, eErr
 	}
 
 	enrolled, err := tryFullBase(DefaultMasqueAPIBase, nil)
@@ -259,13 +269,22 @@ func EnsureMasqueEnrolledViaDialer(ctx context.Context, path, zeroTrustJWT strin
 		}
 	}
 
+	var step1 *Identity
 	tryFullBase := func(apiBase string) (*Identity, error) {
-		fresh, err := RegisterFreshWithDialer(ctx, apiBase, zeroTrustJWT, noFrag, customDial)
-		if err != nil {
-			return nil, err
+		if step1 == nil {
+			fresh, err := RegisterFreshWithDialer(ctx, apiBase, zeroTrustJWT, noFrag, customDial)
+			if err != nil {
+				return nil, err
+			}
+			step1 = fresh
+			_ = Save(path, step1)
 		}
-		_ = Save(path, fresh)
-		return EnrollMasqueWithDialer(ctx, apiBase, fresh, noFrag, customDial)
+		enr, eErr := EnrollMasqueWithDialer(ctx, apiBase, step1, noFrag, customDial)
+		if eErr != nil && isPermanentAuthOrNotFound(eErr) {
+			step1 = nil
+			_ = Reset(path)
+		}
+		return enr, eErr
 	}
 
 	enrolled, err := tryFullBase(DefaultMasqueAPIBase)

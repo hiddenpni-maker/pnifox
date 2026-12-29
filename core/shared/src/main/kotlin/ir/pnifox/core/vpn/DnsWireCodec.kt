@@ -318,6 +318,15 @@ object DnsWireCodec {
                         isPoisoned = false,
                         errorMessage = "Invalid DoH wire body (${body.size}B)",
                     )
+                if (decoded.id != txId) {
+                    return@use DnsProbeOutcome(
+                        latencyMs = null,
+                        decoded = decoded,
+                        firstIpv4 = null,
+                        isPoisoned = false,
+                        errorMessage = "DoH DNS TX ID mismatch",
+                    )
+                }
                 val firstIp = decoded.firstIpv4
                 val poisoned = firstIp != null && isPoisonedOrSinkholeIp(firstIp)
                 DnsProbeOutcome(
@@ -396,6 +405,9 @@ object DnsWireCodec {
                 val rttMs = ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
                 val decoded = decodeDnsResponse(buf, readTotal)
                     ?: return@use DnsProbeOutcome(null, null, null, false, "Malformed DoT response")
+                if (decoded.id != txId) {
+                    return@use DnsProbeOutcome(null, decoded, null, false, "DoT DNS TX ID mismatch")
+                }
                 val firstIp = decoded.firstIpv4
                 val poisoned = firstIp != null && isPoisonedOrSinkholeIp(firstIp)
                 DnsProbeOutcome(

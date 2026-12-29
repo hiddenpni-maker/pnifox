@@ -133,45 +133,60 @@ class PreferencesRepository @Inject constructor(
 
     suspend fun updateAppSettings(transform: (AppSettings) -> AppSettings) {
         dataStore.edit { prefs ->
-            val current = prefs[KEY_APP_SETTINGS]?.let { raw ->
-                runCatching { json.decodeFromString<AppSettings>(raw) }.getOrNull()
-            } ?: AppSettings()
+            val raw = prefs[KEY_APP_SETTINGS]
+            val current = if (raw.isNullOrBlank()) {
+                AppSettings()
+            } else {
+                runCatching { json.decodeFromString<AppSettings>(raw) }.getOrNull() ?: return@edit
+            }
             prefs[KEY_APP_SETTINGS] = json.encodeToString(transform(current))
         }
     }
 
     suspend fun updateAetherSettings(transform: (AetherSettings) -> AetherSettings) {
         dataStore.edit { prefs ->
-            val current = prefs[KEY_AETHER_SETTINGS]?.let { raw ->
-                runCatching { json.decodeFromString<AetherSettings>(raw) }.getOrNull()
-            } ?: AetherSettings()
+            val raw = prefs[KEY_AETHER_SETTINGS]
+            val current = if (raw.isNullOrBlank()) {
+                AetherSettings()
+            } else {
+                runCatching { json.decodeFromString<AetherSettings>(raw) }.getOrNull() ?: return@edit
+            }
             prefs[KEY_AETHER_SETTINGS] = json.encodeToString(transform(current))
         }
     }
 
     suspend fun updateDnsSettings(transform: (DnsTunnelSettings) -> DnsTunnelSettings) {
         dataStore.edit { prefs ->
-            val current = prefs[KEY_DNS_SETTINGS]?.let { raw ->
-                runCatching { json.decodeFromString<DnsTunnelSettings>(raw) }.getOrNull()
-            } ?: DnsTunnelSettings()
+            val raw = prefs[KEY_DNS_SETTINGS]
+            val current = if (raw.isNullOrBlank()) {
+                DnsTunnelSettings()
+            } else {
+                runCatching { json.decodeFromString<DnsTunnelSettings>(raw) }.getOrNull() ?: return@edit
+            }
             prefs[KEY_DNS_SETTINGS] = json.encodeToString(transform(current))
         }
     }
 
     suspend fun updateMhrSettings(transform: (ir.pnifox.core.model.MhrSettings) -> ir.pnifox.core.model.MhrSettings) {
         dataStore.edit { prefs ->
-            val current = prefs[KEY_MHR_SETTINGS]?.let { raw ->
-                runCatching { json.decodeFromString<ir.pnifox.core.model.MhrSettings>(raw) }.getOrNull()
-            } ?: ir.pnifox.core.model.MhrSettings()
+            val raw = prefs[KEY_MHR_SETTINGS]
+            val current = if (raw.isNullOrBlank()) {
+                ir.pnifox.core.model.MhrSettings()
+            } else {
+                runCatching { json.decodeFromString<ir.pnifox.core.model.MhrSettings>(raw) }.getOrNull() ?: return@edit
+            }
             prefs[KEY_MHR_SETTINGS] = json.encodeToString(transform(current))
         }
     }
 
     suspend fun updateGamingSettings(transform: (GamingSettings) -> GamingSettings) {
         dataStore.edit { prefs ->
-            val current = prefs[KEY_GAMING_SETTINGS]?.let { raw ->
-                runCatching { json.decodeFromString<GamingSettings>(raw) }.getOrNull()
-            } ?: GamingSettings()
+            val raw = prefs[KEY_GAMING_SETTINGS]
+            val current = if (raw.isNullOrBlank()) {
+                GamingSettings()
+            } else {
+                runCatching { json.decodeFromString<GamingSettings>(raw) }.getOrNull() ?: return@edit
+            }
             prefs[KEY_GAMING_SETTINGS] = json.encodeToString(transform(current))
         }
     }

@@ -230,7 +230,7 @@ class PniVpnService : VpnService() {
         val previousJob = connectJob
         previousJob?.cancel()
         connectJob = serviceScope.launch {
-            runCatching { previousJob?.join() }
+            previousJob?.join()
             if (!isAutoRetry) vpnStateHolder.resetSessionCounters()
             val appSettings = preferencesRepo.appSettingsFlow.first()
             autoReconnectEnabled = appSettings.autoReconnectOnNetworkChange
@@ -268,8 +268,8 @@ class PniVpnService : VpnService() {
                 reconnectAttemptCount = 0
                 deadDataPlaneRetryCount = 0
             }
-            // Tear down previous TUN/proxy cleanly on auto-refresh before restarting daemon
-            if (isAutoRetry) {
+            // Always tear down any active previous TUN/proxy before starting a fresh or retried session
+            if (isAutoRetry || tunInterface != null || tProxyService != null || tcpOnlySanitizer != null) {
                 statsJob?.cancel()
                 runCatching { tProxyService?.stop() }
                 tProxyService = null
@@ -279,7 +279,7 @@ class PniVpnService : VpnService() {
                 runCatching { tunInterface?.close() }
                 tunInterface = null
                 lastUnderlyingNetwork = null
-                delay(300L)
+                delay(if (isAutoRetry) 300L else 150L)
             }
 
             // 1. Start underlying SOCKS5 core daemon first (127.0.0.1:10820) and wait until ready
@@ -287,6 +287,7 @@ class PniVpnService : VpnService() {
             var discoveredEndpointPort: Int? = null
             var discoveredExitIp = ""
             var discoveredExitLoc = ""
+            val resolvedSocksPort = if (section == ActiveSectionEngine.FIREFOX_VPN) 10810 else aetherSettings.localSocksPort
             val onStageUpdate: (String, String) -> Unit = { stageEn, stageFa ->
                 if (vpnStateHolder.tunnelState.value is TunnelState.Connecting) {
                     vpnStateHolder.updateState(
@@ -294,7 +295,7 @@ class PniVpnService : VpnService() {
                             section = section,
                             stageLabelEn = stageEn,
                             stageLabelFa = stageFa,
-                            targetLabel = "127.0.0.1:${aetherSettings.localSocksPort}",
+                            targetLabel = "127.0.0.1:$resolvedSocksPort",
                         ),
                     )
                 }
@@ -424,7 +425,7 @@ class PniVpnService : VpnService() {
                             section = section,
                             stageLabelEn = "Route timed out — retrying with fresh IP ($nextAttempt/$MAX_AUTO_RECONNECT_ATTEMPTS)...",
                             stageLabelFa = "مسیر اول جواب نداد — تلاش خودکار با آی‌پی تازه ($nextAttempt/$MAX_AUTO_RECONNECT_ATTEMPTS)...",
-                            targetLabel = "127.0.0.1:${effectiveAether.localSocksPort}",
+                            targetLabel = "127.0.0.1:$resolvedSocksPort",
                         ),
                     )
                     scheduleAutoReconnect("Core failed: ${coreErr.titleEn}", delayMs = 3_500L)
@@ -518,7 +519,7 @@ class PniVpnService : VpnService() {
                     dnsSettings.engineType == DnsEngineType.CUSTOM_DNSTT &&
                     dnsSettings.innerProtocol != DnsInnerProtocol.VLESS
                 )
-            val effectiveSocksPort = if (section == ActiveSectionEngine.FIREFOX_VPN) 10810 else aetherSettings.localSocksPort
+            val effectiveSocksPort = resolvedSocksPort
             runCatching { tcpOnlySanitizer?.stop() }
             tcpOnlySanitizer = null
             val tunTargetSocksPort = if (!enableUdp || localRoutingActive) {
@@ -538,7 +539,8 @@ class PniVpnService : VpnService() {
                 vpnInterface = pfd,
                 mtu = effectiveMtu,
                 socksPort = tunTargetSocksPort,
-                ipv6Enabled = appSettings.ipv6Enabled,
+                // TUN always attaches fd00:233::1/126 (either for routing or leak-capture), so keep TProxy IPv6 aligned.
+                ipv6Enabled = true,
                 useMapDns = useMapDns,
                 mapDnsAddress = "10.233.233.2",
                 enableUdp = enableUdp,
@@ -941,16 +943,24 @@ class PniVpnService : VpnService() {
             if (ipv6Enabled) {
                 builder.addAddress("fd00:233::1", 126)
                 builder.addRoute("::", 0)
-                if (allowLan) {
+                if (allowLan && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     listOf("fc00::" to 7, "fe80::" to 10).forEach { (addr, prefix) ->
                         runCatching { builder.excludeRoute(IpPrefix(InetAddress.getByName(addr), prefix)) }
                     }
+                    // Keep our virtual IPv6 TUN subnet routed into TUN even when ULA fc00::/7 is excluded for LAN.
+                    runCatching { builder.addRoute("fd00:233::", 126) }
                 }
             } else {
                 // Capture IPv6 into TUN so dual-stack ISP networks cannot bypass the VPN and leak real IPv6.
                 runCatching {
                     builder.addAddress("fd00:233::1", 126)
                     builder.addRoute("::", 0)
+                    if (allowLan && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        listOf("fc00::" to 7, "fe80::" to 10).forEach { (addr, prefix) ->
+                            runCatching { builder.excludeRoute(IpPrefix(InetAddress.getByName(addr), prefix)) }
+                        }
+                        runCatching { builder.addRoute("fd00:233::", 126) }
+                    }
                 }
             }
         }
@@ -1297,11 +1307,15 @@ class PniVpnService : VpnService() {
         }
     }
 
+    private val statsFlushScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + kotlinx.coroutines.CoroutineExceptionHandler { _, _ -> },
+    )
+
     private fun flushPendingStatsAsync() {
         val remaining = statsBatcher?.popRemainingDb() ?: return
         statsBatcher = null
         if (!::dataRepo.isInitialized) return
-        CoroutineScope(Dispatchers.IO).launch {
+        statsFlushScope.launch {
             runCatching { dataRepo.recordTrafficDelta(rxDelta = remaining.first, txDelta = remaining.second) }
         }
     }
@@ -1318,9 +1332,14 @@ class PniVpnService : VpnService() {
         runCatching { tcpOnlySanitizer?.stop() }
         tcpOnlySanitizer = null
         if (::processManager.isInitialized) {
-            processManager.activeSocketProtector = null
-            processManager.activeDatagramProtector = null
-            runCatching { processManager.stopAll() }
+            val pm = processManager
+            pm.activeSocketProtector = null
+            pm.activeDatagramProtector = null
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                pm.stopAllAsync("pnifox-vpn-stop")
+            } else {
+                runCatching { pm.stopAll() }
+            }
         }
         runCatching { tunInterface?.close() }
         tunInterface = null
@@ -1365,9 +1384,10 @@ class PniVpnService : VpnService() {
         runCatching { tcpOnlySanitizer?.stop() }
         tcpOnlySanitizer = null
         if (::processManager.isInitialized) {
-            processManager.activeSocketProtector = null
-            processManager.activeDatagramProtector = null
-            runCatching { processManager.stopAll() }
+            val pm = processManager
+            pm.activeSocketProtector = null
+            pm.activeDatagramProtector = null
+            pm.stopAllAsync("pnifox-vpn-destroy")
         }
         runCatching { tunInterface?.close() }
         serviceScope.cancel()

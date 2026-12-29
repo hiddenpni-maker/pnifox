@@ -202,7 +202,7 @@ func Connect(ctx context.Context, cfg Config) (*Tunnel, error) {
 			pktConn = antidpi.WrapSTUNPreamble(uConn, cfg.STUNPreamble)
 		}
 	}
-	udpConn := rawPktConn
+	udpConn := pktConn
 
 	qTr := &quic.Transport{
 		Conn:               pktConn,
@@ -306,7 +306,11 @@ func Connect(ctx context.Context, cfg Config) (*Tunnel, error) {
 			"CF-Client-Version": []string{"a-6.35-4471"},
 		},
 	}
+	stopCancel := context.AfterFunc(dialCtx, func() {
+		_ = qConn.CloseWithError(0, "connect-ip dial canceled")
+	})
 	if err := rstr.SendRequestHeader(req); err != nil {
+		stopCancel()
 		_ = qConn.CloseWithError(0, "send header failed")
 		_ = qTr.Close()
 		_ = udpConn.Close()
@@ -314,6 +318,7 @@ func Connect(ctx context.Context, cfg Config) (*Tunnel, error) {
 	}
 
 	resp, err := rstr.ReadResponse()
+	stopCancel()
 	if err != nil {
 		_ = qConn.CloseWithError(0, "read response failed")
 		_ = qTr.Close()
@@ -356,24 +361,24 @@ func Connect(ctx context.Context, cfg Config) (*Tunnel, error) {
 				probeCancel()
 				if prErr == nil {
 					if swErr := path.Switch(); swErr == nil {
-						migUDP = directUDP
+						migUDP = directPC
 						migTr = tr2
 						logf("[masque/h3] QUIC Connection Migration SUCCEEDED: switched to direct STUN UDP (foreign geo preserved at full speed!)")
 					} else {
 						logf("[masque/h3] QUIC path.Switch failed (%v); staying on initial path", swErr)
 						_ = path.Close()
 						_ = tr2.Close()
-						_ = directUDP.Close()
+						_ = directPC.Close()
 					}
 				} else {
 					logf("[masque/h3] QUIC path.Probe failed (%v); staying on initial path", prErr)
 					_ = path.Close()
 					_ = tr2.Close()
-					_ = directUDP.Close()
+					_ = directPC.Close()
 				}
 			} else {
 				_ = tr2.Close()
-				_ = directUDP.Close()
+				_ = directPC.Close()
 			}
 		} else if lpMig != nil {
 			_ = lpMig.Close()

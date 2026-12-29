@@ -297,6 +297,9 @@ object CloudflareWorkerDeployer {
                 messageEn = "Connection error to Cloudflare API: $detail (if blocked on your ISP, connect AETHER or Firefox VPN first and retry).",
                 messageFa = "خطا در ارتباط با API کلادفلر: $detail (اگر روی اینترنت شما باز نمی‌شود، اول AETHER یا Firefox VPN را روشن کنید و دوباره بزنید).",
             )
+        } finally {
+            runCatching { client.dispatcher.executorService.shutdown() }
+            runCatching { client.connectionPool.evictAll() }
         }
     }
 

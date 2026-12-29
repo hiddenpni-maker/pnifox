@@ -561,10 +561,15 @@ object CdnEdgeAutoResolver {
 
     private fun probeTlsAndHttpSanity(ip: String, port: Int = 443, sni: String, timeoutMs: Int = 1800): TlsHttpSanityResult? = runCatching {
         val raw = Socket()
-        raw.soTimeout = timeoutMs
-        raw.connect(InetSocketAddress(ip, port), minOf(1200, timeoutMs))
-        val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
-        val ssl = factory.createSocket(raw, sni, port, true) as SSLSocket
+        val ssl = try {
+            raw.soTimeout = timeoutMs
+            raw.connect(InetSocketAddress(ip, port), minOf(1200, timeoutMs))
+            val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+            factory.createSocket(raw, sni, port, true) as SSLSocket
+        } catch (t: Throwable) {
+            runCatching { raw.close() }
+            throw t
+        }
         ssl.use { sock ->
             sock.soTimeout = timeoutMs
             val params = sock.sslParameters
@@ -654,12 +659,13 @@ object CdnEdgeAutoResolver {
         val b = parts[1].toIntOrNull() ?: return false
         val c = parts[2].toIntOrNull() ?: return false
         val d = parts[3].toIntOrNull() ?: return false
-        if (c !in 0..255 || d !in 0..255) return false
-        if (a == 0 || a == 10 || a == 127) return false
+        if (a !in 1..223 || b !in 0..255 || c !in 0..255 || d !in 0..255) return false
+        if (a == 10 || a == 127) return false
+        if (a == 100 && b in 64..127) return false
         if (a == 172 && b in 16..31) return false
         if (a == 192 && b == 168) return false
+        if (a == 198 && b in 18..19) return false
         if (a == 169 && b == 254) return false
-        if (a >= 224) return false
         return true
     }
 }

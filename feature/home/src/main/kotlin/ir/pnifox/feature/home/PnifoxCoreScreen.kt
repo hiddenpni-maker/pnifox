@@ -43,6 +43,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -124,6 +126,17 @@ class PnifoxCoreViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val diagFlow = MutableStateFlow(PnifoxCoreDiagTuple())
+    private val coreBinaryReadyFlow = MutableStateFlow(false)
+
+    init {
+        viewModelScope.launch {
+            coreBinaryReadyFlow.value = withContext(Dispatchers.IO) {
+                binaryRegistry.inspectAll()
+                    .firstOrNull { it.binary == NativeBinaryId.PNIFOX_CORE }
+                    ?.isAvailable ?: false
+            }
+        }
+    }
 
     private val trafficFlow = combine(
         vpnController.rxSpeedBps,
@@ -138,10 +151,15 @@ class PnifoxCoreViewModel @Inject constructor(
         trafficFlow,
         diagFlow,
         logRingBuffer.logsFlow,
-    ) { app, tunnel, traffic, diag, logList ->
-        val ready = binaryRegistry.inspectAll()
-            .firstOrNull { it.binary == NativeBinaryId.PNIFOX_CORE }
-            ?.isAvailable ?: false
+        coreBinaryReadyFlow,
+    ) { values ->
+        val app = values[0] as AppSettings
+        val tunnel = values[1] as TunnelState
+        val traffic = values[2] as LongArray
+        val diag = values[3] as PnifoxCoreDiagTuple
+        @Suppress("UNCHECKED_CAST")
+        val logList = values[4] as List<LogEntry>
+        val ready = values[5] as Boolean
         PnifoxCoreUiState(
             appSettings = app,
             tunnelState = tunnel,
@@ -296,7 +314,8 @@ fun PnifoxCoreRoute(
         } else if (state.appSettings.connectionMode == ConnectionMode.VPN) {
             val intent = viewModel.prepareVpnIntent()
             if (intent != null) {
-                vpnPermLauncher.launch(intent)
+                val launched = runCatching { vpnPermLauncher.launch(intent) }.isSuccess
+                if (!launched) viewModel.toggleConnect()
             } else {
                 viewModel.toggleConnect()
             }

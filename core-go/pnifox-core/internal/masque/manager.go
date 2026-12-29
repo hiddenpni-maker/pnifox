@@ -200,11 +200,18 @@ func (m *ManagedTunnel) connectH2Best(ctx context.Context) error {
 		}
 	}
 	// First try configured/enrolled endpoint on TCP/443 with TLS ClientHello fragmentation.
+	directEp := strings.TrimSpace(cfg.Endpoint)
+	if directEp == "" {
+		directEp = "162.159.198.2:443"
+	}
 	if t, err := ConnectH2(ctx, cfg); err == nil {
 		m.setActive(t, "h2")
+		if cfg.CustomTCPDial == nil && strings.TrimSpace(cfg.GatewayCachePath) != "" {
+			_ = SaveGatewayCache(cfg.GatewayCachePath, directEp, "h2")
+		}
 		return nil
 	} else {
-		cfg.Logf("[masque/h2] direct endpoint %s failed (%v); scanning fastest TCP/443 edge...", cfg.Endpoint, err)
+		cfg.Logf("[masque/h2] direct endpoint %s failed (%v); scanning fastest TCP/443 edge...", directEp, err)
 	}
 
 	// Try known Cloudflare MASQUE TCP/443 anycast edges (162.159.198.x / 162.159.199.x only;
@@ -219,6 +226,9 @@ func (m *ManagedTunnel) connectH2Best(ctx context.Context) error {
 	}
 	var lastErr error
 	for _, ep := range fallbackEdges {
+		if strings.EqualFold(ep, directEp) {
+			continue
+		}
 		tryCfg := cfg
 		tryCfg.Endpoint = ep
 		t, err := ConnectH2(ctx, tryCfg)
@@ -237,6 +247,13 @@ func (m *ManagedTunnel) connectH2Best(ctx context.Context) error {
 
 func (m *ManagedTunnel) setActive(t LiveTunnel, mode string) {
 	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		if t != nil {
+			_ = t.Close()
+		}
+		return
+	}
 	old := m.active
 	m.active = t
 	m.mode = mode
@@ -288,6 +305,11 @@ func (m *ManagedTunnel) watchLoop(ctx context.Context) {
 				}
 				m.cfg.Logf("[masque] reconnected tunnel failed data-plane verification; closing and retrying in %s", backoff)
 				if newTun != nil {
+					m.mu.Lock()
+					if m.active == newTun {
+						m.active = nil
+					}
+					m.mu.Unlock()
 					_ = newTun.Close()
 				}
 			} else {
@@ -387,7 +409,7 @@ func (m *ManagedTunnel) DialContext(ctx context.Context, network, addr string) (
 		}
 		return conn, nil
 	}
-	if ctx.Err() != context.Canceled && !isUnroutableMapDNSFakeIP(addr) && isLikelyTunnelTimeout(err) {
+	if ctx.Err() == nil && !isUnroutableMapDNSFakeIP(addr) && isLikelyTunnelTimeout(err) {
 		if activeMode == "h3" && (strings.EqualFold(strings.TrimSpace(m.cfg.Transport), "auto") || strings.TrimSpace(m.cfg.Transport) == "") {
 			if hits := m.consecH3Timeouts.Add(1); hits >= 3 {
 				m.consecH3Timeouts.Store(0)

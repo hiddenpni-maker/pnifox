@@ -70,6 +70,7 @@ fun AnimatedProtocolBrandLogo(
     kind: BrandLogoKind,
     size: Dp = 18.dp,
     modifier: Modifier = Modifier,
+    active: Boolean = false,
 ) {
     val (icon, tint) = when (kind) {
         BrandLogoKind.MASQUE -> Icons.Rounded.Bolt to Color(0xFF32D5EE)
@@ -83,7 +84,7 @@ fun AnimatedProtocolBrandLogo(
         BrandLogoKind.WARP_DIRECT -> Icons.Rounded.Cloud to Color(0xFFF97316)
     }
     val reduceMotion = LocalTouchExplorationEnabled.current
-    val pulseState: State<Float> = if (reduceMotion) {
+    val pulseState: State<Float> = if (reduceMotion || !active) {
         remember { mutableFloatStateOf(1f) }
     } else {
         val transition = rememberInfiniteTransition(label = "brandLogoPulse")

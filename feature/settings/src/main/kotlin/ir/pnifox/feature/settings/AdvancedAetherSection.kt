@@ -40,8 +40,13 @@ import ir.pnifox.core.model.IpVersionMode
 import ir.pnifox.core.model.MasqueTransport
 import ir.pnifox.core.model.PsiphonCdnCatalog
 import ir.pnifox.core.model.PsiphonChainMode
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import ir.pnifox.core.model.AppLanguage
+import ir.pnifox.core.ui.LocalAppLanguage
 import ir.pnifox.core.ui.PnifoxDropdownField
 import ir.pnifox.core.ui.PnifoxSwitchRow
+import ir.pnifox.core.ui.tr
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -55,18 +60,37 @@ fun AdvancedAetherSection(
     onCopyCommand: (String) -> Unit,
     onOpenLogs: () -> Unit,
 ) {
+    val isFa = LocalAppLanguage.current == AppLanguage.PERSIAN
+    val fragRangeRegex = Regex("^\\d{1,3}(-\\d{1,3})?$")
+    val fragSizeInvalid = aether.fragmentSizeBytes.isNotBlank() && (
+        !fragRangeRegex.matches(aether.fragmentSizeBytes.trim()) ||
+            aether.fragmentSizeBytes.trim().split('-').mapNotNull { it.toIntOrNull() }.let { pts ->
+                pts.isEmpty() || pts.any { it !in 4..512 } || (pts.size == 2 && pts[0] > pts[1])
+            }
+        )
+    val fragDelayInvalid = aether.fragmentDelayMs.isNotBlank() && (
+        !fragRangeRegex.matches(aether.fragmentDelayMs.trim()) ||
+            aether.fragmentDelayMs.trim().split('-').mapNotNull { it.toIntOrNull() }.let { pts ->
+                pts.isEmpty() || pts.any { it !in 0..200 } || (pts.size == 2 && pts[0] > pts[1])
+            }
+        )
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("WARP Key API Overrides", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(tr("WARP Key API Overrides", "تنظیمات API کلید WARP"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = { onFetchWarpKeys("ALL") },
                 enabled = !isFetchingKeys,
                 modifier = Modifier.weight(1f),
             ) {
-                Text(if (isFetchingKeys) "Registering..." else "API Key Fallback", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    if (isFetchingKeys) tr("Registering...", "در حال ثبت...") else tr("API Key Fallback", "دریافت کلید از API"),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             OutlinedButton(
                 onClick = { onFetchWarpKeys("MASQUE") },
@@ -78,26 +102,26 @@ fun AdvancedAetherSection(
         OutlinedTextField(
             value = aether.warpApiPrimaryHost,
             onValueChange = { v -> onUpdateAether { it.copy(warpApiPrimaryHost = v) } },
-            label = { Text("Primary Host (Fallback: ${aether.warpApiFallbackHost})") },
+            label = { Text(tr("Primary Host (Fallback: ${aether.warpApiFallbackHost})", "میزبان اصلی (جایگزین: ${aether.warpApiFallbackHost})")) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
         PnifoxSwitchRow(
-            title = "Fragment ClientHello for API calls",
+            title = tr("Fragment ClientHello for API calls", "تکه‌سازی ClientHello برای درخواست‌های API"),
             checked = aether.warpApiUseFragment,
             onCheckedChange = { c -> onUpdateAether { it.copy(warpApiUseFragment = c) } },
         )
         PnifoxSwitchRow(
-            title = "Use ECH for API calls",
+            title = tr("Use ECH for API calls", "استفاده از ECH برای درخواست‌های API"),
             checked = aether.warpApiUseEch,
             onCheckedChange = { c -> onUpdateAether { it.copy(warpApiUseEch = c) } },
         )
 
         HorizontalDivider()
-        Text("Protocol & Obfuscation", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(tr("Protocol & Obfuscation", "پروتکل و مبهم‌سازی"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PnifoxDropdownField(
-                label = "Protocol",
+                label = tr("Protocol", "پروتکل"),
                 selectedText = aether.protocol.label,
                 options = AetherProtocol.entries,
                 selectedItem = aether.protocol,
@@ -107,18 +131,18 @@ fun AdvancedAetherSection(
                 modifier = Modifier.weight(1f),
             )
             PnifoxDropdownField(
-                label = "Transport",
+                label = tr("Transport", "ترنسپورت"),
                 selectedText = aether.masqueTransport.label,
                 options = MasqueTransport.entries,
                 selectedItem = aether.masqueTransport,
                 optionLabel = { it.label },
-                onSelect = { tr -> onUpdateAether { it.copy(masqueTransport = tr) } },
+                onSelect = { trMode -> onUpdateAether { it.copy(masqueTransport = trMode) } },
                 icon = Icons.Rounded.SwapHoriz,
                 modifier = Modifier.weight(0.9f),
             )
         }
         PnifoxDropdownField(
-            label = "Noize",
+            label = tr("Noize", "نویز UDP"),
             selectedText = aether.noizeProfile.label,
             options = AetherNoizeProfile.entries,
             selectedItem = aether.noizeProfile,
@@ -129,9 +153,9 @@ fun AdvancedAetherSection(
         )
 
         HorizontalDivider()
-        Text("Fragment & ECH", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(tr("Fragment & ECH", "تکه‌سازی (Fragment) و ECH"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         PnifoxSwitchRow(
-            title = "Fragment ClientHello",
+            title = tr("Fragment ClientHello", "تکه‌سازی ClientHello"),
             checked = aether.fragmentEnabled,
             onCheckedChange = { c -> onUpdateAether { it.copy(fragmentEnabled = c) } },
         )
@@ -139,22 +163,32 @@ fun AdvancedAetherSection(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = aether.fragmentSizeBytes,
-                    onValueChange = { v -> onUpdateAether { it.copy(fragmentSizeBytes = v) } },
-                    label = { Text("Size (8-16)") },
+                    onValueChange = { v ->
+                        val filtered = v.filter { it.isDigit() || it == '-' }.take(7)
+                        onUpdateAether { it.copy(fragmentSizeBytes = filtered) }
+                    },
+                    label = { Text(tr("Size (8-16)", "اندازه (8-16)")) },
+                    isError = fragSizeInvalid,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
                 OutlinedTextField(
                     value = aether.fragmentDelayMs,
-                    onValueChange = { v -> onUpdateAether { it.copy(fragmentDelayMs = v) } },
-                    label = { Text("Delay ms (2-10)") },
+                    onValueChange = { v ->
+                        val filtered = v.filter { it.isDigit() || it == '-' }.take(7)
+                        onUpdateAether { it.copy(fragmentDelayMs = filtered) }
+                    },
+                    label = { Text(tr("Delay ms (2-10)", "تأخیر ms (2-10)")) },
+                    isError = fragDelayInvalid,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
             }
         }
         PnifoxSwitchRow(
-            title = "ECH (Default Off)",
+            title = tr("ECH (Default Off)", "ECH (پیش‌فرض خاموش)"),
             checked = aether.echEnabled,
             onCheckedChange = { c -> onUpdateAether { it.copy(echEnabled = c) } },
         )
@@ -163,14 +197,14 @@ fun AdvancedAetherSection(
                 OutlinedTextField(
                     value = aether.echDns,
                     onValueChange = { v -> onUpdateAether { it.copy(echDns = v) } },
-                    label = { Text("ECH DNS") },
+                    label = { Text(tr("ECH DNS", "DNS برای ECH")) },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
                 OutlinedTextField(
                     value = aether.echDomain,
                     onValueChange = { v -> onUpdateAether { it.copy(echDomain = v) } },
-                    label = { Text("ECH domain") },
+                    label = { Text(tr("ECH domain", "دامنه ECH")) },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
@@ -178,15 +212,15 @@ fun AdvancedAetherSection(
         }
 
         HorizontalDivider()
-        Text("Scan Mode & IP Stack", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(tr("Scan Mode & IP Stack", "حالت اسکن و نسخه IP"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         PnifoxSwitchRow(
-            title = "Scan for Endpoint",
+            title = tr("Scan for Endpoint", "اسکن خودکار Endpoint"),
             checked = aether.scanForEndpoint,
             onCheckedChange = { c -> onUpdateAether { it.copy(scanForEndpoint = c) } },
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PnifoxDropdownField(
-                label = "Scan",
+                label = tr("Scan", "اسکن"),
                 selectedText = aether.scanMode.label,
                 options = AetherScanMode.entries,
                 selectedItem = aether.scanMode,
@@ -207,9 +241,9 @@ fun AdvancedAetherSection(
         }
 
         HorizontalDivider()
-        Text("Exit-Node, Psiphon & Tor", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(tr("Exit-Node, Psiphon & Tor", "گره خروجی، سایفون و تور"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         PnifoxDropdownField(
-            label = "dialMode",
+            label = tr("Dial Mode", "حالت شماره‌گیری (dialMode)"),
             selectedText = aether.exitDialMode.label,
             options = ExitDialMode.entries,
             selectedItem = aether.exitDialMode,
@@ -219,31 +253,32 @@ fun AdvancedAetherSection(
         )
         OutlinedTextField(
             value = aether.finalMaskRawJson,
-            onValueChange = { v -> onUpdateAether { it.copy(finalMaskRawJson = v) } },
-            label = { Text("finalMask (Optional Raw JSON)") },
-            minLines = 2,
-            maxLines = 4,
+            onValueChange = {},
+            enabled = false,
+            label = { Text(tr("finalMask Raw JSON (Not supported in current core)", "finalMask (در نسخه فعلی هسته پشتیبانی نمی‌شود)")) },
+            minLines = 1,
+            maxLines = 2,
             modifier = Modifier.fillMaxWidth(),
         )
         PnifoxSwitchRow(
-            title = "Enable Psiphon Exit",
+            title = tr("Enable Psiphon Exit", "فعال‌سازی خروجی سایفون"),
             checked = aether.psiphonEnabled,
             onCheckedChange = { c -> onUpdateAether { it.copy(psiphonEnabled = c) } },
         )
-        val setOptions = listOf("" to "All Sets (Auto)") + PsiphonCdnCatalog.availableCdnSets
+        val setOptions = listOf("" to tr("All Sets (Auto)", "همه پکیج‌ها (خودکار)")) + PsiphonCdnCatalog.availableCdnSets
         val activeSet = setOptions.firstOrNull { it.first.equals(aether.psiphonCdnSets.trim(), ignoreCase = true) } ?: setOptions.first()
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PnifoxDropdownField(
-                label = "Mode",
-                selectedText = aether.psiphonMode.labelEn,
+                label = tr("Mode", "حالت"),
+                selectedText = if (isFa) aether.psiphonMode.labelFa else aether.psiphonMode.labelEn,
                 options = PsiphonChainMode.entries,
                 selectedItem = aether.psiphonMode,
-                optionLabel = { it.labelEn },
+                optionLabel = { if (isFa) it.labelFa else it.labelEn },
                 onSelect = { mode -> onUpdateAether { it.copy(psiphonMode = mode) } },
                 modifier = Modifier.weight(1f),
             )
             PnifoxDropdownField(
-                label = "CDN Set",
+                label = tr("CDN Set", "پکیج CDN"),
                 selectedText = activeSet.second,
                 options = setOptions,
                 selectedItem = activeSet,
@@ -256,11 +291,11 @@ fun AdvancedAetherSection(
         OutlinedTextField(
             value = aether.psiphonCdnFrontingIps,
             onValueChange = { v -> onUpdateAether { it.copy(psiphonCdnFrontingIps = v) } },
-            label = { Text("CDN Edge IPs / CIDRs (Akamai, Cloudflare)") },
+            label = { Text(tr("CDN Edge IPs / CIDRs (Akamai, Cloudflare)", "آی‌پی‌ها / CIDRهای لبه CDN (اکامای، کلودفلر)")) },
             trailingIcon = if (aether.psiphonCdnFrontingIps.isNotBlank()) {
                 {
                     IconButton(onClick = { onUpdateAether { it.copy(psiphonCdnFrontingIps = "") } }) {
-                        Icon(Icons.Rounded.Clear, contentDescription = "Clear CDN IPs", modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Clear, contentDescription = tr("Clear CDN IPs", "پاک کردن آی‌پی‌های CDN"), modifier = Modifier.size(16.dp))
                     }
                 }
             } else null,
@@ -271,33 +306,33 @@ fun AdvancedAetherSection(
         OutlinedTextField(
             value = aether.psiphonCdnSniHostnames,
             onValueChange = { v -> onUpdateAether { it.copy(psiphonCdnSniHostnames = v) } },
-            label = { Text("CDN SNI Hostnames (comma/space/newline)") },
+            label = { Text(tr("CDN SNI Hostnames (comma/space/newline)", "دامنه‌های SNI برای CDN (با کاما/فاصله/خط جدید)")) },
             minLines = 2,
             maxLines = 4,
             modifier = Modifier.fillMaxWidth(),
         )
         PnifoxSwitchRow(
-            title = "Start from bundled psiphon_servers.dat",
+            title = tr("Start from bundled psiphon_servers.dat", "شروع از فایل داخلی psiphon_servers.dat"),
             checked = aether.psiphonUseBundledServersDat,
             onCheckedChange = { c -> onUpdateAether { it.copy(psiphonUseBundledServersDat = c) } },
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onClearPsiphonData) { Text("Clear Psiphon Data", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            OutlinedButton(onClick = onClearPsiphonData) { Text(tr("Clear Psiphon Data", "پاک کردن دیتای سایفون"), maxLines = 1, overflow = TextOverflow.Ellipsis) }
             FilterChip(
                 selected = aether.torEnabled,
                 onClick = { onUpdateAether { it.copy(torEnabled = !it.torEnabled) } },
-                label = { Text("Tor Exit", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                label = { Text(tr("Tor Exit", "خروجی تور (Tor)"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             )
         }
 
         HorizontalDivider()
-        Text("Command Preview", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(tr("Command Preview", "پیش‌نمایش دستور اجرا"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
             Text(text = commandPreview, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace), modifier = Modifier.padding(10.dp))
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { onCopyCommand(commandPreview) }, modifier = Modifier.weight(1f)) { Text("Copy") }
-            OutlinedButton(onClick = onOpenLogs, modifier = Modifier.weight(1f)) { Text("View Logs") }
+            OutlinedButton(onClick = { onCopyCommand(commandPreview) }, modifier = Modifier.weight(1f)) { Text(tr("Copy", "کپی")) }
+            OutlinedButton(onClick = onOpenLogs, modifier = Modifier.weight(1f)) { Text(tr("View Logs", "مشاهده لاگ‌ها")) }
         }
     }
 }

@@ -75,13 +75,14 @@ class SettingsViewModel @Inject constructor(
 
     private val isFetchingWarpKeys = MutableStateFlow(false)
     private val statusBanner = MutableStateFlow<String?>(null)
-    private val binariesSnapshot = MutableStateFlow(binaryRegistry.inspectAll())
+    private val binariesSnapshot = MutableStateFlow<List<NativeBinaryStatus>>(emptyList())
     private val updateChecker = AppUpdateChecker()
     private val updateStateFlow = MutableStateFlow<UpdateCheckState>(UpdateCheckState.Idle)
     private val detectedLanIpsFlow = MutableStateFlow<List<String>>(emptyList())
 
     init {
         refreshLanIps()
+        refreshBinaryCheck(showBanner = false)
     }
     private val appVersion: String = runCatching {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "3.3.2"
@@ -168,6 +169,9 @@ class SettingsViewModel @Inject constructor(
             statusBanner.value = "Registering fresh WARP keys via ${aether.warpApiPrimaryHost}..."
             try {
                 var okCount = 0
+                var masqueOk = false
+                var wgOk = false
+                var goolOk = false
                 var lastErr = ""
                 for (tag in tags) {
                     warpKeyClient.registerFreshKey(
@@ -177,6 +181,11 @@ class SettingsViewModel @Inject constructor(
                     ).onSuccess { keyEntity ->
                         dataRepo.saveWarpKey(keyEntity)
                         okCount++
+                        when (tag.uppercase()) {
+                            "MASQUE" -> masqueOk = true
+                            "WIREGUARD" -> wgOk = true
+                            "GOOL" -> goolOk = true
+                        }
                         logRingBuffer.append("WARP", LogLevel.INFO, "Registered $tag key (device=${keyEntity.deviceId.take(8)})")
                     }.onFailure { err ->
                         lastErr = err.message ?: "Network error"
@@ -184,7 +193,15 @@ class SettingsViewModel @Inject constructor(
                     }
                 }
                 if (okCount > 0) {
-                    preferencesRepo.updateAetherSettings { it.copy(masqueAccountRegistered = true) }
+                    if (masqueOk || wgOk || goolOk) {
+                        preferencesRepo.updateAetherSettings { cur ->
+                            cur.copy(
+                                masqueAccountRegistered = cur.masqueAccountRegistered || masqueOk,
+                                wgAccountRegistered = cur.wgAccountRegistered || wgOk,
+                                goolAccountRegistered = cur.goolAccountRegistered || goolOk,
+                            )
+                        }
+                    }
                     statusBanner.value = "$okCount WARP key(s) saved successfully."
                 } else {
                     statusBanner.value = "WARP key registration failed: $lastErr"
@@ -206,9 +223,13 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun refreshBinaryCheck() {
-        binariesSnapshot.value = binaryRegistry.inspectAll()
-        statusBanner.value = "Refreshed native core binary status."
+    fun refreshBinaryCheck(showBanner: Boolean = true) {
+        viewModelScope.launch {
+            binariesSnapshot.value = withContext(Dispatchers.IO) { binaryRegistry.inspectAll() }
+            if (showBanner) {
+                statusBanner.value = "Refreshed native core binary status."
+            }
+        }
     }
 
     fun reconnectActiveTunnel() = viewModelScope.launch {

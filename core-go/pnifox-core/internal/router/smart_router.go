@@ -287,7 +287,7 @@ func (r *SmartRouter) Classify(addr string) Lane {
 	}
 
 	if r.HasCleanExit {
-		if r.GlobalCleanExit {
+		if r.GlobalCleanExit || r.IsStrictCleanExit(addr) {
 			return LaneCleanExit
 		}
 		for _, s := range r.ExtraCleanHosts {

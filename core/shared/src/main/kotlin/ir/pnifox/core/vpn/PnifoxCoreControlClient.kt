@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -88,16 +89,16 @@ object PnifoxCoreControlClient {
                 token = token,
             )
             val root = json.parseToJsonElement(body).jsonObject
-            val mode = root["mode"]?.jsonPrimitive?.content.orEmpty()
+            val mode = root["mode"]?.jsonPrimitive?.contentOrNull.orEmpty()
 
             val exitsObj = root["exits"]?.jsonObject
             val exits = exitsObj?.entries?.map { (name, el) ->
                 val obj = el.jsonObject
                 ControlExitHealth(
                     name = name,
-                    state = obj["state"]?.jsonPrimitive?.content.orEmpty(),
-                    slash24 = obj["slash24"]?.jsonPrimitive?.content.orEmpty(),
-                    loc = obj["loc"]?.jsonPrimitive?.content.orEmpty(),
+                    state = obj["state"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    slash24 = obj["slash24"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    loc = obj["loc"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                     rttMs = obj["rtt_ms"]?.jsonPrimitive?.longOrNull ?: 0L,
                 )
             }?.sortedWith(compareBy<ControlExitHealth> { exitDisplayOrder[it.name] ?: 99 }.thenBy { it.name })
@@ -107,13 +108,13 @@ object PnifoxCoreControlClient {
             val services = servicesArr?.map { el ->
                 val obj = el.jsonObject
                 ControlServiceRow(
-                    id = obj["id"]?.jsonPrimitive?.content.orEmpty(),
-                    currentExit = obj["current_exit"]?.jsonPrimitive?.content.orEmpty(),
-                    pinnedExit = obj["pinned_exit"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() },
+                    id = obj["id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    currentExit = obj["current_exit"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    pinnedExit = obj["pinned_exit"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() },
                     pinRemainingSec = obj["pin_remaining_sec"]?.jsonPrimitive?.longOrNull ?: 0L,
-                    preferExits = obj["prefer_exits"]?.jsonArray?.mapNotNull { it.jsonPrimitive.content } ?: emptyList(),
+                    preferExits = obj["prefer_exits"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList(),
                     autoSwitch = obj["auto_switch"]?.jsonPrimitive?.booleanOrNull ?: true,
-                    probeType = obj["probe_type"]?.jsonPrimitive?.content.orEmpty(),
+                    probeType = obj["probe_type"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 )
             } ?: emptyList()
 
@@ -152,8 +153,8 @@ object PnifoxCoreControlClient {
             )
             val obj = json.parseToJsonElement(body).jsonObject
             ControlOverrideResult(
-                service = obj["service"]?.jsonPrimitive?.content ?: serviceId,
-                pinnedExit = obj["pinned_exit"]?.jsonPrimitive?.content.orEmpty(),
+                service = obj["service"]?.jsonPrimitive?.contentOrNull ?: serviceId,
+                pinnedExit = obj["pinned_exit"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 ttlMin = obj["ttl_min"]?.jsonPrimitive?.intOrNull ?: clampedTtl,
             )
         }

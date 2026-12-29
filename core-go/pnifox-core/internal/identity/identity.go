@@ -342,6 +342,7 @@ func RegisterFreshWithDialer(ctx context.Context, apiBase, zeroTrustJWT string, 
 	bodyBytes, _ := json.Marshal(payload)
 
 	client := newCloudflareAPIClient(fragCfg, customDial)
+	defer client.CloseIdleConnections()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(apiBase, "/")+"/reg", bytes.NewReader(bodyBytes))
 	if err != nil {

@@ -190,7 +190,8 @@ object IranInternetRadarEngine {
         val directClient = buildHttpClient(socksPort = null, timeoutSec = 9L)
         val proxyClient = activeSocksPort?.takeIf { it > 0 }?.let { buildHttpClient(socksPort = it, timeoutSec = 9L) }
 
-        coroutineScope {
+        try {
+            coroutineScope {
             // Layer 2: Live on-device local probes (always direct on device network)
             val siteProbesDeferred = LOCAL_TARGETS.map { target ->
                 async { probeLocalSite(target) }
@@ -306,7 +307,8 @@ object IranInternetRadarEngine {
             val ooniAvailable = ooniServices.isNotEmpty()
             val ooniError = if (ooniAvailable) null else (ooniRes.error ?: "No response")
 
-            val usedProxy = listOf(meritRes, bgpRes, ping24Res, ooniRes).any { it.usedProxy }
+            val usedProxy = listOf(meritRes, bgpRes, ping24Res, alertsRes, ooniRes).any { it.usedProxy } ||
+                (proxyClient != null && operators.any { it.available })
             val meritLatest = meritSeries.lastOrNull()
             val bgpLatest = bgpSeries.lastOrNull()?.toInt()
             val ping24Latest = ping24Series.lastOrNull()?.toInt()
@@ -344,6 +346,14 @@ object IranInternetRadarEngine {
                 dohReachable = dohOk,
                 udpReachable = udpOk,
             )
+            }
+        } finally {
+            runCatching { directClient.dispatcher.executorService.shutdown() }
+            runCatching { directClient.connectionPool.evictAll() }
+            proxyClient?.let { pc ->
+                runCatching { pc.dispatcher.executorService.shutdown() }
+                runCatching { pc.connectionPool.evictAll() }
+            }
         }
     }
 
@@ -485,10 +495,11 @@ object IranInternetRadarEngine {
             val cleanSys = sys.filterNot { isPoisonedIranDnsIp(it.hostAddress) }
             if (cleanSys.isNotEmpty()) return cleanSys
 
+            val encodedHost = java.net.URLEncoder.encode(hostname, "UTF-8")
             for (dohUrl in listOf(
-                "https://1.1.1.1/dns-query?name=$hostname&type=A",
-                "https://1.0.0.1/dns-query?name=$hostname&type=A",
-                "https://8.8.8.8/resolve?name=$hostname&type=A",
+                "https://1.1.1.1/dns-query?name=$encodedHost&type=A",
+                "https://1.0.0.1/dns-query?name=$encodedHost&type=A",
+                "https://8.8.8.8/resolve?name=$encodedHost&type=A",
             )) {
                 val resolved = runCatching {
                     val req = Request.Builder()
@@ -524,7 +535,7 @@ object IranInternetRadarEngine {
             .callTimeout(timeoutSec + 2L, TimeUnit.SECONDS)
             .followRedirects(true)
         if (socksPort != null && socksPort > 0) {
-            builder.proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", socksPort)))
+            ir.pnifox.core.vpn.LocalSocksSessionAuth.applySocks5RemoteDns(builder, socksPort)
         } else {
             builder.proxy(Proxy.NO_PROXY)
             builder.dns(antiPoisonDirectDns())
@@ -674,7 +685,11 @@ object IranInternetRadarEngine {
                     val resp = ByteArray(512)
                     val packet = DatagramPacket(resp, resp.size)
                     sock.receive(packet)
-                    packet.length >= 12 && resp[0] == 0x12.toByte() && resp[1] == 0x34.toByte()
+                    packet.length >= 12 &&
+                        resp[0] == 0x12.toByte() &&
+                        resp[1] == 0x34.toByte() &&
+                        (resp[2].toInt() and 0x80) != 0 &&
+                        (resp[3].toInt() and 0x0F) == 0
                 }
             }.getOrDefault(false)
             if (ok) return true

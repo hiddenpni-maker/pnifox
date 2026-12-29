@@ -112,6 +112,9 @@ func NewFrameWriter(w io.Writer) *FrameWriter {
 func (fw *FrameWriter) WritePacket(pkt []byte) error {
 	fw.mu.Lock()
 	defer fw.mu.Unlock()
+	if len(pkt) == 0 || len(pkt) > 0x3FFF {
+		return fmt.Errorf("proton framing: invalid packet length %d (must be 1..16383)", len(pkt))
+	}
 	framed := fw.tunsafe.wgToTunSafe(pkt)
 	if len(framed) > 0 {
 		fw.lastFrameType = framed[0] >> 6
@@ -123,6 +126,9 @@ func (fw *FrameWriter) WritePacket(pkt []byte) error {
 func (fw *FrameWriter) WritePacketWithMeta(pkt []byte) (byte, error) {
 	fw.mu.Lock()
 	defer fw.mu.Unlock()
+	if len(pkt) == 0 || len(pkt) > 0x3FFF {
+		return 0, fmt.Errorf("proton framing: invalid packet length %d (must be 1..16383)", len(pkt))
+	}
 	framed := fw.tunsafe.wgToTunSafe(pkt)
 	var ft byte
 	if len(framed) > 0 {
@@ -168,11 +174,11 @@ func (fr *FrameReader) ReadPacketWithMeta(buf []byte) (int, byte, error) {
 	if _, err := io.ReadFull(fr.r, wgPacket[offset:]); err != nil {
 		return 0, t, err
 	}
+	fr.tunsafe.onRecvPacket(t, wgPacket)
+	fr.lastFrameType = t
 	if len(wgPacket) > len(buf) {
 		return 0, t, fmt.Errorf("buffer too small: %d > %d", len(wgPacket), len(buf))
 	}
-	fr.tunsafe.onRecvPacket(t, wgPacket)
-	fr.lastFrameType = t
 	copy(buf, wgPacket)
 	return len(wgPacket), t, nil
 }

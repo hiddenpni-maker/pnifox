@@ -37,6 +37,8 @@ class MhrEngineManager @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var monitorJob: Job? = null
 
+    private val lifecycleLock = Any()
+
     @Volatile
     private var activeHandle: Long = 0L
 
@@ -59,7 +61,8 @@ class MhrEngineManager @Inject constructor(
         aetherSettings: AetherSettings,
         mhrSettings: MhrSettings,
     ): ConnectionError? {
-        stop()
+        synchronized(lifecycleLock) {
+        stopSync()
 
         if (!Native.ensureLoaded()) {
             return ConnectionError.MissingBinary(
@@ -91,7 +94,14 @@ class MhrEngineManager @Inject constructor(
             overrideListenPort = mhrSettings.listenPort,
             overrideListenHost = if (appSettings.allowLan || mhrSettings.shareOnLan) "0.0.0.0" else "127.0.0.1",
         )
-        File(dir, "config.json").writeText(configJson)
+        val cfgFile = File(dir, "config.json")
+        cfgFile.writeText(configJson)
+        runCatching {
+            cfgFile.setReadable(false, false)
+            cfgFile.setReadable(true, true)
+            cfgFile.setWritable(false, false)
+            cfgFile.setWritable(true, true)
+        }
 
         logs.append(
             "MHR",
@@ -120,34 +130,48 @@ class MhrEngineManager @Inject constructor(
             }
         }
         return null
+        }
     }
 
-    fun stop() {
+    private fun stopSync() {
         val old = monitorJob
         monitorJob = null
         old?.cancel()
         val h = activeHandle
         activeHandle = 0L
         if (h > 0L) {
-            scope.launch {
-                runCatching { old?.join() }
-                runCatching { Native.stopProxy(h) }
-                drainIntoLogs()
-                logs.append("MHR", LogLevel.INFO, "Stopped MasterHttpRelay engine.")
-            }
+            runCatching { Native.stopProxy(h) }
+            drainIntoLogs()
+            logs.append("MHR", LogLevel.INFO, "Stopped MasterHttpRelay engine.")
         }
+        runCatching { File(mhrDataDir(), "config.json").delete() }
         _statsFlow.value = null
+    }
+
+    fun stopBlocking() {
+        synchronized(lifecycleLock) {
+            stopSync()
+        }
+    }
+
+    fun stop() {
+        scope.launch {
+            stopBlocking()
+        }
     }
 
     suspend fun testSni(googleIp: String, sni: String): MhrSniTestResult = withContext(Dispatchers.IO) {
         if (!Native.ensureLoaded()) {
             return@withContext MhrSniTestResult(host = sni, ok = false, error = "libmhrv_rs.so not loaded")
         }
-        Native.setDataDir(mhrDataDir().absolutePath)
-        val raw = runCatching { Native.testSni(googleIp.trim(), sni.trim()) }.getOrElse { ex ->
+        synchronized(lifecycleLock) {
+            Native.setDataDir(mhrDataDir().absolutePath)
+        }
+        val raw = runCatching { Native.testSni(googleIp.trim(), sni.trim()) }.also {
+            synchronized(lifecycleLock) { drainIntoLogs() }
+        }.getOrElse { ex ->
             return@withContext MhrSniTestResult(host = sni, ok = false, error = ex.message ?: "JNI error")
         }
-        drainIntoLogs()
         MhrConfigBuilder.parseTestSniJson(sni.trim(), raw)
     }
 

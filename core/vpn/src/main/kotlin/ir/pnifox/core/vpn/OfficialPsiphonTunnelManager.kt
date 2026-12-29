@@ -27,6 +27,9 @@ class OfficialPsiphonTunnelManager(
     private val context: Context,
     private val logs: LogRingBuffer,
 ) {
+    private val tunnelLock = Any()
+    private val tunnelGeneration = AtomicInteger(0)
+
     @Volatile
     private var activeTunnel: Any? = null
 
@@ -85,6 +88,7 @@ class OfficialPsiphonTunnelManager(
         onExitInfoDiscovered: (ip: String, location: String) -> Unit = { _, _ -> },
     ): ConnectionError? = withContext(Dispatchers.IO) {
         stop()
+        val myGen = tunnelGeneration.incrementAndGet()
         val configFile = ensureOrBootstrapPsiphonConfig(psiphonCacheDir)
 
         val mergedConfigJson = runCatching {
@@ -132,7 +136,7 @@ class OfficialPsiphonTunnelManager(
             val proxy = Proxy.newProxyInstance(
                 tunnelCls.classLoader,
                 arrayOf(hostServiceCls),
-            ) { _, method, args ->
+            ) { proxyInstance, method, args ->
                 when (method.name) {
                     "getContext" -> context.applicationContext
                     "getPsiphonConfig" -> mergedConfigJson
@@ -170,7 +174,11 @@ class OfficialPsiphonTunnelManager(
                         Unit
                     }
                     "onExiting" -> {
-                        activeTunnel = null
+                        synchronized(tunnelLock) {
+                            if (tunnelGeneration.get() == myGen) {
+                                activeTunnel = null
+                            }
+                        }
                         if (!connectedSignal.isCompleted) connectedSignal.complete(false)
                         Unit
                     }
@@ -182,8 +190,8 @@ class OfficialPsiphonTunnelManager(
                     }
                     "getVpnService" -> null
                     "newVpnServiceBuilder" -> null
-                    "hashCode" -> System.identityHashCode(this)
-                    "equals" -> false
+                    "hashCode" -> System.identityHashCode(proxyInstance)
+                    "equals" -> (proxyInstance === args?.firstOrNull())
                     "toString" -> "PnifoxPsiphonHostService"
                     else -> when (method.returnType) {
                         java.lang.Boolean.TYPE -> false
@@ -197,7 +205,18 @@ class OfficialPsiphonTunnelManager(
             val newTunnel = tunnelCls.getMethod("newPsiphonTunnel", hostServiceCls)
             val tunnel = newTunnel.invoke(null, proxy)
                 ?: return@withContext ConnectionError.ProcessExited(-1, "PsiphonTunnel.newPsiphonTunnel returned null")
-            activeTunnel = tunnel
+            val stale = synchronized(tunnelLock) {
+                if (tunnelGeneration.get() != myGen) {
+                    true
+                } else {
+                    activeTunnel = tunnel
+                    false
+                }
+            }
+            if (stale) {
+                runCatching { tunnel.javaClass.getMethod("stop").invoke(tunnel) }
+                return@withContext null
+            }
             // CRITICAL: Tell PsiphonTunnel NetworkMonitor we run inside an Android VpnService so it ignores
             // TRANSPORT_VPN and never kills the connected tunnel or switches DNS to 10.233.233.2 when TUN starts.
             runCatching {
@@ -212,6 +231,10 @@ class OfficialPsiphonTunnelManager(
 
             val startMethod = tunnelCls.getMethod("startTunneling", String::class.java)
             startMethod.invoke(tunnel, "")
+            if (tunnelGeneration.get() != myGen) {
+                runCatching { tunnel.javaClass.getMethod("stop").invoke(tunnel) }
+                return@withContext null
+            }
 
             val ok = withTimeoutOrNull(timeoutMs) { connectedSignal.await() } ?: false
             if (!ok) {
@@ -256,8 +279,12 @@ class OfficialPsiphonTunnelManager(
     }
 
     fun stop() {
-        val t = activeTunnel ?: return
-        activeTunnel = null
+        val t = synchronized(tunnelLock) {
+            tunnelGeneration.incrementAndGet()
+            val cur = activeTunnel
+            activeTunnel = null
+            cur
+        } ?: return
         runCatching {
             t.javaClass.getMethod("stop").invoke(t)
         }

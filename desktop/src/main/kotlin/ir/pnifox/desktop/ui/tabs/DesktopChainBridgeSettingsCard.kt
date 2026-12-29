@@ -396,7 +396,7 @@ fun DesktopChainBridgeSettingsCard(
 private val DESKTOP_WARP_QUICK_SCAN_IPS = listOf(
     "162.159.198.1", "162.159.198.2", "162.159.199.1", "162.159.199.2",
     "162.159.197.1", "162.159.197.2", "162.159.193.1", "162.159.193.2",
-    "162.159.198.2", "162.159.198.10", "162.159.199.1", "162.159.199.2",
+    "162.159.198.10", "162.159.199.10", "162.159.192.1", "162.159.192.2",
     "162.159.195.1", "162.159.195.10", "188.114.96.1", "188.114.96.2",
     "188.114.97.1", "188.114.97.2", "188.114.98.1", "188.114.99.1",
 )
@@ -442,27 +442,34 @@ private fun DesktopWarpManualControls(
                 scanningIp = true
                 ipScanStatus = null
                 scope.launch {
-                    val found = withContext(Dispatchers.IO) {
-                        val sni = settings.warpSni.trim().ifBlank { MasqueSniScanner.DEFAULT_SNI }
-                        JvmCdnScanner.scanCandidates(
-                            ips = DESKTOP_WARP_QUICK_SCAN_IPS,
-                            ports = listOf(443),
-                            provider = "cloudflare",
-                            sni = sni,
-                            testTls = true,
-                        ).filter { it.lossPct < 100.0 }
-                            .sortedBy { it.latencyMs }
-                            .take(10)
-                            .map { "${it.ip}:${it.port}" to it.latencyMs }
-                    }
-                    scannedEndpoints = found
-                    scanningIp = false
-                    if (found.isNotEmpty()) {
-                        val best = found.first()
-                        onUpdate { it.copy(warpEndpoint = best.first) }
-                        ipScanStatus = "${best.first} (${best.second}ms)"
-                    } else {
+                    try {
+                        val found = withContext(Dispatchers.IO) {
+                            val sni = settings.warpSni.trim().ifBlank { MasqueSniScanner.DEFAULT_SNI }
+                            JvmCdnScanner.scanCandidates(
+                                ips = DESKTOP_WARP_QUICK_SCAN_IPS,
+                                ports = listOf(443),
+                                provider = "cloudflare",
+                                sni = sni,
+                                testTls = true,
+                            ).filter { it.lossPct < 100.0 }
+                                .sortedBy { it.latencyMs }
+                                .take(10)
+                                .map { "${it.ip}:${it.port}" to it.latencyMs }
+                        }
+                        scannedEndpoints = found
+                        if (found.isNotEmpty()) {
+                            val best = found.first()
+                            onUpdate { it.copy(warpEndpoint = best.first) }
+                            ipScanStatus = "${best.first} (${best.second}ms)"
+                        } else {
+                            ipScanStatus = "NONE"
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
                         ipScanStatus = "NONE"
+                    } finally {
+                        scanningIp = false
                     }
                 }
             },
@@ -596,7 +603,10 @@ private fun DesktopWarpManualControls(
                 value = settings.warpFragMin.toString(),
                 onValueChange = { v ->
                     val n = v.filter { it.isDigit() }.toIntOrNull()
-                    if (n != null) onUpdate { it.copy(warpFragMin = n.coerceIn(4, 256)) }
+                    if (n != null) onUpdate {
+                        val minVal = n.coerceIn(4, 256)
+                        it.copy(warpFragMin = minVal, warpFragMax = maxOf(it.warpFragMax, minVal))
+                    }
                 },
                 label = dtr("Min B", "حداقل"),
                 modifier = Modifier.weight(1f),
@@ -605,7 +615,10 @@ private fun DesktopWarpManualControls(
                 value = settings.warpFragMax.toString(),
                 onValueChange = { v ->
                     val n = v.filter { it.isDigit() }.toIntOrNull()
-                    if (n != null) onUpdate { it.copy(warpFragMax = n.coerceIn(4, 512)) }
+                    if (n != null) onUpdate {
+                        val maxVal = n.coerceIn(4, 512)
+                        it.copy(warpFragMax = maxVal, warpFragMin = minOf(it.warpFragMin, maxVal))
+                    }
                 },
                 label = dtr("Max B", "حداکثر"),
                 modifier = Modifier.weight(1f),

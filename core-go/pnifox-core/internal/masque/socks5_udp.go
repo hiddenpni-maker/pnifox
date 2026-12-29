@@ -36,7 +36,13 @@ func dialSOCKS5UDP(ctx context.Context, proxyAddr string) (*socks5UDPConn, error
 	if err != nil {
 		return nil, fmt.Errorf("masque/migration: dial socks5 %s: %w", addr, err)
 	}
-	_ = tcpConn.SetDeadline(time.Now().Add(8 * time.Second))
+	dl := time.Now().Add(8 * time.Second)
+	if ctxDl, ok := ctx.Deadline(); ok && ctxDl.Before(dl) {
+		dl = ctxDl
+	}
+	_ = tcpConn.SetDeadline(dl)
+	stopCancel := context.AfterFunc(ctx, func() { _ = tcpConn.Close() })
+	defer stopCancel()
 
 	// 1. Greeting: VER=5, NMETHODS=1, METHOD=0x00 (no auth)
 	if _, err := tcpConn.Write([]byte{0x05, 0x01, 0x00}); err != nil {
@@ -115,6 +121,10 @@ func dialSOCKS5UDP(ctx context.Context, proxyAddr string) (*socks5UDPConn, error
 		return nil, err
 	}
 	relayPort := int(binary.BigEndian.Uint16(portBuf[:]))
+	if relayPort == 0 {
+		_ = tcpConn.Close()
+		return nil, fmt.Errorf("masque/migration: socks5 udp associate returned invalid port 0")
+	}
 
 	// If proxy returned 0.0.0.0 as BND.ADDR, substitute the proxy TCP peer IP.
 	if relayIP.IsUnspecified() {
@@ -232,7 +242,7 @@ func wrapSOCKS5UDPPacket(dst *net.UDPAddr, payload []byte) ([]byte, error) {
 }
 
 func unwrapSOCKS5UDPPacket(pkt []byte) (*net.UDPAddr, []byte, bool) {
-	if len(pkt) < 10 || pkt[0] != 0x00 || pkt[1] != 0x00 || pkt[2] != 0x00 { // RSV=0x0000, FRAG=0
+	if len(pkt) < 7 || pkt[0] != 0x00 || pkt[1] != 0x00 || pkt[2] != 0x00 { // RSV=0x0000, FRAG=0
 		return nil, nil, false
 	}
 	switch pkt[3] {
@@ -244,6 +254,19 @@ func unwrapSOCKS5UDPPacket(pkt []byte) (*net.UDPAddr, []byte, bool) {
 		copy(ip, pkt[4:8])
 		port := int(binary.BigEndian.Uint16(pkt[8:10]))
 		return &net.UDPAddr{IP: ip, Port: port}, pkt[10:], true
+	case 0x03:
+		dlen := int(pkt[4])
+		hdrLen := 5 + dlen + 2
+		if len(pkt) < hdrLen {
+			return nil, nil, false
+		}
+		host := string(pkt[5 : 5+dlen])
+		port := int(binary.BigEndian.Uint16(pkt[5+dlen : hdrLen]))
+		ip := net.ParseIP(host)
+		if ip == nil {
+			return nil, nil, false
+		}
+		return &net.UDPAddr{IP: ip, Port: port}, pkt[hdrLen:], true
 	case 0x04:
 		if len(pkt) < 22 {
 			return nil, nil, false

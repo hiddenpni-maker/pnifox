@@ -25,6 +25,7 @@ import ir.pnifox.core.vpn.ProfilePingResult
 import ir.pnifox.core.vpn.RealDelayProber
 import ir.pnifox.core.vpn.ServerListMaintenance
 import ir.pnifox.core.vpn.VpnController
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -340,7 +341,7 @@ class ServersViewModel @Inject constructor(
 
     fun addSubscription(name: String, url: String) {
         val cleanUrl = url.trim()
-        if (!cleanUrl.startsWith("http")) {
+        if (!(cleanUrl.startsWith("https://", ignoreCase = true) || cleanUrl.startsWith("http://", ignoreCase = true))) {
             runtimeFlags.value = runtimeFlags.value.copy(
                 statusMessage = "Subscription URL must start with http:// or https://",
             )
@@ -366,12 +367,22 @@ class ServersViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
-            subs.forEach { refreshSingleSubscription(it) }
+            runtimeFlags.update { it.copy(isRefreshingSubs = true) }
+            try {
+                subs.forEach { refreshSingleSubscription(it, manageRefreshingFlag = false) }
+            } finally {
+                runtimeFlags.update { it.copy(isRefreshingSubs = false) }
+            }
         }
     }
 
-    private suspend fun refreshSingleSubscription(sub: SubscriptionGroup) {
-        runtimeFlags.update { it.copy(isRefreshingSubs = true) }
+    private suspend fun refreshSingleSubscription(
+        sub: SubscriptionGroup,
+        manageRefreshingFlag: Boolean = true,
+    ) {
+        if (manageRefreshingFlag) {
+            runtimeFlags.update { it.copy(isRefreshingSubs = true) }
+        }
         try {
             subscriptionClient.fetchSubscriptionProfiles(sub.url, sub.id)
                 .onSuccess { list ->
@@ -381,7 +392,8 @@ class ServersViewModel @Inject constructor(
                         dataRepo.saveSubscription(
                             sub.copy(profileCount = list.size, lastUpdatedEpochMs = System.currentTimeMillis()),
                         )
-                        if (uiState.value.activeProfile == null) {
+                        val currentActiveId = uiState.value.appSettings.activeProfileId
+                        if (currentActiveId.isNullOrBlank() || (uiState.value.activeProfile == null && list.none { it.id == currentActiveId })) {
                             preferencesRepo.updateAppSettings { it.copy(activeProfileId = list.first().id) }
                         }
                         runtimeFlags.update { it.copy(statusMessage = "Synced '${sub.name}': ${list.size} servers.") }
@@ -393,7 +405,9 @@ class ServersViewModel @Inject constructor(
                     runtimeFlags.update { it.copy(statusMessage = "Subscription sync failed (${sub.name}): ${err.message}") }
                 }
         } finally {
-            runtimeFlags.update { it.copy(isRefreshingSubs = false) }
+            if (manageRefreshingFlag) {
+                runtimeFlags.update { it.copy(isRefreshingSubs = false) }
+            }
         }
     }
 
@@ -454,6 +468,7 @@ class ServersViewModel @Inject constructor(
             }
             val reachable = java.util.concurrent.atomic.AtomicInteger(0)
             val doneCount = java.util.concurrent.atomic.AtomicInteger(0)
+            var wasCancelled = false
             try {
                 val sem = Semaphore(if (useRealDelay) 4 else 10)
                 coroutineScope {
@@ -479,13 +494,20 @@ class ServersViewModel @Inject constructor(
                         }
                     }.awaitAll()
                 }
+            } catch (e: CancellationException) {
+                wasCancelled = true
+                throw e
             } finally {
                 pingAllJob = null
                 runtimeFlags.update {
                     it.copy(
                         isTestingAllPings = false,
                         pingingProfileIds = emptySet(),
-                        statusMessage = "$modeLabel finished: ${reachable.get()}/${targets.size} servers responsive.",
+                        statusMessage = if (wasCancelled) {
+                            "تست پینگ متوقف شد"
+                        } else {
+                            "$modeLabel finished: ${reachable.get()}/${targets.size} servers responsive."
+                        },
                     )
                 }
             }
@@ -538,7 +560,8 @@ class ServersViewModel @Inject constructor(
         } finally {
             runtimeFlags.update { it.copy(pingingProfileIds = it.pingingProfileIds - profile.id) }
         }
-        dataRepo.saveProfile(profile.copy(lastPingMs = ms ?: -1))
+        val latest = dataRepo.getProfile(profile.id) ?: profile
+        dataRepo.saveProfile(latest.copy(lastPingMs = ms ?: -1))
         return ms
     }
 
@@ -550,8 +573,14 @@ class ServersViewModel @Inject constructor(
             runtimeFlags.update { it.copy(pingingProfileIds = it.pingingProfileIds - profile.id) }
         }
         when (res) {
-            is ProfilePingResult.Success -> dataRepo.saveProfile(profile.copy(lastPingMs = res.latencyMs))
-            is ProfilePingResult.Failed -> dataRepo.saveProfile(profile.copy(lastPingMs = -1))
+            is ProfilePingResult.Success -> {
+                val latest = dataRepo.getProfile(profile.id) ?: profile
+                dataRepo.saveProfile(latest.copy(lastPingMs = res.latencyMs))
+            }
+            is ProfilePingResult.Failed -> {
+                val latest = dataRepo.getProfile(profile.id) ?: profile
+                dataRepo.saveProfile(latest.copy(lastPingMs = -1))
+            }
             is ProfilePingResult.XrayBusyWithOtherProfile -> Unit
         }
         return res
@@ -728,8 +757,7 @@ class ServersViewModel @Inject constructor(
             RecoveryAction.ENABLE_FRAGMENT -> {
                 viewModelScope.launch {
                     preferencesRepo.updateAppSettings {
-                        val next = if (it.transportMode == TransportMode.FRAGMENT) TransportMode.NORMAL else TransportMode.FRAGMENT
-                        it.copy(transportMode = next)
+                        it.copy(transportMode = TransportMode.FRAGMENT)
                     }
                     val st = vpnController.tunnelState.value
                     if (st is TunnelState.Connected || st is TunnelState.Connecting) {

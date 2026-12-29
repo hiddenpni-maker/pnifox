@@ -116,22 +116,34 @@ fun FoxEyePrivacyToggle(
         tr("Show full email", "نمایش کامل ایمیل")
     }
 
+    val leftEarPath = remember { Path() }
+    val rightEarPath = remember { Path() }
+    val eyePath = remember { Path() }
+    val closedLidPath = remember { Path() }
+    val touchSize = if (size < 48.dp) 48.dp else size
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .size(size)
+            .size(touchSize)
             .clip(CircleShape)
-            .background(surfaceBg)
             .clickable(onClick = onToggle)
-            .graphicsLayer {
-                scaleX = popScale
-                scaleY = popScale
-            }
             .semantics {
                 role = Role.Button
                 contentDescription = cdText
             },
     ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(surfaceBg)
+                .graphicsLayer {
+                    scaleX = popScale
+                    scaleY = popScale
+                },
+        ) {
         Canvas(modifier = Modifier.size(size * 0.68f)) {
             val w = this.size.width
             val h = this.size.height
@@ -145,24 +157,27 @@ fun FoxEyePrivacyToggle(
             val outlineColor = if (revealed) foxOrange else mutedLid
 
             // Tiny pointed fox ears above the eye
-            val leftEar = Path().apply {
+            leftEarPath.reset()
+            leftEarPath.apply {
                 moveTo(cx - eyeHalfW * 0.72f, cy - maxEyeHalfH * 0.75f)
                 lineTo(cx - eyeHalfW * 0.92f, h * 0.08f)
                 lineTo(cx - eyeHalfW * 0.22f, cy - maxEyeHalfH * 1.02f)
                 close()
             }
-            val rightEar = Path().apply {
+            rightEarPath.reset()
+            rightEarPath.apply {
                 moveTo(cx + eyeHalfW * 0.72f, cy - maxEyeHalfH * 0.75f)
                 lineTo(cx + eyeHalfW * 0.92f, h * 0.08f)
                 lineTo(cx + eyeHalfW * 0.22f, cy - maxEyeHalfH * 1.02f)
                 close()
             }
-            drawPath(leftEar, color = earColor)
-            drawPath(rightEar, color = earColor)
+            drawPath(leftEarPath, color = earColor)
+            drawPath(rightEarPath, color = earColor)
 
             if (curHalfH > 1.1f) {
                 // Almond fox-eye shape clipped for iris & vertical slit pupil
-                val eyePath = Path().apply {
+                eyePath.reset()
+                eyePath.apply {
                     moveTo(cx - eyeHalfW, cy)
                     quadraticBezierTo(cx, cy - curHalfH * 1.85f, cx + eyeHalfW, cy)
                     quadraticBezierTo(cx, cy + curHalfH * 1.75f, cx - eyeHalfW, cy)
@@ -203,12 +218,13 @@ fun FoxEyePrivacyToggle(
                 )
             } else {
                 // Sleeping / masked closed fox eyelid arc with cute outer flicks
-                val closedLid = Path().apply {
+                closedLidPath.reset()
+                closedLidPath.apply {
                     moveTo(cx - eyeHalfW, cy - h * 0.03f)
                     quadraticBezierTo(cx, cy + maxEyeHalfH * 0.92f, cx + eyeHalfW, cy - h * 0.03f)
                 }
                 drawPath(
-                    path = closedLid,
+                    path = closedLidPath,
                     color = outlineColor,
                     style = Stroke(width = w * 0.085f, cap = StrokeCap.Round, join = StrokeJoin.Round),
                 )
@@ -236,6 +252,7 @@ fun FoxEyePrivacyToggle(
                     cap = StrokeCap.Round,
                 )
             }
+        }
         }
     }
 }

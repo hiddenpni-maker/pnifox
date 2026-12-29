@@ -47,7 +47,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:singleLine="true"
-            android:text="Off • Connect"
+            android:text="@string/widget_status_off_connect"
             android:textColor="#FFB8C4D9"
             android:textDirection="firstStrong"
             android:textSize="10.5sp" />
@@ -57,6 +57,6 @@
         android:id="@+id/widget_status_dot"
         android:layout_width="10dp"
         android:layout_height="10dp"
-        android:contentDescription="status"
+        android:contentDescription="@string/widget_status_indicator"
         android:src="@drawable/bg_widget_dot_off" />
 </LinearLayout>

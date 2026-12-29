@@ -109,7 +109,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 data class TunnelBearUiState(
@@ -162,6 +165,10 @@ class TunnelBearViewModel @Inject constructor(
         vpnController.sessionTxBytes,
     ) { rx, tx, sRx, sTx -> longArrayOf(rx, tx, sRx, sTx) }
 
+    private val hasSingBoxCached: Boolean by lazy {
+        binaryRegistry.inspectAll().any { it.binary == NativeBinaryId.SING_BOX && it.isAvailable }
+    }
+
     val uiState: StateFlow<TunnelBearUiState> = combine(
         prefs.appSettingsFlow,
         vpnController.tunnelState,
@@ -169,8 +176,7 @@ class TunnelBearViewModel @Inject constructor(
         auxFlow,
         logRingBuffer.logsFlow,
     ) { app, tunnel, traffic, aux, logList ->
-        val bins = binaryRegistry.inspectAll()
-        val hasSingBox = bins.any { it.binary == NativeBinaryId.SING_BOX && it.isAvailable }
+        val hasSingBox = hasSingBoxCached
         TunnelBearUiState(
             appSettings = app,
             tunnelState = tunnel,
@@ -442,6 +448,7 @@ fun TunnelBearRoute(
     val isFa = LocalAppLanguage.current == AppLanguage.PERSIAN
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val ioScope = rememberCoroutineScope()
 
     var showLogsSheet by remember { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(true) }
@@ -471,23 +478,27 @@ fun TunnelBearRoute(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
-        runCatching {
-            val name = uri.lastPathSegment?.substringAfterLast('/') ?: "tunnelbear.ovpn"
-            val maxBytes = 12 * 1024 * 1024
-            val bytes = context.contentResolver.openInputStream(uri)?.use { stream ->
-                val out = java.io.ByteArrayOutputStream()
-                val buf = ByteArray(8192)
-                while (true) {
-                    val n = stream.read(buf)
-                    if (n <= 0) break
-                    if (out.size() + n > maxBytes) error("حجم فایل بیشتر از ۱۲ مگابایت است.")
-                    out.write(buf, 0, n)
+        ioScope.launch {
+            runCatching {
+                val name = uri.lastPathSegment?.substringAfterLast('/') ?: "tunnelbear.ovpn"
+                val maxBytes = 12 * 1024 * 1024
+                val bytes = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(8192)
+                        while (true) {
+                            val n = stream.read(buf)
+                            if (n <= 0) break
+                            if (out.size() + n > maxBytes) error("حجم فایل بیشتر از ۱۲ مگابایت است.")
+                            out.write(buf, 0, n)
+                        }
+                        out.toByteArray()
+                    } ?: error("امکان خواندن فایل انتخاب‌شده وجود نداشت.")
                 }
-                out.toByteArray()
-            } ?: error("امکان خواندن فایل انتخاب‌شده وجود نداشت.")
-            viewModel.importFileBytes(name, bytes)
-        }.onFailure { err ->
-            viewModel.reportError(err.message ?: "خطا در باز کردن فایل")
+                viewModel.importFileBytes(name, bytes)
+            }.onFailure { err ->
+                viewModel.reportError(err.message ?: "خطا در باز کردن فایل")
+            }
         }
     }
 

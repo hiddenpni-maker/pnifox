@@ -82,7 +82,8 @@ object ProtonConfigPatcher {
                     val detour = (obj["detour"] as? JsonPrimitive)?.content.orEmpty().lowercase()
                     val isGoogleDns = server == "8.8.8.8" || server == "8.8.4.4" ||
                         address.startsWith("tcp://8.8.8.8") || address.startsWith("tcp://8.8.4.4") ||
-                        address == "8.8.8.8" || address == "8.8.8.8:53"
+                        address == "8.8.8.8" || address == "8.8.8.8:53" ||
+                        address == "8.8.4.4" || address == "8.8.4.4:53"
                     val isSlowGoogleInsideProton = isGoogleDns && (type == "tcp" || detour == "proton-wg" || address.startsWith("tcp://"))
                     if (!isSlowGoogleInsideProton) return@map el
 
@@ -91,6 +92,10 @@ object ProtonConfigPatcher {
                         m["type"] = JsonPrimitive("udp")
                         m["server"] = JsonPrimitive("10.2.0.1")
                         m["server_port"] = JsonPrimitive(53)
+                        m.remove("tls")
+                        m.remove("path")
+                        m.remove("headers")
+                        m.remove("address_resolver")
                     } else {
                         m["address"] = JsonPrimitive("udp://10.2.0.1:53")
                     }

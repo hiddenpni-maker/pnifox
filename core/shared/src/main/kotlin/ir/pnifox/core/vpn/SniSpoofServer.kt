@@ -139,9 +139,11 @@ class SniSpoofServer {
         if (data.size > 5 && data[0] == 0x16.toByte() && data[1] == 0x03.toByte()) {
             val verMajor = data[1]
             val verMinor = data[2]
+            val recLen = ((data[3].toInt() and 0xFF) shl 8) or (data[4].toInt() and 0xFF)
+            val recEnd = minOf(5 + recLen, data.size)
             var off = 5
-            while (off < data.size) {
-                val end = minOf(off + fragLen, data.size)
+            while (off < recEnd) {
+                val end = minOf(off + fragLen, recEnd)
                 val chunkLen = end - off
                 dst.write(0x16)
                 dst.write(verMajor.toInt() and 0xFF)
@@ -150,8 +152,12 @@ class SniSpoofServer {
                 dst.write(chunkLen and 0xFF)
                 dst.write(data, off, chunkLen)
                 dst.flush()
-                if (delayMs > 0 && end < data.size) Thread.sleep(delayMs)
+                if (delayMs > 0 && end < recEnd) Thread.sleep(delayMs)
                 off = end
+            }
+            if (recEnd < data.size) {
+                dst.write(data, recEnd, data.size - recEnd)
+                dst.flush()
             }
             return
         }

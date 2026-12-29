@@ -899,7 +899,7 @@ fun DnsRoute(
                         Icon(if (expandTelegramRescue) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
                     }
                     AnimatedVisibility(visible = expandTelegramRescue) {
-                        val localSocksUri = TelegramProxyToolkit.buildTgSocksUri("127.0.0.1", 10820)
+                        val localSocksUri = TelegramProxyToolkit.buildTgSocksUri("127.0.0.1", state.localSocksPort)
                         Column(
                             modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -926,7 +926,7 @@ fun DnsRoute(
                             Text(
                                 text = tr(
                                     "First tap Connect on ANY tab (Unblock, MHR or DNSTT), then tap 'Open tg://socks' above to route Telegram even if full-device VPN is slow.",
-                                    "نکته: ابتدا در هر کدام از تب‌ها (رفع فیلتر، MHR یا همین تب DNS) متصل شوید و بعد دکمه «ست مستقیم روی تلگرام» را بزنید تا فقط خود تلگرام با لینک tg://socks روی پورت 10820 باز شود.",
+                                    "نکته: ابتدا در هر کدام از تب‌ها (رفع فیلتر، MHR یا همین تب DNS) متصل شوید و بعد دکمه «ست مستقیم روی تلگرام» را بزنید تا فقط خود تلگرام با لینک tg://socks روی پورت ${state.localSocksPort} باز شود.",
                                 ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1074,7 +1074,7 @@ fun DnsRoute(
                                     Text(tr("Refresh IP", "بروزرسانی IP"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
                                 }
                                 if (lanIp.isNotBlank()) {
-                                    val shareTg = TelegramProxyToolkit.buildTgSocksUri(lanIp, 10820)
+                                    val shareTg = TelegramProxyToolkit.buildTgSocksUri(lanIp, state.localSocksPort)
                                     Button(
                                         onClick = { showLanQrDialog = true },
                                         shape = RoundedCornerShape(10.dp),
@@ -1095,7 +1095,7 @@ fun DnsRoute(
                             Text(
                                 text = if (lanIp.isNotBlank()) {
                                     tr(
-                                        "On family phone connected to your Hotspot: set Wi-Fi Proxy -> Manual -> $lanIp : ${state.appSettings.httpProxyPort}, OR scan the Telegram tg://socks QR ($lanIp:10820). After toggling Allow LAN, reconnect once.",
+                                        "On family phone connected to your Hotspot: set Wi-Fi Proxy -> Manual -> $lanIp : ${state.appSettings.httpProxyPort}, OR scan the Telegram tg://socks QR ($lanIp:${state.localSocksPort}). After toggling Allow LAN, reconnect once.",
                                         "روی گوشی خانواده (متصل به هات‌اسپات شما): یا در تنظیمات وای‌فای گوشی دوم Proxy Manual با آدرس $lanIp پورت ${state.appSettings.httpProxyPort} بزنید، یا QR لینک tg://socks را برای تلگرام اسکن کنید. پس از روشن کردن Allow LAN، یک‌بار قطع و وصل کنید.",
                                     )
                                 } else {
@@ -1270,7 +1270,9 @@ fun DnsRoute(
                                 modifier = Modifier.clickable {
                                     viewModel.applyPreset(preset)
                                     showServerPicker = false
-                                    showFreqDialog = true
+                                    if (state.settings.engineType == DnsEngineType.CUSTOM_DNSTT) {
+                                        showFreqDialog = true
+                                    }
                                 },
                             ) {
                                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1321,7 +1323,7 @@ fun DnsRoute(
 
     if (showLanQrDialog) {
         val lanIp = state.lanIps.firstOrNull().orEmpty()
-        val tgUri = TelegramProxyToolkit.buildTgSocksUri(lanIp.ifBlank { "192.168.43.1" }, 10820)
+        val tgUri = TelegramProxyToolkit.buildTgSocksUri(lanIp.ifBlank { "192.168.43.1" }, state.localSocksPort)
         val qrMatrix = remember(tgUri) { runCatching { ConfigBackupCodec.generateQrMatrix(tgUri, 220) }.getOrNull() }
         AlertDialog(
             onDismissRequest = { showLanQrDialog = false },

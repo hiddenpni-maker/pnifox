@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/base64"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -99,7 +98,12 @@ func (s *HTTPProxyServer) handleConn(ctx context.Context, c net.Conn) {
 	}
 
 	if strings.EqualFold(req.Method, http.MethodConnect) {
-		target := ensurePort(req.Host, "443")
+		rawHost := strings.TrimSpace(req.Host)
+		if rawHost == "" {
+			_, _ = io.WriteString(c, "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+			return
+		}
+		target := ensurePort(rawHost, "443")
 		up, err := s.dialUpstream(ctx, target)
 		if err != nil {
 			_, _ = io.WriteString(c, "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
@@ -165,7 +169,7 @@ func ensurePort(host, defaultPort string) string {
 	if _, _, err := net.SplitHostPort(host); err == nil {
 		return host
 	}
-	return fmt.Sprintf("%s:%s", strings.Trim(host, "[]"), defaultPort)
+	return net.JoinHostPort(strings.Trim(host, "[]"), defaultPort)
 }
 
 func tuneTCP(conn net.Conn) {

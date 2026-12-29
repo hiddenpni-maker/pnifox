@@ -375,8 +375,9 @@ fun MhrRoute(
                             )
                             Button(
                                 onClick = {
-                                    viewModel.addScriptIds(scriptInput)
-                                    scriptInput = ""
+                                    if (viewModel.addScriptIds(scriptInput)) {
+                                        scriptInput = ""
+                                    }
                                 },
                                 shape = RoundedCornerShape(12.dp),
                             ) {
@@ -703,9 +704,10 @@ fun MhrRoute(
                             }
                             Button(
                                 onClick = {
-                                    val (k, code) = viewModel.generateAndPrepareCodeGs(fullTunnel = false)
-                                    lastGeneratedKey = k
-                                    clipboard.setText(AnnotatedString(code))
+                                    viewModel.generateAndPrepareCodeGsAsync(fullTunnel = false) { k, code ->
+                                        lastGeneratedKey = k
+                                        clipboard.setText(AnnotatedString(code))
+                                    }
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(10.dp),
@@ -721,9 +723,10 @@ fun MhrRoute(
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
                                     onClick = {
-                                        val (k, code) = viewModel.generateAndPrepareCodeGs(fullTunnel = true)
-                                        lastGeneratedKey = k
-                                        clipboard.setText(AnnotatedString(code))
+                                        viewModel.generateAndPrepareCodeGsAsync(fullTunnel = true) { k, code ->
+                                            lastGeneratedKey = k
+                                            clipboard.setText(AnnotatedString(code))
+                                        }
                                     },
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(10.dp),

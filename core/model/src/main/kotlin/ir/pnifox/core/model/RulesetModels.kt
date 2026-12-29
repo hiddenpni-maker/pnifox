@@ -176,13 +176,23 @@ object PnifoxRulesetsCatalog {
         "adservice",
     )
 
+    private val httpSchemeRegex = Regex("^(?i)https?://")
+
     fun parseCustomRules(rawMultiline: String): List<ParsedRuleEntry> {
         if (rawMultiline.isBlank()) return emptyList()
         return rawMultiline
-            .replace(',', '\n')
             .lineSequence()
-            .map { it.substringBefore('#').trim() }
-            .filter { it.isNotBlank() }
+            .flatMap { rawLine ->
+                val cleanLine = rawLine.substringBefore('#').trim()
+                if (cleanLine.isBlank()) {
+                    emptySequence()
+                } else if (cleanLine.startsWith("regexp:", ignoreCase = true)) {
+                    // Preserve commas inside regex quantifiers like {2,5}
+                    sequenceOf(cleanLine)
+                } else {
+                    cleanLine.split(',').asSequence().map { it.trim() }.filter { it.isNotBlank() }
+                }
+            }
             .mapNotNull(::classifyRuleToken)
             .distinctBy { it.rawToken }
             .toList()
@@ -190,14 +200,16 @@ object PnifoxRulesetsCatalog {
 
     private fun sanitizeHostToken(raw: String): String {
         var v = raw.trim()
-            .removePrefix("https://")
-            .removePrefix("http://")
+            .replaceFirst(httpSchemeRegex, "")
             .substringBefore('/')
             .substringBefore('?')
             .substringBefore('#')
             .trim()
-        // Strip :port from hostnames/IPv4 (but preserve bracketed or multi-colon IPv6)
-        if (v.count { it == ':' } == 1 && !v.startsWith("[")) {
+        // Strip :port from hostnames/IPv4 (and bracketed IPv6)
+        if (v.startsWith("[")) {
+            val end = v.indexOf(']')
+            if (end > 1) v = v.substring(1, end)
+        } else if (v.count { it == ':' } == 1) {
             v = v.substringBefore(':')
         }
         return v.removePrefix("*.").removePrefix(".").trimEnd('.').lowercase()
@@ -230,16 +242,18 @@ object PnifoxRulesetsCatalog {
             }
             else -> {
                 val noScheme = trimmed
-                    .removePrefix("https://")
-                    .removePrefix("http://")
+                    .replaceFirst(httpSchemeRegex, "")
                     .substringBefore('?')
                     .substringBefore('#')
                     .trim()
-                // Preserve CIDR slash if it is an IP/CIDR; otherwise strip URL path
-                val ipCandidate = if (noScheme.count { it == ':' } == 1 && !noScheme.startsWith("[")) {
-                    noScheme.substringBefore(':')
-                } else {
-                    noScheme.removePrefix("[").removeSuffix("]")
+                // Preserve CIDR slash if it is an IP/CIDR; strip bracketed IPv6 :port cleanly
+                val ipCandidate = when {
+                    noScheme.startsWith("[") -> {
+                        val end = noScheme.indexOf(']')
+                        if (end > 1) noScheme.substring(1, end) else noScheme.removePrefix("[").removeSuffix("]")
+                    }
+                    noScheme.count { it == ':' } == 1 -> noScheme.substringBefore(':')
+                    else -> noScheme
                 }
                 if (isIpOrCidr(ipCandidate)) {
                     ParsedRuleEntry(ParsedRuleKind.IP_OR_CIDR, ipCandidate, ipCandidate)
@@ -254,7 +268,7 @@ object PnifoxRulesetsCatalog {
 
     private val ipv4OrCidrRegex = Regex("""^\d{1,3}(?:\.\d{1,3}){3}(?:/\d{1,2})?$""")
     private val ipv6OrCidrRegex = Regex("""^[0-9a-fA-F:]+(?:/\d{1,3})?$""")
-    private val validDomainRegex = Regex("""^[a-z0-9](?:[a-z0-9\-_.]*[a-z0-9])?$""")
+    private val validDomainRegex = Regex("""^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$""")
 
     private fun isIpOrCidr(token: String): Boolean {
         if (ipv4OrCidrRegex.matches(token)) {

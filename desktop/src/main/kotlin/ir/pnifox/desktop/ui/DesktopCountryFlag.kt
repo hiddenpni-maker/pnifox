@@ -15,6 +15,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -75,7 +77,7 @@ fun DesktopCountryFlag(
                 .border(0.6.dp, Color.White.copy(alpha = 0.25f), shape),
             contentAlignment = Alignment.Center,
         ) {
-            Text(text = code, color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+            Text(text = code, color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
         }
         return
     }
@@ -84,7 +86,8 @@ fun DesktopCountryFlag(
         modifier = modifier
             .size(width = width, height = height)
             .clip(shape)
-            .border(0.6.dp, Color.White.copy(alpha = 0.22f), shape),
+            .border(0.6.dp, Color.White.copy(alpha = 0.22f), shape)
+            .semantics { contentDescription = code },
     ) {
         val w = size.width
         val h = size.height

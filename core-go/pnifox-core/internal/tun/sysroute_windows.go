@@ -150,6 +150,7 @@ func setupOSRoutes(tunName string, mtu int, logf func(format string, args ...any
 		return nil, fmt.Errorf("tun: add 0.0.0.0/1 route: %w", err)
 	}
 	if err := runQuiet("route", "add", "128.0.0.0", "mask", "128.0.0.0", DefaultTunGW, "if", tunIfStr, "metric", "5"); err != nil {
+		_ = runQuiet("route", "delete", "0.0.0.0", "mask", "128.0.0.0")
 		rg.Restore()
 		return nil, fmt.Errorf("tun: add 128.0.0.0/1 route: %w", err)
 	}
@@ -184,7 +185,17 @@ func (rg *RouteGuard) DirectControl() func(network, address string, c syscall.Ra
 		var setErr error
 		ctrlErr := c.Control(func(fd uintptr) {
 			if strings.HasSuffix(network, "6") {
-				setErr = windows.SetsockoptInt(windows.Handle(fd), windows.IPPROTO_IPV6, winIPv6UnicastIf, int(ifIdx))
+				// physIfIndex comes from IPv4 GetBestRoute(1.1.1.1); only bind IPv6 when that interface has an IPv6 address.
+				if iface, err := net.InterfaceByIndex(int(ifIdx)); err == nil {
+					if addrs, aErr := iface.Addrs(); aErr == nil {
+						for _, a := range addrs {
+							if ipn, ok := a.(*net.IPNet); ok && ipn.IP.To4() == nil {
+								setErr = windows.SetsockoptInt(windows.Handle(fd), windows.IPPROTO_IPV6, winIPv6UnicastIf, int(ifIdx))
+								return
+							}
+						}
+					}
+				}
 				return
 			}
 			var b [4]byte
@@ -207,6 +218,8 @@ func (rg *RouteGuard) Restore() {
 	if rg.ipv6SplitAdded && rg.tunName != "" {
 		_ = runQuiet("netsh", "interface", "ipv6", "delete", "route", "::/1", rg.tunName)
 		_ = runQuiet("netsh", "interface", "ipv6", "delete", "route", "8000::/1", rg.tunName)
+		_ = runQuiet("netsh", "interface", "ipv6", "delete", "address", "interface="+rg.tunName, "address=fd00:233::1")
+		_ = runQuiet("netsh", "interface", "ipv6", "set", "dnsservers", "name="+rg.tunName, "source=dhcp")
 		rg.ipv6SplitAdded = false
 	}
 	if rg.splitAdded {

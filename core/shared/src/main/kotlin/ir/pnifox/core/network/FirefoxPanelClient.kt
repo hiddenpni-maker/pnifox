@@ -124,11 +124,19 @@ class FirefoxPanelClient(
         .writeTimeout(10, TimeUnit.SECONDS)
         .build()
 
-    private val pingClient = OkHttpClient.Builder()
+    private val pingClient = fastClient.newBuilder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(130, TimeUnit.SECONDS)
         .writeTimeout(10, TimeUnit.SECONDS)
         .build()
+
+    fun close() {
+        runCatching { fastClient.dispatcher.executorService.shutdown() }
+        runCatching { fastClient.connectionPool.evictAll() }
+    }
+
+    private fun encodePathSeg(raw: String): String =
+        java.net.URLEncoder.encode(raw, "UTF-8").replace("+", "%20")
 
     private fun localToken(): String? {
         val dir = dataDirProvider() ?: return null
@@ -220,13 +228,13 @@ class FirefoxPanelClient(
     }
 
     suspend fun activateAccount(id: String): Result<Unit> =
-        executeJson("POST", "/accounts/$id/activate", "{}").map { }
+        executeJson("POST", "/accounts/${encodePathSeg(id)}/activate", "{}").map { }
 
     suspend fun refreshAccount(id: String): Result<Unit> =
-        executeJson("POST", "/accounts/$id/refresh", "{}").map { }
+        executeJson("POST", "/accounts/${encodePathSeg(id)}/refresh", "{}").map { }
 
     suspend fun removeAccount(id: String): Result<Unit> =
-        executeJson("DELETE", "/accounts/$id").map { }
+        executeJson("DELETE", "/accounts/${encodePathSeg(id)}").map { }
 
     suspend fun startSignIn(email: String, password: String): Result<FirefoxSignInState> {
         val payload = buildJsonObject {
@@ -245,15 +253,15 @@ class FirefoxPanelClient(
     }
 
     suspend fun getSignIn(id: String): Result<FirefoxSignInState> =
-        executeJson("GET", "/signin/$id").map { parseSignIn(it) }
+        executeJson("GET", "/signin/${encodePathSeg(id)}").map { parseSignIn(it) }
 
     suspend fun answerSignIn(id: String, value: String): Result<FirefoxSignInState> {
         val payload = buildJsonObject { put("value", value.trim()) }.toString()
-        return executeJson("POST", "/signin/$id", payload).map { parseSignIn(it) }
+        return executeJson("POST", "/signin/${encodePathSeg(id)}", payload).map { parseSignIn(it) }
     }
 
     suspend fun cancelSignIn(id: String): Result<Unit> =
-        executeJson("DELETE", "/signin/$id").map { }
+        executeJson("DELETE", "/signin/${encodePathSeg(id)}").map { }
 
     suspend fun getLocations(): Result<List<FirefoxLocationInfo>> = executeJson("GET", "/locations").map { root ->
         val arr = root.arr("locations") ?: return@map emptyList()
@@ -276,10 +284,10 @@ class FirefoxPanelClient(
             put("fresh", fresh)
             put("stream", false)
         }.toString()
-        return executeJson("POST", "/locations/ping", payload, longTimeout = true).map {
-            // Re-fetch enriched locations list with names, cities, and updated ping_ms
-            getLocations().getOrDefault(emptyList())
-        }
+        return executeJson("POST", "/locations/ping", payload, longTimeout = true).fold(
+            onSuccess = { getLocations() },
+            onFailure = { Result.failure(it) },
+        )
     }
 
     suspend fun setLocation(countryCodeOrMode: String): Result<Unit> {
@@ -461,11 +469,18 @@ class FirefoxPanelClient(
                     }
                 }
                 val serialized = configJson.encodeToString(JsonObject.serializer(), JsonObject(mergedMap))
-                val tmpFile = File(dataDir, "config.json.tmp")
-                tmpFile.writeText(serialized, Charsets.UTF_8)
-                if (!tmpFile.renameTo(cfgFile)) {
-                    cfgFile.writeText(serialized, Charsets.UTF_8)
-                    tmpFile.delete()
+                val tmpFile = File.createTempFile("config-", ".tmp", dataDir)
+                try {
+                    tmpFile.writeText(serialized, Charsets.UTF_8)
+                    if (!tmpFile.renameTo(cfgFile)) {
+                        if (cfgFile.exists()) cfgFile.delete()
+                        if (!tmpFile.renameTo(cfgFile)) {
+                            tmpFile.copyTo(cfgFile, overwrite = true)
+                            runCatching { tmpFile.delete() }
+                        }
+                    }
+                } finally {
+                    if (tmpFile.exists()) runCatching { tmpFile.delete() }
                 }
             }
         }

@@ -18,6 +18,11 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -200,7 +205,7 @@ fun MhrDesktopTab(
                     }
                     val shareCopiedMsg = dtr("Copied mhrv-rs:// share link.", "لینک mhrv-rs:// کپی شد.")
                     OutlinedButton(onClick = {
-                        clipboard.setText(AnnotatedString(holder.exportMhrShareLink()))
+                        runCatching { clipboard.setText(AnnotatedString(holder.exportMhrShareLink())) }
                         holder.setBanner(shareCopiedMsg)
                     }, shape = RoundedCornerShape(10.dp)) {
                         Icon(Icons.Rounded.Share, null, modifier = Modifier.size(16.dp))
@@ -245,12 +250,26 @@ fun MhrDesktopTab(
                     )
                 }
                 Spacer(Modifier.height(8.dp))
+                var listenPortDraft by remember { mutableStateOf(mhr.listenPort.toString()) }
+                var socks5PortDraft by remember { mutableStateOf(mhr.socks5Port.toString()) }
+                LaunchedEffect(mhr.listenPort) {
+                    if (listenPortDraft.toIntOrNull() != mhr.listenPort) {
+                        listenPortDraft = mhr.listenPort.toString()
+                    }
+                }
+                LaunchedEffect(mhr.socks5Port) {
+                    if (socks5PortDraft.toIntOrNull() != mhr.socks5Port) {
+                        socks5PortDraft = mhr.socks5Port.toString()
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
-                        value = mhr.listenPort.toString(),
+                        value = listenPortDraft,
                         onValueChange = { txt ->
-                            txt.filter(Char::isDigit).toIntOrNull()?.let { p ->
-                                holder.updateMhr { it.copy(listenPort = p.coerceIn(1024, 65535)) }
+                            val digits = txt.filter(Char::isDigit).take(5)
+                            listenPortDraft = digits
+                            digits.toIntOrNull()?.takeIf { it in 1024..65535 }?.let { p ->
+                                holder.updateMhr { it.copy(listenPort = p) }
                             }
                         },
                         label = { Text(dtr("HTTP Proxy Port", "پورت پروکسی HTTP")) },
@@ -258,10 +277,12 @@ fun MhrDesktopTab(
                         modifier = Modifier.weight(1f),
                     )
                     OutlinedTextField(
-                        value = mhr.socks5Port.toString(),
+                        value = socks5PortDraft,
                         onValueChange = { txt ->
-                            txt.filter(Char::isDigit).toIntOrNull()?.let { p ->
-                                holder.updateMhr { it.copy(socks5Port = p.coerceIn(1024, 65535)) }
+                            val digits = txt.filter(Char::isDigit).take(5)
+                            socks5PortDraft = digits
+                            digits.toIntOrNull()?.takeIf { it in 1024..65535 }?.let { p ->
+                                holder.updateMhr { it.copy(socks5Port = p) }
                             }
                         },
                         label = { Text(dtr("SOCKS5 Proxy Port", "پورت پروکسی SOCKS5")) },
@@ -292,12 +313,12 @@ fun MhrDesktopTab(
                 val socksCopied = dtr("Copied SOCKS5 proxy $socksAddr", "پروکسی SOCKS5 کپی شد: $socksAddr")
                 Spacer(Modifier.height(4.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = { clipboard.setText(AnnotatedString(httpAddr)); holder.setBanner(httpCopied) }, shape = RoundedCornerShape(10.dp)) {
+                    OutlinedButton(onClick = { runCatching { clipboard.setText(AnnotatedString(httpAddr)) }; holder.setBanner(httpCopied) }, shape = RoundedCornerShape(10.dp)) {
                         Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("HTTP: $httpAddr")
                     }
-                    OutlinedButton(onClick = { clipboard.setText(AnnotatedString(socksAddr)); holder.setBanner(socksCopied) }, shape = RoundedCornerShape(10.dp)) {
+                    OutlinedButton(onClick = { runCatching { clipboard.setText(AnnotatedString(socksAddr)) }; holder.setBanner(socksCopied) }, shape = RoundedCornerShape(10.dp)) {
                         Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("SOCKS5: $socksAddr")
@@ -474,7 +495,7 @@ fun MhrDesktopTab(
                     Button(
                         onClick = {
                             val (key, code) = holder.generateAndCopyMhrScript(fullTunnel = false)
-                            clipboard.setText(AnnotatedString(code))
+                            runCatching { clipboard.setText(AnnotatedString(code)) }
                             holder.setBanner(
                                 if (isFa) "کد Code.gs با کلید رندوم ($key) کپی و ذخیره شد!"
                                 else "Copied Code.gs with fresh random AUTH_KEY ($key)!"
@@ -489,7 +510,7 @@ fun MhrDesktopTab(
                     OutlinedButton(
                         onClick = {
                             val (key, code) = holder.generateAndCopyMhrScript(fullTunnel = true)
-                            clipboard.setText(AnnotatedString(code))
+                            runCatching { clipboard.setText(AnnotatedString(code)) }
                             holder.setBanner(
                                 if (isFa) "کد CodeFull.gs با کلید رندوم ($key) کپی و ذخیره شد!"
                                 else "Copied CodeFull.gs with fresh random AUTH_KEY ($key)!"
@@ -502,13 +523,7 @@ fun MhrDesktopTab(
                         Text(dtr("Copy CodeFull.gs (No Cert)", "کپی CodeFull.gs (بدون گواهی)"))
                     }
                     FilledTonalButton(
-                        onClick = {
-                            runCatching {
-                                if (java.awt.Desktop.isDesktopSupported()) {
-                                    java.awt.Desktop.getDesktop().browse(java.net.URI("https://script.google.com/home/start"))
-                                }
-                            }
-                        },
+                        onClick = { holder.openExternal("https://script.google.com/home/start") },
                         shape = RoundedCornerShape(10.dp),
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
@@ -572,7 +587,7 @@ fun MhrDesktopTab(
     }
 
     if (showImportDialog) {
-        var raw by remember { mutableStateOf(clipboard.getText()?.text.orEmpty()) }
+        var raw by remember { mutableStateOf(runCatching { clipboard.getText()?.text }.getOrNull().orEmpty()) }
         AlertDialog(
             onDismissRequest = { showImportDialog = false },
             title = { Text("Import mhrv-rs://") },
@@ -601,6 +616,11 @@ fun DnsDesktopTab(
     var expandTelegramRescue by remember { mutableStateOf(true) }
     var expandHotspotShare by remember { mutableStateOf(false) }
     var showLanQrDialog by remember { mutableStateOf(false) }
+    var selectedRange by remember { mutableStateOf(DnsRangePresetId.RECOMMENDED_ALL) }
+    var selectedProtocol by remember { mutableStateOf(DnsScanProtocol.UDP_53) }
+    var selectedGoal by remember { mutableStateOf(DnsScanGoal.BLACKOUT_NS_LEAK) }
+    var customProbeDomain by remember { mutableStateOf("") }
+    var onlyCleanResults by remember { mutableStateOf(false) }
     val showTunHint = state.persisted.windowsTunnelMode == WindowsTunnelMode.SYSTEM_PROXY && !state.persisted.tunPromptDismissed
 
     DesktopScrollableLazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -619,7 +639,7 @@ fun DnsDesktopTab(
                         )
                         Spacer(Modifier.height(8.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            DnsEngineType.entries.filter { it != DnsEngineType.CUSTOM_DNSTT }.forEach { et ->
+                            DnsEngineType.entries.forEach { et ->
                                 FilterChip(
                                     selected = dns.engineType == et,
                                     onClick = { holder.updateDns { it.copy(engineType = et) } },
@@ -863,7 +883,7 @@ fun DnsDesktopTab(
                         ) {
                             Text(
                                 text = dtr(
-                                    "Step 3 — Open in Telegram & Share Hotspot:\nWhen ANY tunnel is connected, tap 'Open tg://socks' below to connect Telegram Desktop straight to :10820. Enable 'Allow LAN (0.0.0.0)' below to share with phones via Wi-Fi / Windows Mobile Hotspot + QR.",
+                                    "Step 3 — Open in Telegram & Share Hotspot:\nWhen ANY tunnel is connected, tap 'Open tg://socks' below to connect Telegram Desktop straight to :${state.persisted.aetherSettings.localSocksPort}. Enable 'Allow LAN (0.0.0.0)' below to share with phones via Wi-Fi / ${if (WindowsPrivilegeHelper.isWindows()) "Windows Mobile Hotspot" else "Hotspot"} + QR.",
                                     "قدم ۳ — اتصال مستقیم به تلگرام و اشتراک خانواده:\nبعد از وصل شدن هر تونل، دکمه «ست مستقیم روی تلگرام (tg://socks)» را بزن. برای گوشی‌های دیگر خانه هم سوییچ «Allow LAN» را روشن کن تا کد QR و آی‌پی آماده برای تلگرام گوشی بسازد.",
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
@@ -896,7 +916,7 @@ fun DnsDesktopTab(
                     )
                     OutlinedButton(
                         onClick = {
-                            val clip = clipboard.getText()?.text.orEmpty()
+                            val clip = runCatching { clipboard.getText()?.text }.getOrNull().orEmpty()
                             if (clip.isNotBlank()) {
                                 slipnetPasteInput = clip
                                 holder.importSlipnetLink(clip, isFa)
@@ -931,12 +951,6 @@ fun DnsDesktopTab(
 
         // 3. SlipNet-Grade Pro DNS & CIDR Leak Scanner + Diagnosis
         item {
-            var selectedRange by remember { mutableStateOf(DnsRangePresetId.RECOMMENDED_ALL) }
-            var selectedProtocol by remember { mutableStateOf(DnsScanProtocol.UDP_53) }
-            var selectedGoal by remember { mutableStateOf(DnsScanGoal.BLACKOUT_NS_LEAK) }
-            var customProbeDomain by remember { mutableStateOf("") }
-            var onlyCleanResults by remember { mutableStateOf(false) }
-
             DesktopCard {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
@@ -1164,7 +1178,7 @@ fun DnsDesktopTab(
                                 Spacer(Modifier.width(5.dp))
                                 Text(dtr("Open tg://socks in Telegram ($localSocksPort)", "ست مستقیم روی تلگرام (پورت $localSocksPort)"))
                             }
-                            OutlinedButton(onClick = { clipboard.setText(AnnotatedString(localSocksUri)); holder.setBanner(localSocksUri) }, shape = RoundedCornerShape(10.dp)) {
+                            OutlinedButton(onClick = { runCatching { clipboard.setText(AnnotatedString(localSocksUri)) }; holder.setBanner(localSocksUri) }, shape = RoundedCornerShape(10.dp)) {
                                 Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(5.dp))
                                 Text(dtr("Copy tg://socks", "کپی لینک"))
@@ -1254,7 +1268,11 @@ fun DnsDesktopTab(
                         Text(dtr("Family Hotspot Share (Allow LAN)", "اشتراک هات‌اسپات خانواده (Allow LAN)"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text(
                             text = if (app.allowLan) dtr("Exposed on 0.0.0.0 (${lanIp.ifBlank { "Turn on Wi-Fi / Hotspot" }})", "روشن روی 0.0.0.0 • IP شبکه: ${lanIp.ifBlank { "وای‌فای یا هات‌اسپات را روشن کنید" }}")
-                            else dtr("Share PC tunnel with phones via Windows Mobile Hotspot / Wi-Fi", "اشتراک اینترنت لپ‌تاپ/کامپیوتر روی موبایل‌های خانه با وای‌فای یا هات‌اسپات"),
+                            else dtr(
+                                if (WindowsPrivilegeHelper.isWindows()) "Share PC tunnel with phones via Windows Mobile Hotspot / Wi-Fi"
+                                else "Share PC tunnel with phones via Wi-Fi / Hotspot",
+                                "اشتراک اینترنت لپ‌تاپ/کامپیوتر روی موبایل‌های خانه با وای‌فای یا هات‌اسپات",
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = if (app.allowLan) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1284,10 +1302,10 @@ fun DnsDesktopTab(
                                     Spacer(Modifier.width(5.dp))
                                     Text(dtr("Show QR for Phone", "نمایش QR تلگرام گوشی"))
                                 }
-                                OutlinedButton(onClick = { clipboard.setText(AnnotatedString(tgShareUri)); holder.setBanner("Copied $tgShareUri") }, shape = RoundedCornerShape(10.dp)) {
+                                OutlinedButton(onClick = { runCatching { clipboard.setText(AnnotatedString(tgShareUri)) }; holder.setBanner("Copied $tgShareUri") }, shape = RoundedCornerShape(10.dp)) {
                                     Text("SOCKS5: $lanIp:$socksPort")
                                 }
-                                OutlinedButton(onClick = { clipboard.setText(AnnotatedString("$lanIp:${app.httpProxyPort}")); holder.setBanner("Copied $lanIp:${app.httpProxyPort}") }, shape = RoundedCornerShape(10.dp)) {
+                                OutlinedButton(onClick = { runCatching { clipboard.setText(AnnotatedString("$lanIp:${app.httpProxyPort}")) }; holder.setBanner("Copied $lanIp:${app.httpProxyPort}") }, shape = RoundedCornerShape(10.dp)) {
                                     Text("HTTP: $lanIp:${app.httpProxyPort}")
                                 }
                             }
@@ -1299,29 +1317,37 @@ fun DnsDesktopTab(
     }
 
     if (showLanQrDialog) {
-        val lanIp = state.lanIps.firstOrNull().orEmpty().ifBlank { "192.168.137.1" }
+        val isWin = WindowsPrivilegeHelper.isWindows()
+        val lanIp = state.lanIps.firstOrNull().orEmpty().ifBlank { if (isWin) "192.168.137.1" else "192.168.1.1" }
         val tgShareUri = TelegramProxyToolkit.buildTgSocksUri(lanIp, state.persisted.aetherSettings.localSocksPort)
-        val qrMatrix = remember(tgShareUri) { runCatching { ConfigBackupCodec.generateQrMatrix(tgShareUri, 220) }.getOrNull() }
+        val qrMatrix by produceState<List<BooleanArray>?>(initialValue = null, tgShareUri) {
+            value = withContext(Dispatchers.Default) {
+                runCatching { ConfigBackupCodec.generateQrMatrix(tgShareUri, 220) }.getOrNull()
+            }
+        }
         AlertDialog(
             onDismissRequest = { showLanQrDialog = false },
             title = { Text(dtr("Phone Telegram Hotspot QR", "کد QR تلگرام برای گوشی"), fontWeight = FontWeight.Bold) },
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    if (qrMatrix != null) {
-                        DesktopQrMatrixCanvas(matrix = qrMatrix, size = 200.dp)
+                    val renderedQr = qrMatrix
+                    if (renderedQr != null) {
+                        DesktopQrMatrixCanvas(matrix = renderedQr, size = 200.dp)
                     }
                     Text(tgShareUri, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     Text(
                         dtr(
-                            "Enable Windows Mobile Hotspot, turn on Allow LAN above, reconnect tunnel once, then scan this QR from your phone.",
-                            "هات‌اسپات ویندوز را روشن کنید، سوییچ Allow LAN را فعال و یک‌بار قطع و وصل کنید، سپس این کد QR را با گوشی اسکن کنید.",
+                            if (isWin) "Enable Windows Mobile Hotspot, turn on Allow LAN above, reconnect tunnel once, then scan this QR from your phone."
+                            else "Connect your phone to the same Wi-Fi or hotspot, turn on Allow LAN above, reconnect tunnel once, then scan this QR.",
+                            if (isWin) "هات‌اسپات ویندوز را روشن کنید، سوییچ Allow LAN را فعال و یک‌بار قطع و وصل کنید، سپس این کد QR را با گوشی اسکن کنید."
+                            else "گوشی را به همین وای‌فای یا هات‌اسپات وصل کنید، سوییچ Allow LAN را فعال و یک‌بار قطع و وصل کنید، سپس این کد QR را اسکن کنید.",
                         ),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
             },
             confirmButton = {
-                Button(onClick = { clipboard.setText(AnnotatedString(tgShareUri)); showLanQrDialog = false }) {
+                Button(onClick = { runCatching { clipboard.setText(AnnotatedString(tgShareUri)) }; showLanQrDialog = false }) {
                     Text(dtr("Copy Link", "کپی لینک"))
                 }
             },
@@ -1447,7 +1473,7 @@ fun ScannerDesktopTab(
                         }
                         OutlinedButton(
                             onClick = {
-                                clipboard.setText(androidx.compose.ui.text.AnnotatedString(healthyIps.joinToString("\n")))
+                                runCatching { clipboard.setText(androidx.compose.ui.text.AnnotatedString(healthyIps.joinToString("\n"))) }
                                 holder.setBanner(if (isFa) "لیست TXT کپی شد." else "Copied TXT IP list.")
                             },
                             shape = RoundedCornerShape(8.dp),
@@ -1457,7 +1483,7 @@ fun ScannerDesktopTab(
                         OutlinedButton(
                             onClick = {
                                 val csv = ir.pnifox.core.vpn.JvmCdnScanner.exportResultsCsv(state.scanResults.take(50))
-                                clipboard.setText(androidx.compose.ui.text.AnnotatedString(csv))
+                                runCatching { clipboard.setText(androidx.compose.ui.text.AnnotatedString(csv)) }
                                 holder.setBanner(if (isFa) "خروجی CSV کپی شد." else "Copied CSV results.")
                             },
                             shape = RoundedCornerShape(8.dp),
@@ -1519,6 +1545,7 @@ fun SettingsDesktopTab(
     var backupQrToken by remember { mutableStateOf("") }
     var backupJsonText by remember { mutableStateOf("") }
     var backupPasteInput by remember { mutableStateOf("") }
+    val settingsScope = rememberCoroutineScope()
 
     DesktopScrollableLazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // 1. Desktop Connection Mode (System Proxy vs TUN)
@@ -1642,41 +1669,35 @@ fun SettingsDesktopTab(
             }
         }
 
-        // 3b. Per-App Proxy (Windows WinTUN Split Tunneling by Process .exe)
+        // 3b. Per-App Proxy (Desktop TUN Split Tunneling by Process Name)
         item {
+            val isWin = WindowsPrivilegeHelper.isWindows()
             var procSearch by remember { mutableStateOf("") }
             var manualProc by remember { mutableStateOf("") }
-            var runningProcs by remember {
-                mutableStateOf(
-                    runCatching {
-                        ProcessHandle.allProcesses()
-                            .map { it.info().command().orElse("") }
-                            .filter { it.isNotBlank() }
-                            .map { java.io.File(it).name }
-                            .filter { if (WindowsPrivilegeHelper.isWindows()) it.endsWith(".exe", ignoreCase = true) else it.isNotBlank() }
-                            .distinct()
-                            .sorted()
-                            .toList()
-                    }.getOrDefault(emptyList()),
-                )
-            }
-            DesktopCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Apps, null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (WindowsPrivilegeHelper.isWindows()) dtr("Per-App Proxy (WinTUN Split Tunneling)", "پروکسی جداگانه برنامه‌ها (Per-App Proxy در WinTUN)") else dtr("Per-App Proxy (Linux TUN Split Tunneling)", "پروکسی جداگانه برنامه‌ها (Per-App Proxy در Linux TUN)"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    IconButton(onClick = {
-                        runningProcs = runCatching {
+            var runningProcs by remember { mutableStateOf<List<String>>(emptyList()) }
+            fun loadRunningProcsAsync() {
+                settingsScope.launch {
+                    runningProcs = withContext(Dispatchers.IO) {
+                        runCatching {
                             ProcessHandle.allProcesses()
                                 .map { it.info().command().orElse("") }
                                 .filter { it.isNotBlank() }
                                 .map { java.io.File(it).name }
-                                .filter { if (WindowsPrivilegeHelper.isWindows()) it.endsWith(".exe", ignoreCase = true) else it.isNotBlank() }
+                                .filter { if (isWin) it.endsWith(".exe", ignoreCase = true) else it.isNotBlank() }
                                 .distinct()
                                 .sorted()
                                 .toList()
                         }.getOrDefault(emptyList())
-                    }) { Icon(Icons.Rounded.Refresh, null) }
+                    }
+                }
+            }
+            LaunchedEffect(Unit) { loadRunningProcsAsync() }
+            DesktopCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Apps, null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (isWin) dtr("Per-App Proxy (WinTUN Split Tunneling)", "پروکسی جداگانه برنامه‌ها (Per-App Proxy در WinTUN)") else dtr("Per-App Proxy (Linux TUN Split Tunneling)", "پروکسی جداگانه برنامه‌ها (Per-App Proxy در Linux TUN)"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { loadRunningProcsAsync() }) { Icon(Icons.Rounded.Refresh, null) }
                 }
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1702,7 +1723,7 @@ fun SettingsDesktopTab(
                         OutlinedTextField(
                             value = procSearch,
                             onValueChange = { procSearch = it },
-                            label = { Text(dtr("Search running apps (.exe)...", "جستجوی برنامه در حال اجرا...")) },
+                            label = { Text(dtr(if (isWin) "Search running apps (.exe)..." else "Search running apps...", "جستجوی برنامه در حال اجرا...")) },
                             leadingIcon = { Icon(Icons.Rounded.Search, null, modifier = Modifier.size(16.dp)) },
                             singleLine = true,
                             modifier = Modifier.weight(1f),
@@ -1710,7 +1731,7 @@ fun SettingsDesktopTab(
                         OutlinedTextField(
                             value = manualProc,
                             onValueChange = { manualProc = it },
-                            label = { Text(dtr("Add .exe (e.g. chrome.exe)", "افزودن دستی (مثلاً chrome.exe)")) },
+                            label = { Text(dtr(if (isWin) "Add .exe (e.g. chrome.exe)" else "Add process (e.g. firefox)", if (isWin) "افزودن دستی (مثلاً chrome.exe)" else "افزودن دستی (مثلاً firefox)")) },
                             singleLine = true,
                             modifier = Modifier.weight(1f),
                         )
@@ -1969,17 +1990,22 @@ fun SettingsDesktopTab(
                         text = dtr("Export Backup (QR & JSON)", "ایجاد بکاپ (کد QR و JSON)"),
                         icon = Icons.Rounded.QrCode2,
                         onClick = {
-                            backupQrToken = holder.exportBackupQrToken()
-                            backupJsonText = holder.exportBackupJson()
                             backupPasteInput = ""
                             showBackupDialog = true
+                            settingsScope.launch {
+                                val (token, jsonStr) = withContext(Dispatchers.Default) {
+                                    holder.exportBackupQrToken() to holder.exportBackupJson()
+                                }
+                                backupQrToken = token
+                                backupJsonText = jsonStr
+                            }
                         },
                     )
                     DesktopSecondaryButton(
                         text = dtr("Restore from Clipboard", "بازیابی از کلیپ‌بورد"),
                         icon = Icons.Rounded.Restore,
                         onClick = {
-                            val raw = clipboard.getText()?.text.orEmpty()
+                            val raw = runCatching { clipboard.getText()?.text }.getOrNull().orEmpty()
                             holder.importBackup(raw)
                         },
                     )
@@ -2017,7 +2043,7 @@ fun SettingsDesktopTab(
                     val copiedDiagBanner = dtr("Redacted diagnostics report copied to clipboard.", "گزارش عیب‌یابی (بدون کلیدهای محرمانه) کپی شد.")
                     OutlinedButton(
                         onClick = {
-                            clipboard.setText(AnnotatedString(holder.buildDiagnosticReport()))
+                            runCatching { clipboard.setText(AnnotatedString(holder.buildDiagnosticReport())) }
                             holder.setBanner(copiedDiagBanner)
                         },
                         shape = RoundedCornerShape(10.dp),
@@ -2124,7 +2150,7 @@ fun SettingsDesktopTab(
                                 }
                                 OutlinedButton(
                                     onClick = {
-                                        clipboard.setText(AnnotatedString(opt.address))
+                                        runCatching { clipboard.setText(AnnotatedString(opt.address)) }
                                         holder.setBanner(
                                             if (isFa) {
                                                 "آدرس ${opt.coinSymbol} (${opt.networkBadge}) کپی شد ✓"
@@ -2182,7 +2208,7 @@ fun SettingsDesktopTab(
                     },
                     confirmButton = {
                         Button(onClick = {
-                            clipboard.setText(AnnotatedString(opt.address))
+                            runCatching { clipboard.setText(AnnotatedString(opt.address)) }
                             holder.setBanner(
                                 if (isFa) {
                                     "آدرس ${opt.coinSymbol} کپی شد ✓"
@@ -2281,8 +2307,14 @@ fun SettingsDesktopTab(
     }
 
     if (showBackupDialog) {
-        val qrMatrix = remember(backupQrToken) {
-            runCatching { ConfigBackupCodec.generateQrMatrix(backupQrToken, 220) }.getOrNull()
+        val qrMatrix by produceState<List<BooleanArray>?>(initialValue = null, backupQrToken) {
+            value = if (backupQrToken.isBlank() || backupQrToken.length > 2900) {
+                null
+            } else {
+                withContext(Dispatchers.Default) {
+                    runCatching { ConfigBackupCodec.generateQrMatrix(backupQrToken, 220) }.getOrNull()
+                }
+            }
         }
         AlertDialog(
             onDismissRequest = { showBackupDialog = false },
@@ -2293,8 +2325,9 @@ fun SettingsDesktopTab(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    if (qrMatrix != null && backupQrToken.length <= 2900) {
-                        DesktopQrMatrixCanvas(matrix = qrMatrix, size = 196.dp)
+                    val renderedQr = qrMatrix
+                    if (renderedQr != null && backupQrToken.length <= 2900) {
+                        DesktopQrMatrixCanvas(matrix = renderedQr, size = 196.dp)
                         Text(
                             text = dtr("Scan this QR on Android pnifox -> Settings -> Backup -> Scan QR.", "این کد QR را در pnifox اندروید اسکن کنید."),
                             style = MaterialTheme.typography.labelSmall,
@@ -2317,7 +2350,7 @@ fun SettingsDesktopTab(
                         icon = Icons.Rounded.ContentCopy,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
-                            clipboard.setText(AnnotatedString(backupJsonText))
+                            runCatching { clipboard.setText(AnnotatedString(backupJsonText)) }
                             holder.setBanner(jsonCopiedBanner)
                         },
                     )
@@ -2356,6 +2389,7 @@ fun FirefoxVpnDesktopTab(
     state: DesktopUiState,
     holder: DesktopStateHolder,
 ) {
+    val isFa = LocalDesktopLanguage.current == AppLanguage.PERSIAN
     val ff = state.firefox
     val isConnected = state.tunnelState is TunnelState.Connected && state.tunnelState.section == ActiveSectionEngine.FIREFOX_VPN
     val isConnecting = state.tunnelState is TunnelState.Connecting && state.tunnelState.section == ActiveSectionEngine.FIREFOX_VPN
@@ -2377,8 +2411,11 @@ fun FirefoxVpnDesktopTab(
             holder.refreshFirefoxQuotaAndStatus()
         }
     }
-    androidx.compose.runtime.LaunchedEffect(ff.signIn?.step) {
+    androidx.compose.runtime.LaunchedEffect(ff.signIn?.step, ff.accounts.size) {
         challengeInput = ""
+        if (ff.signIn?.step == "done" || ff.accounts.isNotEmpty()) {
+            passwordInput = ""
+        }
     }
 
     val currentSelectionLabel = when {
@@ -2550,8 +2587,22 @@ fun FirefoxVpnDesktopTab(
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 fontWeight = FontWeight.SemiBold,
                                             )
+                                            val quotaLabel = if (isFa) {
+                                                ir.pnifox.core.network.FirefoxPanelClient.formatQuotaFa(acc)
+                                            } else {
+                                                when {
+                                                    acc.unlimited -> "Unlimited (Mozilla Premium)"
+                                                    acc.limitBytes <= 0L -> "Quota unknown"
+                                                    else -> String.format(
+                                                        java.util.Locale.US,
+                                                        "%.1f / %.0f GB remaining",
+                                                        acc.remainingBytes / (1024.0 * 1024.0 * 1024.0),
+                                                        acc.limitBytes / (1024.0 * 1024.0 * 1024.0),
+                                                    )
+                                                }
+                                            }
                                             Text(
-                                                text = ir.pnifox.core.network.FirefoxPanelClient.formatQuotaFa(acc),
+                                                text = quotaLabel,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
@@ -2608,22 +2659,25 @@ fun FirefoxVpnDesktopTab(
                         )
                         if (signIn.error.isNotBlank()) {
                             Text(
-                                text = ir.pnifox.core.network.FirefoxPanelClient.translateSignInErrorFa(signIn),
+                                text = if (isFa) ir.pnifox.core.network.FirefoxPanelClient.translateSignInErrorFa(signIn) else signIn.error,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.error,
                             )
                         }
                         if (signIn.step == "need_captcha" && signIn.captchaDataUrl.isNotBlank()) {
-                            val bmp = remember(signIn.captchaDataUrl) {
-                                runCatching {
-                                    val b64 = signIn.captchaDataUrl.substringAfter("base64,", signIn.captchaDataUrl)
-                                    val bytes = java.util.Base64.getDecoder().decode(b64)
-                                    org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap()
-                                }.getOrNull()
+                            val bmp by produceState<androidx.compose.ui.graphics.ImageBitmap?>(initialValue = null, signIn.captchaDataUrl) {
+                                value = withContext(Dispatchers.Default) {
+                                    runCatching {
+                                        val b64 = signIn.captchaDataUrl.substringAfter("base64,", signIn.captchaDataUrl)
+                                        val bytes = java.util.Base64.getDecoder().decode(b64)
+                                        org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap()
+                                    }.getOrNull()
+                                }
                             }
-                            if (bmp != null) {
+                            val captchaBmp = bmp
+                            if (captchaBmp != null) {
                                 androidx.compose.foundation.Image(
-                                    bitmap = bmp,
+                                    bitmap = captchaBmp,
                                     contentDescription = "CAPTCHA",
                                     modifier = Modifier.fillMaxWidth().height(90.dp),
                                 )
@@ -2755,15 +2809,17 @@ fun FirefoxVpnDesktopTab(
                 }
                 Spacer(Modifier.height(8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val autoRecommendedLbl = dtr("Auto (Recommended)", "خودکار (پیشنهادی)")
+                    val autoFastestLbl = dtr("Auto (Fastest)", "خودکار (سریع‌ترین)")
                     FilterChip(
                         selected = ff.status.selection.isBlank(),
-                        onClick = { holder.selectFirefoxLocation("", "خودکار (پیشنهادی)") },
-                        label = { Text(dtr("Auto (Recommended)", "خودکار (پیشنهادی)")) },
+                        onClick = { holder.selectFirefoxLocation("", autoRecommendedLbl) },
+                        label = { Text(autoRecommendedLbl) },
                     )
                     FilterChip(
                         selected = ff.status.selection.equals("fastest", ignoreCase = true),
-                        onClick = { holder.selectFirefoxLocation("fastest", "خودکار (سریع‌ترین)") },
-                        label = { Text(dtr("Auto (Fastest)", "خودکار (سریع‌ترین)")) },
+                        onClick = { holder.selectFirefoxLocation("fastest", autoFastestLbl) },
+                        label = { Text(autoFastestLbl) },
                     )
                 }
                 Spacer(Modifier.height(8.dp))
@@ -3026,7 +3082,7 @@ fun FirefoxVpnDesktopTab(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         enabled = !ff.isSavingSettings,
-                        onClick = { holder.updateFirefoxRelaySettings(relayUrlInput, relayUrlInput.isNotBlank(), ff.coreSettings.sharedRelayEnabled, ff.coreSettings.apiRelayEch, edgeIpInput) },
+                        onClick = { holder.updateFirefoxRelaySettings(relayUrlInput, ff.coreSettings.apiRelayEnabled, ff.coreSettings.sharedRelayEnabled, ff.coreSettings.apiRelayEch, edgeIpInput) },
                     ) { Text(dtr("Save Advanced", "ذخیره رله و آی‌پی")) }
                     OutlinedButton(
                         enabled = !ff.isSavingSettings && relayUrlInput.isNotBlank(),

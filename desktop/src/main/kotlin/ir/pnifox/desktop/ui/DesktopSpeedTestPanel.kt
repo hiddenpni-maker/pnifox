@@ -43,6 +43,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -101,7 +102,9 @@ fun DesktopSpeedTestCard(
     val isFa = LocalDesktopLanguage.current == AppLanguage.PERSIAN
     val isIdle = !snap.isRunning && snap.phase == SpeedTestPhase.IDLE && snap.downloadMbps == null && snap.pingMs == null
     val isUpload = snap.phase == SpeedTestPhase.UPLOAD
-    val normSpeed = if (snap.liveMbps <= 0.0) 0f else (ln(1.0 + snap.liveMbps) / ln(251.0)).toFloat().coerceIn(0f, 1f)
+    val safeLiveMbps = if (snap.liveMbps.isFinite() && snap.liveMbps > 0.0) snap.liveMbps else 0.0
+    val normSpeed = if (safeLiveMbps <= 0.0) 0f else (ln(1.0 + safeLiveMbps) / ln(251.0)).toFloat().coerceIn(0f, 1f)
+    val historyTimeFmt = remember { SimpleDateFormat("HH:mm", Locale.US) }
     val animatedSweep by animateFloatAsState(targetValue = normSpeed, animationSpec = tween(180))
 
     val pulsePhaseState = if (isIdle) {
@@ -155,7 +158,7 @@ fun DesktopSpeedTestCard(
                                 onClick = { onCopyReport(snap.toShareReport(isFa)) },
                                 modifier = Modifier.size(30.dp),
                             ) {
-                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy report", tint = DeskCyan, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = dtr("Copy report", "کپی گزارش"), tint = DeskCyan, modifier = Modifier.size(16.dp))
                             }
                         }
                     }
@@ -355,11 +358,14 @@ fun DesktopSpeedTestCard(
                             if (!isIdle) {
                                 Text(
                                     text = buildString {
-                                        append("Min ${snap.pingMinMs ?: snap.pingMs ?: "—"}ms")
-                                        snap.pingMedianMs?.let { append(" • Med ${it}ms") }
-                                        snap.pingMaxMs?.let { append(" • Max ${it}ms") }
-                                        append(" • Jitter ${snap.jitterMs ?: "—"}ms")
-                                        append(" • Loss ${snap.packetLossPct}%")
+                                        append(dtr("Min ", "کمینه "))
+                                        append("${snap.pingMinMs ?: snap.pingMs ?: "—"}ms")
+                                        snap.pingMedianMs?.let { append(dtr(" • Med ${it}ms", " • میانه ${it}ms")) }
+                                        snap.pingMaxMs?.let { append(dtr(" • Max ${it}ms", " • بیشینه ${it}ms")) }
+                                        append(dtr(" • Jitter ", " • جیتر "))
+                                        append("${snap.jitterMs ?: "—"}ms")
+                                        append(dtr(" • Loss ", " • پکت‌لاس "))
+                                        append("${snap.packetLossPct}%")
                                         if (snap.probesSent > 0) append(" (${snap.probesSucceeded}/${snap.probesSent})")
                                     },
                                     color = Color(0xFF94A3B8),
@@ -498,8 +504,16 @@ fun DesktopSpeedTestCard(
                 }
 
                 if (!snap.uploadNote.isNullOrBlank() && snap.uploadSupported.not()) {
+                    val noteText = snap.uploadNote.orEmpty()
+                    val localizedNote = if (isFa && noteText.contains("Iran", ignoreCase = true)) {
+                        "توضیح صادقانه آپلود: سرور آپلود داخل ایران پاسخ نداد؛ برای جلوگیری از آمار دروغین، تست آپلود روی سرور خارجی انجام نشد."
+                    } else if (isFa) {
+                        "توضیح آپلود: $noteText"
+                    } else {
+                        noteText
+                    }
                     Text(
-                        text = if (isFa) "توضیح صادقانه آپلود: سرور آپلود داخل ایران پاسخ نداد؛ برای جلوگیری از آمار دروغین، تست آپلود روی سرور خارجی انجام نشد." else snap.uploadNote.orEmpty(),
+                        text = localizedNote,
                         style = MaterialTheme.typography.labelSmall,
                         color = DeskAmber,
                     )
@@ -526,7 +540,7 @@ fun DesktopSpeedTestCard(
                             Text(dtr("Recent Speed Tests (Compare Direct vs VPN)", "تاریخچه تست‌های اخیر (مقایسه VPN و مستقیم)"), color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                         }
                         IconButton(onClick = onClearHistory, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear history", tint = Color(0xFF94A3B8), modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.DeleteSweep, contentDescription = dtr("Clear history", "پاک کردن تاریخچه"), tint = Color(0xFF94A3B8), modifier = Modifier.size(16.dp))
                         }
                     }
                     history.forEach { item ->
@@ -540,7 +554,7 @@ fun DesktopSpeedTestCard(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                val timeStr = SimpleDateFormat("HH:mm", Locale.US).format(Date(item.completedAtEpochMs.takeIf { it > 0L } ?: System.currentTimeMillis()))
+                                val timeStr = if (item.completedAtEpochMs > 0L) historyTimeFmt.format(Date(item.completedAtEpochMs)) else "—"
                                 Text(
                                     text = "$timeStr • ${if (isFa) item.routeMode.labelFa else item.routeMode.labelEn} • ${item.activeServerLabel.ifBlank { item.server.name }}" + if (item.coloCode.isNotBlank()) " [${item.coloCode}]" else "",
                                     color = Color(0xFFCBD5E1),
@@ -583,12 +597,13 @@ private fun DeskSparklineBox(title: String, samples: List<Float>, color: Color, 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(title, color = color, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Canvas(modifier = Modifier.fillMaxWidth().height(48.dp)) {
-            if (samples.size < 2) return@Canvas
-            val maxVal = (samples.maxOrNull() ?: 1f).coerceAtLeast(1f)
-            val stepX = size.width / (samples.size - 1).coerceAtLeast(1)
+            val cleanSamples = samples.filter { it.isFinite() }
+            if (cleanSamples.size < 2) return@Canvas
+            val maxVal = (cleanSamples.maxOrNull() ?: 1f).coerceAtLeast(1f)
+            val stepX = size.width / (cleanSamples.size - 1).coerceAtLeast(1)
             val lp = Path()
             val fp = Path()
-            samples.forEachIndexed { idx, v ->
+            cleanSamples.forEachIndexed { idx, v ->
                 val x = idx * stepX
                 val y = size.height - ((v / maxVal).coerceIn(0f, 1f) * (size.height * 0.85f)) - size.height * 0.08f
                 if (idx == 0) { lp.moveTo(x, y); fp.moveTo(x, size.height); fp.lineTo(x, y) }

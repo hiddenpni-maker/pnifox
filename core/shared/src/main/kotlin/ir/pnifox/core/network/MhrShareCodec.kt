@@ -115,7 +115,10 @@ object MhrShareCodec {
         } finally {
             inflater.end()
         }
-    }.getOrElse {
+    }.getOrElse { err ->
+        if (err is IllegalStateException && err.message?.startsWith("Compressed payload exceeds") == true) {
+            throw err
+        }
         bytes.toString(Charsets.UTF_8)
     }
 }

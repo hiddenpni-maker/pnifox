@@ -141,7 +141,14 @@ object ConfigShareExporter {
                 if (profile.sni.isNotBlank()) params["sni"] = profile.sni
                 params["alpn"] = "h3"
                 val q = "?" + params.entries.joinToString("&") { (k, v) -> "$k=${enc(v)}" }
-                "tuic://${profile.secret}@$host:$port$q#$tag"
+                val userInfo = if (profile.secret.contains(':')) {
+                    val u = profile.secret.substringBefore(':')
+                    val p = profile.secret.substringAfter(':')
+                    "${enc(u)}:${enc(p)}"
+                } else {
+                    enc(profile.secret)
+                }
+                "tuic://$userInfo@$host:$port$q#$tag"
             }
 
             ProxyProtocol.WIREGUARD -> {

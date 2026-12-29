@@ -31,8 +31,6 @@ var (
 )
 
 func Start(cfg Config) error {
-	Stop()
-
 	if strings.TrimSpace(cfg.ListenAddr) == "" {
 		cfg.ListenAddr = "127.0.0.1:40443"
 	}
@@ -46,12 +44,17 @@ func Start(cfg Config) error {
 		cfg.Method = "fragment"
 	}
 
+	mu.Lock()
+	if listener != nil {
+		_ = listener.Close()
+		listener = nil
+		running = false
+	}
 	ln, err := net.Listen("tcp", cfg.ListenAddr)
 	if err != nil {
+		mu.Unlock()
 		return err
 	}
-
-	mu.Lock()
 	listener = ln
 	running = true
 	active = cfg
@@ -104,6 +107,25 @@ func handleConn(client net.Conn, cfg Config) {
 		return
 	}
 
+	_ = client.SetReadDeadline(time.Now().Add(8 * time.Second))
+	buf := make([]byte, 16384)
+	n, err := client.Read(buf)
+	if err != nil || n <= 0 {
+		_ = client.SetReadDeadline(time.Time{})
+		return
+	}
+	// If the initial read is a partial TLS ClientHello record, finish reading the full record.
+	if n >= 5 && buf[0] == 0x16 && buf[1] == 0x03 {
+		recLen := int(binary.BigEndian.Uint16(buf[3:5]))
+		totalNeeded := 5 + recLen
+		if recLen > 0 && totalNeeded <= len(buf) && n < totalNeeded {
+			if extra, rErr := io.ReadFull(client, buf[n:totalNeeded]); rErr == nil {
+				n += extra
+			}
+		}
+	}
+	_ = client.SetReadDeadline(time.Time{})
+
 	remote, err := net.DialTimeout("tcp", cfg.TargetAddr, 10*time.Second)
 	if err != nil {
 		return
@@ -112,14 +134,6 @@ func handleConn(client net.Conn, cfg Config) {
 
 	if tcpConn, ok := remote.(*net.TCPConn); ok {
 		_ = tcpConn.SetNoDelay(true)
-	}
-
-	_ = client.SetReadDeadline(time.Now().Add(8 * time.Second))
-	buf := make([]byte, 16384)
-	n, err := client.Read(buf)
-	_ = client.SetReadDeadline(time.Time{})
-	if err != nil || n <= 0 {
-		return
 	}
 
 	firstPacket := buf[:n]

@@ -217,13 +217,17 @@ class GamingViewModel @Inject constructor(
                     activeSection = profile.recommendedSection,
                     activePreset = profile.recommendedAetherPreset,
                     mtu = if (profile.id == ScenarioGoalId.VOICE_CALL_UDP) it.mtu.coerceAtMost(1280) else it.mtu,
-                    exitNode = if (profile.recommendedPsiphon) ExitNode.PSIPHON else ExitNode.DEFAULT,
+                    exitNode = when {
+                        profile.recommendedTor -> ExitNode.TOR
+                        profile.recommendedPsiphon -> ExitNode.PSIPHON
+                        else -> ExitNode.DEFAULT
+                    },
                 )
             }
             preferencesRepo.updateAetherSettings {
                 it.copy(
                     protocol = profile.recommendedAetherProtocol,
-                    masqueTransport = MasqueTransport.HTTP3,
+                    masqueTransport = profile.recommendedMasqueTransport,
                     psiphonEnabled = profile.recommendedPsiphon,
                     psiphonMode = profile.recommendedPsiphonMode ?: it.psiphonMode,
                     psiphonCdnSets = if (profile.recommendedPsiphonMode == ir.pnifox.core.model.PsiphonChainMode.STANDALONE_CDN && it.psiphonCdnSets.isBlank()) {
@@ -231,7 +235,7 @@ class GamingViewModel @Inject constructor(
                     } else {
                         it.psiphonCdnSets
                     },
-                    torEnabled = false,
+                    torEnabled = profile.recommendedTor,
                     noizeProfile = profile.recommendedNoiseProfile,
                     echEnabled = profile.recommendedEch,
                     quicV2Enabled = profile.recommendedQuicV2,
@@ -266,7 +270,7 @@ class GamingViewModel @Inject constructor(
     }
 
     fun runDnsSpyOptimizer() {
-        if (rtFlags.value.isRunningDnsSpy) return
+        if (rtFlags.value.isRunningDnsSpy || rtFlags.value.isAutoOptimizingDns) return
         viewModelScope.launch {
             rtFlags.update { it.copy(isRunningDnsSpy = true) }
             try {

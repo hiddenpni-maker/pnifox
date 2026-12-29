@@ -122,7 +122,10 @@ func (f *FragmentConn) Write(p []byte) (int, error) {
 			binary.BigEndian.PutUint16(rec[3:5], uint16(len(sub)))
 			copy(rec[5:], sub)
 			if _, err := f.Conn.Write(rec); err != nil {
-				return offset, err
+				if offset == 0 {
+					return 0, err
+				}
+				return 5 + offset, err
 			}
 			offset = end
 			splits++

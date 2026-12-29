@@ -84,9 +84,11 @@ fun GamingDesktopTab(
     val isFa = LocalDesktopLanguage.current == AppLanguage.PERSIAN
     val gaming = state.persisted.gamingSettings
     val tunMode = state.persisted.windowsTunnelMode
+    val isWin = WindowsPrivilegeHelper.isWindows()
     val isConnected = state.tunnelState is TunnelState.Connected && state.tunnelState.section == ActiveSectionEngine.GAMING
     val isConnecting = state.tunnelState is TunnelState.Connecting && state.tunnelState.section == ActiveSectionEngine.GAMING
     val showTunSuggestion = tunMode == WindowsTunnelMode.SYSTEM_PROXY && !state.persisted.tunPromptDismissed
+    var customGameHost by remember { mutableStateOf("") }
 
     val gamePresets = remember { IranPresetsCatalog.gameDnsPresets }
     val cleanSelectedDns = IranPresetsCatalog.sanitizeGamingDnsIp(gaming.selectedDnsIp)
@@ -152,8 +154,10 @@ fun GamingDesktopTab(
                         ) {
                             Text(
                                 text = dtr(
-                                    "Online games (.exe) require TUN Mode to capture direct UDP/TCP traffic.",
-                                    "برای عبور ترافیک مستقیم بازی‌ها (.exe)، روشن کردن TUN Mode پیشنهاد می‌شود.",
+                                    if (isWin) "Online games (.exe) require TUN Mode to capture direct UDP/TCP traffic."
+                                    else "Online games require TUN Mode to capture direct UDP/TCP traffic.",
+                                    if (isWin) "برای عبور ترافیک مستقیم بازی‌ها (.exe)، روشن کردن TUN Mode پیشنهاد می‌شود."
+                                    else "برای عبور ترافیک مستقیم بازی‌ها، روشن کردن TUN Mode پیشنهاد می‌شود.",
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.weight(1f, fill = false),
@@ -393,7 +397,6 @@ fun GamingDesktopTab(
         }
         // 4. WhiteGame DNS Spy & Hijack Guard (36+ DNS) + Live 1x-RTT Game Region & Server Ping Catalog
         item {
-            var customGameHost by remember { mutableStateOf("") }
             val connectedTunnel = state.tunnelState as? TunnelState.Connected
             val isDnsOnlyActive = connectedTunnel != null && IranPresetsCatalog.isDnsOnlyTunnel(
                 section = connectedTunnel.section,
@@ -688,26 +691,47 @@ fun GamingDesktopTab(
                 if (expandedPs5) {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = dtr(
-                            "• Method 1 — Best for Online Matches (Full TCP + UDP & NAT Type 2) via Windows Laptop:\n" +
-                                "  1) Connect pnifox in WinTUN mode using a UDP-capable server (Personal VLESS/WG or Aether WARP).\n" +
-                                "  2) Turn ON Windows Mobile Hotspot (or connect PS5 via LAN cable).\n" +
-                                "  3) Open ncpa.cpl -> right-click pnifox/WinTUN adapter -> Properties -> Sharing -> check 'Allow other network users to connect' -> select the Hotspot/Ethernet adapter.\n" +
-                                "  4) Connect PS5 to the laptop Hotspot — all online matches & voice chat route through VPN automatically.\n\n" +
-                                "• Method 2 — Quick LAN Proxy (PSN Login, Store & Downloads):\n" +
-                                "  Enable 'Allow LAN' in Settings, then on PS5 go to Network -> Advanced -> Proxy Server -> Use and enter this PC's LAN IP & HTTP port (TCP-only; not for UDP matches).\n\n" +
-                                "• Method 3 — Sanctioned-Only Games & Non-Gaming Downloads:\n" +
-                                "  Set an Anti-Sanction DNS (Electro/Radar/Shecan/403) directly in PS5 Manual DNS for zero ping overhead. (Note: DNS mode bypasses sanctions only, not DPI-blocked apps like Telegram.)",
-                            "• روش ۱ — بهترین روش برای خودِ مچ آنلاین (TCP + UDP کامل و NAT Type 2) با لپ‌تاپ ویندوز:\n" +
-                                "  ۱) pnifox را در حالت WinTUN با یک اتصال دارای UDP (سرور شخصی VLESS/WG یا Aether WARP) وصل کنید.\n" +
-                                "  ۲) Mobile Hotspot ویندوز را روشن کنید (یا PS5 را با کابل شبکه وصل کنید).\n" +
-                                "  ۳) در ویندوز ncpa.cpl را باز کنید -> روی کارت شبکه WinTUN کلیک راست -> Properties -> تب Sharing -> تیک Allow other network users to connect را بزنید و کارت Hotspot/LAN را انتخاب کنید.\n" +
-                                "  ۴) PS5 را به هات‌اسپات لپ‌تاپ وصل کنید؛ کل بازی آنلاین و ویس‌چت خودکار از VPN رد می‌شود.\n\n" +
-                                "• روش ۲ — سریع‌ترین روش با پراکسی LAN (مخصوص PSN، استور و دانلود بازی):\n" +
-                                "  در تنظیمات گزینه Allow LAN را روشن کنید و در PS5 (بخش Proxy Server) آی‌پی شبکه همین سیستم و پورت HTTP را وارد کنید (فقط TCP است و مچ‌های UDP را رد نمی‌کند).\n\n" +
-                                "• روش ۳ — بازی‌های فقط تحریمی و استفاده‌های غیرگیمینگ:\n" +
-                                "  اگر بازی یا استور فقط تحریم است، یکی از DNSهای ضدتحریم بالا را مستقیم در DNS دستی PS5 بگذارید. (نکته: حالت DNS فیلترشکن کامل نیست و فقط تحریم‌ها را با کمترین پینگ رد می‌کند.)",
-                        ),
+                        text = if (isWin) {
+                            dtr(
+                                "• Method 1 — Best for Online Matches (Full TCP + UDP & NAT Type 2) via Windows Laptop:\n" +
+                                    "  1) Connect pnifox in WinTUN mode using a UDP-capable server (Personal VLESS/WG or Aether WARP).\n" +
+                                    "  2) Turn ON Windows Mobile Hotspot (or connect PS5 via LAN cable).\n" +
+                                    "  3) Open ncpa.cpl -> right-click pnifox/WinTUN adapter -> Properties -> Sharing -> check 'Allow other network users to connect' -> select the Hotspot/Ethernet adapter.\n" +
+                                    "  4) Connect PS5 to the laptop Hotspot — all online matches & voice chat route through VPN automatically.\n\n" +
+                                    "• Method 2 — Quick LAN Proxy (PSN Login, Store & Downloads):\n" +
+                                    "  Enable 'Allow LAN' in Settings, then on PS5 go to Network -> Advanced -> Proxy Server -> Use and enter this PC's LAN IP & HTTP port (TCP-only; not for UDP matches).\n\n" +
+                                    "• Method 3 — Sanctioned-Only Games & Non-Gaming Downloads:\n" +
+                                    "  Set an Anti-Sanction DNS (Electro/Radar/Shecan/403) directly in PS5 Manual DNS for zero ping overhead. (Note: DNS mode bypasses sanctions only, not DPI-blocked apps like Telegram.)",
+                                "• روش ۱ — بهترین روش برای خودِ مچ آنلاین (TCP + UDP کامل و NAT Type 2) با لپ‌تاپ ویندوز:\n" +
+                                    "  ۱) pnifox را در حالت WinTUN با یک اتصال دارای UDP (سرور شخصی VLESS/WG یا Aether WARP) وصل کنید.\n" +
+                                    "  ۲) Mobile Hotspot ویندوز را روشن کنید (یا PS5 را با کابل شبکه وصل کنید).\n" +
+                                    "  ۳) در ویندوز ncpa.cpl را باز کنید -> روی کارت شبکه WinTUN کلیک راست -> Properties -> تب Sharing -> تیک Allow other network users to connect را بزنید و کارت Hotspot/LAN را انتخاب کنید.\n" +
+                                    "  ۴) PS5 را به هات‌اسپات لپ‌تاپ وصل کنید؛ کل بازی آنلاین و ویس‌چت خودکار از VPN رد می‌شود.\n\n" +
+                                    "• روش ۲ — سریع‌ترین روش با پراکسی LAN (مخصوص PSN، استور و دانلود بازی):\n" +
+                                    "  در تنظیمات گزینه Allow LAN را روشن کنید و در PS5 (بخش Proxy Server) آی‌پی شبکه همین سیستم و پورت HTTP را وارد کنید (فقط TCP است و مچ‌های UDP را رد نمی‌کند).\n\n" +
+                                    "• روش ۳ — بازی‌های فقط تحریمی و استفاده‌های غیرگیمینگ:\n" +
+                                    "  اگر بازی یا استور فقط تحریم است، یکی از DNSهای ضدتحریم بالا را مستقیم در DNS دستی PS5 بگذارید. (نکته: حالت DNS فیلترشکن کامل نیست و فقط تحریم‌ها را با کمترین پینگ رد می‌کند.)",
+                            )
+                        } else {
+                            dtr(
+                                "• Method 1 — Best for Online Matches (Full TCP + UDP & NAT Type 2) via Linux Hotspot / Ethernet:\n" +
+                                    "  1) Connect pnifox in Linux TUN mode using a UDP-capable server (Personal VLESS/WG or Aether WARP).\n" +
+                                    "  2) Enable Wi-Fi Hotspot (or share Ethernet in NetworkManager: IPv4 -> Shared to other computers).\n" +
+                                    "  3) Connect PS5 to the shared hotspot/LAN — traffic routes through the active TUN interface automatically.\n\n" +
+                                    "• Method 2 — Quick LAN Proxy (PSN Login, Store & Downloads):\n" +
+                                    "  Enable 'Allow LAN' in Settings, then on PS5 go to Network -> Advanced -> Proxy Server -> Use and enter this PC's LAN IP & HTTP port (TCP-only; not for UDP matches).\n\n" +
+                                    "• Method 3 — Sanctioned-Only Games & Non-Gaming Downloads:\n" +
+                                    "  Set an Anti-Sanction DNS (Electro/Radar/Shecan/403) directly in PS5 Manual DNS for zero ping overhead. (Note: DNS mode bypasses sanctions only, not DPI-blocked apps like Telegram.)",
+                                "• روش ۱ — بهترین روش برای خودِ مچ آنلاین (TCP + UDP کامل و NAT Type 2) با هات‌اسپات/کابل لینوکس:\n" +
+                                    "  ۱) pnifox را در حالت Linux TUN با یک اتصال دارای UDP (سرور شخصی VLESS/WG یا Aether WARP) وصل کنید.\n" +
+                                    "  ۲) هات‌اسپات وای‌فای را روشن کنید یا در NetworkManager گزینه Shared to other computers را برای کابل شبکه فعال کنید.\n" +
+                                    "  ۳) PS5 را به هات‌اسپات/شبکه وصل کنید؛ کل بازی آنلاین و ویس‌چت از تونل TUN رد می‌شود.\n\n" +
+                                    "• روش ۲ — سریع‌ترین روش با پراکسی LAN (مخصوص PSN، استور و دانلود بازی):\n" +
+                                    "  در تنظیمات گزینه Allow LAN را روشن کنید و در PS5 (بخش Proxy Server) آی‌پی شبکه همین سیستم و پورت HTTP را وارد کنید (فقط TCP است و مچ‌های UDP را رد نمی‌کند).\n\n" +
+                                    "• روش ۳ — بازی‌های فقط تحریمی و استفاده‌های غیرگیمینگ:\n" +
+                                    "  اگر بازی یا استور فقط تحریم است، یکی از DNSهای ضدتحریم بالا را مستقیم در DNS دستی PS5 بگذارید. (نکته: حالت DNS فیلترشکن کامل نیست و فقط تحریم‌ها را با کمترین پینگ رد می‌کند.)",
+                            )
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

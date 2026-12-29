@@ -15,9 +15,21 @@ object LanNetworkHelper {
         for (iface in interfaces) {
             if (!iface.isUp || iface.isLoopback) continue
             val ifaceName = iface.name.lowercase()
-            if (ifaceName.startsWith("tun") || ifaceName.startsWith("ppp") || ifaceName.startsWith("rmnet")) continue
+            if (ifaceName.startsWith("tun") ||
+                ifaceName.startsWith("ppp") ||
+                ifaceName.startsWith("rmnet") ||
+                ifaceName.startsWith("ccmni") ||
+                ifaceName.startsWith("p2p") ||
+                ifaceName.startsWith("dummy") ||
+                ifaceName.startsWith("veth") ||
+                ifaceName.startsWith("docker") ||
+                ifaceName.startsWith("br-") ||
+                ifaceName.startsWith("virbr")
+            ) {
+                continue
+            }
             for (addr in iface.inetAddresses) {
-                if (addr !is Inet4Address || addr.isLoopbackAddress) continue
+                if (addr !is Inet4Address || addr.isLoopbackAddress || addr.isLinkLocalAddress) continue
                 val ip = addr.hostAddress ?: continue
                 if (ip.startsWith("10.233.233.")) continue
                 val priority = when {

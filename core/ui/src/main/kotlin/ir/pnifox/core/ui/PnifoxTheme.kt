@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -204,32 +205,36 @@ fun PnifoxThemedBackground(
         when (palette.pattern) {
             BackgroundPatternPref.SOLID -> Unit
             BackgroundPatternPref.SOFT_GRADIENT -> {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                palette.primary.copy(alpha = if (palette.isDark) 0.16f else 0.10f),
-                                Color.Transparent,
-                            ),
-                            center = Offset(size.width * 0.15f, size.height * 0.08f),
-                            radius = size.maxDimension * 0.58f,
-                        ),
-                        center = Offset(size.width * 0.15f, size.height * 0.08f),
-                        radius = size.maxDimension * 0.58f,
-                    )
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                palette.iconTint.copy(alpha = if (palette.isDark) 0.12f else 0.08f),
-                                Color.Transparent,
-                            ),
-                            center = Offset(size.width * 0.88f, size.height * 0.82f),
-                            radius = size.maxDimension * 0.52f,
-                        ),
-                        center = Offset(size.width * 0.88f, size.height * 0.82f),
-                        radius = size.maxDimension * 0.52f,
-                    )
-                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawWithCache {
+                            val c1 = Offset(size.width * 0.15f, size.height * 0.08f)
+                            val r1 = (size.maxDimension * 0.58f).coerceAtLeast(1f)
+                            val b1 = Brush.radialGradient(
+                                colors = listOf(
+                                    palette.primary.copy(alpha = if (palette.isDark) 0.16f else 0.10f),
+                                    Color.Transparent,
+                                ),
+                                center = c1,
+                                radius = r1,
+                            )
+                            val c2 = Offset(size.width * 0.88f, size.height * 0.82f)
+                            val r2 = (size.maxDimension * 0.52f).coerceAtLeast(1f)
+                            val b2 = Brush.radialGradient(
+                                colors = listOf(
+                                    palette.iconTint.copy(alpha = if (palette.isDark) 0.12f else 0.08f),
+                                    Color.Transparent,
+                                ),
+                                center = c2,
+                                radius = r2,
+                            )
+                            onDrawBehind {
+                                drawCircle(brush = b1, center = c1, radius = r1)
+                                drawCircle(brush = b2, center = c2, radius = r2)
+                            }
+                        },
+                )
             }
             BackgroundPatternPref.SUBTLE_GRID -> {
                 Canvas(modifier = Modifier.fillMaxSize()) {

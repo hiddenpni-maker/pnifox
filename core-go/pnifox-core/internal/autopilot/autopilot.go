@@ -202,5 +202,6 @@ func probeUDPReachable(ctx context.Context, addr string) bool {
 	}
 	buf := make([]byte, 256)
 	n, err := c.Read(buf)
-	return err == nil && n >= 7 && (buf[0]&0x80) != 0
+	return err == nil && n >= 7 && (buf[0]&0x80) != 0 &&
+		buf[1] == 0 && buf[2] == 0 && buf[3] == 0 && buf[4] == 0
 }

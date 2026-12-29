@@ -238,10 +238,16 @@ func ProbeExitCanary(ctx context.Context, exit ExitSpec, canaryURL string) ExitH
 // PinServiceExit manually pins a service to a specific named exit for ttl
 // (backs the one-tap "This service isn't working -> next exit" button).
 func (e *Engine) PinServiceExit(serviceID, exitName string, ttl time.Duration) error {
+	if e.Catalog == nil || e.Catalog.ServiceByID(serviceID) == nil {
+		return fmt.Errorf("unknown service %q", serviceID)
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if _, ok := e.exits[exitName]; !ok {
 		return fmt.Errorf("unknown exit %q", exitName)
+	}
+	if ttl <= 0 {
+		ttl = 15 * time.Minute
 	}
 	st := e.getOrCreateStateLocked(serviceID)
 	now := e.now()
@@ -457,7 +463,9 @@ func ProbeServiceOnExit(ctx context.Context, svc *ServiceRule, exit ExitSpec, ex
 		if err != nil {
 			// Distinguish HTTP 500/502 proxy rejection (BLOCKED by exit) vs generic timeout (INCONCLUSIVE).
 			msg := strings.ToLower(err.Error())
-			if strings.Contains(msg, "502") || strings.Contains(msg, "500") || strings.Contains(msg, "403") {
+			if strings.Contains(msg, " 502 ") || strings.Contains(msg, "status 502") || strings.Contains(msg, "bad gateway") ||
+				strings.Contains(msg, " 500 ") || strings.Contains(msg, "status 500") ||
+				strings.Contains(msg, " 403 ") || strings.Contains(msg, "status 403") || strings.Contains(msg, "forbidden") {
 				return ProbeResult{Verdict: VerdictBlocked, RTT: rtt, Reason: err.Error(), ExitSlash24: exitSlash24, CheckedAt: time.Now()}
 			}
 			return ProbeResult{Verdict: VerdictInconclusive, RTT: rtt, Reason: err.Error(), ExitSlash24: exitSlash24, CheckedAt: time.Now()}
@@ -668,6 +676,9 @@ func (e *Engine) NotifyServiceAccess(ctx context.Context, serviceID string) {
 			case <-time.After(time.Duration(150+rand.Intn(500)) * time.Millisecond):
 			}
 			res := ProbeServiceOnExit(ctx, svc, t.exit, t.slash24)
+			if ctx.Err() != nil {
+				return
+			}
 			e.RecordProbeOutcome(svc.ID, t.exit.Name, res)
 			log.Printf("[service-probe][%s] service=%s exit=%s slash24=%s verdict=%s code=%d rtt=%dms reason=%s",
 				e.Mode, svc.ID, t.exit.Name, t.slash24, res.Verdict, res.StatusCode, res.RTT.Milliseconds(), res.Reason)

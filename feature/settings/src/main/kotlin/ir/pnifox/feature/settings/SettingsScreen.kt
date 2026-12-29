@@ -236,7 +236,6 @@ fun SettingsRoute(
                         checked = state.appSettings.autoReconnectOnNetworkChange,
                         onCheckedChange = { c -> viewModel.updateApp { it.copy(autoReconnectOnNetworkChange = c) } },
                     )
-                    PnifoxSwitchRow(title = "Chain Proxies", checked = state.appSettings.chainProxies, onCheckedChange = { c -> viewModel.updateApp { it.copy(chainProxies = c) } })
                     PnifoxSwitchRow(title = "Fake DNS", checked = state.appSettings.fakeDnsEnabled, onCheckedChange = { c -> viewModel.updateApp { it.copy(fakeDnsEnabled = c) } })
                     PnifoxSwitchRow(title = "IPv6 Routing", checked = state.appSettings.ipv6Enabled, onCheckedChange = { c -> viewModel.updateApp { it.copy(ipv6Enabled = c) } })
                     PnifoxSwitchRow(title = "Allow LAN", checked = state.appSettings.allowLan, onCheckedChange = { c -> viewModel.updateApp { it.copy(allowLan = c) } })
@@ -464,12 +463,20 @@ fun SettingsRoute(
                             icon = Icons.Rounded.QrCodeScanner,
                             modifier = Modifier.weight(1f),
                             onClick = {
-                                backupQrLauncher.launch(
-                                    ScanOptions().apply {
-                                        setPrompt(qrScanPrompt)
-                                        setBeepEnabled(false)
-                                    },
-                                )
+                                runCatching {
+                                    backupQrLauncher.launch(
+                                        ScanOptions().apply {
+                                            setPrompt(qrScanPrompt)
+                                            setBeepEnabled(false)
+                                        },
+                                    )
+                                }.onFailure { err ->
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        err.message ?: "QR scanner unavailable",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
                             },
                         )
                         PnifoxSecondaryButton(
@@ -689,35 +696,10 @@ fun SettingsRoute(
                     }
                     val avail = state.updateState as? UpdateCheckState.UpdateAvailable
                     if (avail != null) {
-                        var dlState by remember(avail.info.latestTag) { mutableStateOf<UpdateDownloadState>(UpdateDownloadState.Idle) }
-                        val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
-                        val isDownloading = dlState is UpdateDownloadState.Downloading
                         Spacer(Modifier.height(8.dp))
                         if (avail.info.changelog.isNotBlank()) {
                             Text(avail.info.changelog.take(300), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.height(8.dp))
-                        }
-                        when (val st = dlState) {
-                            is UpdateDownloadState.Downloading -> {
-                                val pct = (st.progress * 100f).toInt()
-                                val doneMb = String.format(java.util.Locale.US, "%.1f", st.downloadedBytes / 1048576.0)
-                                val totMb = if (st.totalBytes > 0L) String.format(java.util.Locale.US, "%.1f", st.totalBytes / 1048576.0) else "..."
-                                androidx.compose.material3.LinearProgressIndicator(
-                                    progress = { st.progress },
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    tr("Downloading: $pct% ($doneMb / $totMb MB)", "در حال دانلود مستقیم: $pct% ($doneMb از $totMb مگابایت)"),
-                                    style = MaterialTheme.typography.labelSmall,
-                                )
-                                Spacer(Modifier.height(6.dp))
-                            }
-                            is UpdateDownloadState.Error -> {
-                                Text(st.message, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-                                Spacer(Modifier.height(6.dp))
-                            }
-                            else -> Unit
                         }
                         Button(
                             onClick = { AndroidInAppUpdater.openUpdateInBrowser(context, avail.info) },

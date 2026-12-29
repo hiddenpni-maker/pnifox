@@ -3,6 +3,7 @@ package antidpi
 import (
 	"crypto/rand"
 	"encoding/binary"
+	"errors"
 	"math/big"
 	"net"
 	"sync"
@@ -39,6 +40,17 @@ type FragmentConn struct {
 	cfg        FragmentConfig
 	mu         sync.Mutex
 	fragmented bool
+	closeOnce  sync.Once
+	done       chan struct{}
+}
+
+func (f *FragmentConn) Close() error {
+	f.closeOnce.Do(func() {
+		if f.done != nil {
+			close(f.done)
+		}
+	})
+	return f.Conn.Close()
 }
 
 func (f *FragmentConn) CloseWrite() error {
@@ -48,7 +60,7 @@ func (f *FragmentConn) CloseWrite() error {
 	if cw, ok := f.Conn.(closeWriter); ok {
 		return cw.CloseWrite()
 	}
-	return nil
+	return errors.ErrUnsupported
 }
 
 // WrapFragmentConn wraps conn with ClientHello anti-DPI splitting if cfg.Enabled is true.
@@ -68,6 +80,7 @@ func WrapFragmentConn(conn net.Conn, cfg FragmentConfig) net.Conn {
 	return &FragmentConn{
 		Conn: conn,
 		cfg:  cfg,
+		done: make(chan struct{}),
 	}
 }
 
@@ -109,12 +122,25 @@ func (f *FragmentConn) Write(p []byte) (int, error) {
 				copy(rec[5:], body[offset:offset+chunk])
 
 				if _, err := f.Conn.Write(rec); err != nil {
-					return offset, err
+					if offset == 0 {
+						return 0, err
+					}
+					return 5 + offset, err
 				}
 				offset += chunk
 				if offset < len(body) && f.cfg.DelayMax > 0 {
 					if d := randomDurationRange(f.cfg.DelayMin, f.cfg.DelayMax); d > 0 {
-						time.Sleep(d)
+						if f.done != nil {
+							timer := time.NewTimer(d)
+							select {
+							case <-timer.C:
+							case <-f.done:
+								timer.Stop()
+								return 5 + offset, net.ErrClosed
+							}
+						} else {
+							time.Sleep(d)
+						}
 					}
 				}
 			}
@@ -138,7 +164,17 @@ func (f *FragmentConn) Write(p []byte) (int, error) {
 		}
 		if written < len(p) && f.cfg.DelayMax > 0 {
 			if d := randomDurationRange(f.cfg.DelayMin, f.cfg.DelayMax); d > 0 {
-				time.Sleep(d)
+				if f.done != nil {
+					timer := time.NewTimer(d)
+					select {
+					case <-timer.C:
+					case <-f.done:
+						timer.Stop()
+						return written, net.ErrClosed
+					}
+				} else {
+					time.Sleep(d)
+				}
 			}
 		}
 	}

@@ -1,8 +1,11 @@
 package ir.pnifox.core.vpn
 
 import ir.pnifox.core.model.ProxyProfile
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 
 /**
  * Shared batch operations for custom proxy profiles across Android & Desktop:
@@ -13,9 +16,17 @@ import java.net.Socket
 object ServerListMaintenance {
 
     fun probeTcpConnectMs(host: String, port: Int, timeoutMs: Int = 2200): Int? = runCatching {
+        val cleanHost = host.trim().removePrefix("[").removeSuffix("]")
+        if (cleanHost.isBlank()) return null
+        val boundedMs = timeoutMs.coerceAtLeast(200)
         val t0 = System.nanoTime()
+        val resolvedAddr = CompletableFuture.supplyAsync {
+            InetAddress.getByName(cleanHost)
+        }.get(boundedMs.toLong(), TimeUnit.MILLISECONDS)
+        val elapsedMs = ((System.nanoTime() - t0) / 1_000_000L).toInt()
+        val remainingMs = (boundedMs - elapsedMs).coerceAtLeast(100)
         Socket().use { s ->
-            s.connect(InetSocketAddress(host.trim(), port.coerceIn(1, 65535)), timeoutMs)
+            s.connect(InetSocketAddress(resolvedAddr, port.coerceIn(1, 65535)), remainingMs)
         }
         ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
     }.getOrNull()
@@ -60,7 +71,7 @@ object ServerListMaintenance {
         profiles: List<ProxyProfile>,
         activeProfileId: String?,
     ): PruneResult {
-        val removed = profiles.filter { it.lastPingMs != null && it.lastPingMs!! < 0 }
+        val removed = profiles.filter { !it.isPinned && it.lastPingMs != null && it.lastPingMs!! < 0 }
         val removedIds = removed.map { it.id }.toSet()
         val surviving = sortByFastest(profiles.filterNot { it.id in removedIds })
         val nextActive = when {

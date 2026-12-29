@@ -28,9 +28,11 @@ import (
 )
 
 var (
-	xrayMu       sync.Mutex
+	xrayMu       sync.RWMutex
 	xrayInstance *core.Instance
 	xrayRunning  bool
+	xrayCtx      context.Context
+	xrayCancel   context.CancelFunc
 )
 
 // InitEnv configures the asset directory (geoip.dat, geosite.dat) for Xray-core.
@@ -57,9 +59,22 @@ func CheckConfig(configJSON string) string {
 // StartXray starts a single Xray-core instance from configJSON.
 // Any previously running instance is cleanly stopped first.
 func StartXray(configJSON string) error {
+	// Cancel any in-flight MeasureDelay before acquiring write lock so shutdown never blocks.
+	xrayMu.RLock()
+	prevCancel := xrayCancel
+	xrayMu.RUnlock()
+	if prevCancel != nil {
+		prevCancel()
+	}
+
 	xrayMu.Lock()
 	defer xrayMu.Unlock()
 
+	if xrayCancel != nil {
+		xrayCancel()
+		xrayCancel = nil
+		xrayCtx = nil
+	}
 	if xrayInstance != nil {
 		_ = xrayInstance.Close()
 		xrayInstance = nil
@@ -80,6 +95,7 @@ func StartXray(configJSON string) error {
 		return fmt.Errorf("start xray instance: %w", err)
 	}
 
+	xrayCtx, xrayCancel = context.WithCancel(context.Background())
 	xrayInstance = inst
 	xrayRunning = true
 	return nil
@@ -87,9 +103,21 @@ func StartXray(configJSON string) error {
 
 // StopXray stops the currently running Xray-core instance if active.
 func StopXray() error {
+	xrayMu.RLock()
+	prevCancel := xrayCancel
+	xrayMu.RUnlock()
+	if prevCancel != nil {
+		prevCancel()
+	}
+
 	xrayMu.Lock()
 	defer xrayMu.Unlock()
 
+	if xrayCancel != nil {
+		xrayCancel()
+		xrayCancel = nil
+		xrayCtx = nil
+	}
 	if xrayInstance != nil {
 		err := xrayInstance.Close()
 		xrayInstance = nil
@@ -102,18 +130,18 @@ func StopXray() error {
 
 // IsXrayRunning reports whether Xray-core is currently active.
 func IsXrayRunning() bool {
-	xrayMu.Lock()
-	defer xrayMu.Unlock()
+	xrayMu.RLock()
+	defer xrayMu.RUnlock()
 	return xrayRunning && xrayInstance != nil
 }
 
 // QueryStats returns cumulative traffic bytes for an Xray stats counter
 // (e.g., tag="proxy", direct="uplink" or "downlink").
 func QueryStats(tag string, direct string) int64 {
-	xrayMu.Lock()
-	inst := xrayInstance
-	xrayMu.Unlock()
+	xrayMu.RLock()
+	defer xrayMu.RUnlock()
 
+	inst := xrayInstance
 	if inst == nil {
 		return 0
 	}
@@ -135,11 +163,11 @@ func QueryStats(tag string, direct string) int64 {
 // MeasureDelay measures end-to-end HTTP latency (in ms) through the running Xray instance.
 // Returns -1 on failure.
 func MeasureDelay(probeURL string, timeoutMs int32) int64 {
-	xrayMu.Lock()
+	xrayMu.RLock()
 	inst := xrayInstance
-	xrayMu.Unlock()
-
-	if inst == nil {
+	baseCtx := xrayCtx
+	xrayMu.RUnlock()
+	if inst == nil || baseCtx == nil {
 		return -1
 	}
 	if strings.TrimSpace(probeURL) == "" {
@@ -149,7 +177,7 @@ func MeasureDelay(probeURL string, timeoutMs int32) int64 {
 		timeoutMs = 5000
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutMs)*time.Millisecond)
+	ctx, cancel := context.WithTimeout(baseCtx, time.Duration(timeoutMs)*time.Millisecond)
 	defer cancel()
 
 	client := &http.Client{

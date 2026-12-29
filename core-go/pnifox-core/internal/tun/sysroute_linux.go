@@ -90,6 +90,7 @@ func setupOSRoutes(tunName string, mtu int, logf func(format string, args ...any
 		return nil, fmt.Errorf("tun: add 0.0.0.0/1: %w", err)
 	}
 	if err := runQuiet("ip", "route", "replace", "128.0.0.0/1", "dev", tunName); err != nil {
+		_ = runQuiet("ip", "route", "del", "0.0.0.0/1", "dev", tunName)
 		rg.Restore()
 		return nil, fmt.Errorf("tun: add 128.0.0.0/1: %w", err)
 	}
@@ -158,6 +159,7 @@ func (rg *RouteGuard) Restore() {
 	if rg.ipv6SplitAdded {
 		_ = runQuiet("ip", "-6", "route", "del", "::/1", "dev", rg.tunName)
 		_ = runQuiet("ip", "-6", "route", "del", "8000::/1", "dev", rg.tunName)
+		_ = runQuiet("ip", "-6", "addr", "del", "fd00:233::1/126", "dev", rg.tunName)
 		rg.ipv6SplitAdded = false
 	}
 	if rg.splitAdded {

@@ -1,9 +1,13 @@
 package ir.pnifox.core.vpn
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -109,17 +113,27 @@ object MasqueSniScanner {
     }
 
     fun normalizeSni(raw: String): String {
-        val trimmed = raw.trim()
-            .removePrefix("https://")
-            .removePrefix("http://")
-            .substringBefore('/')
-            .substringBefore(':')
-            .trim()
-            .lowercase()
-        if (trimmed.isBlank() || trimmed.any { it.isWhitespace() } || !trimmed.contains('.')) {
+        var host = raw.trim()
+        val schemeIdx = host.indexOf("://")
+        if (schemeIdx >= 0) {
+            host = host.substring(schemeIdx + 3)
+        }
+        host = host.substringBefore('/').substringBefore('?').substringBefore('#')
+        host = host.substringAfterLast('@').trim()
+        // Reject bracketed IPv6 or literal IPv6 addresses as SNI hostnames (RFC 6066 disallows IP literals)
+        if (host.startsWith('[') || host.count { it == ':' } > 1) return ""
+        host = host.substringBefore(':').trim().trimEnd('.').lowercase()
+        if (host.isBlank() || host.length > 253 || !host.contains('.')) return ""
+        val labels = host.split('.')
+        if (labels.any { label ->
+                label.isEmpty() || label.length > 63 ||
+                    label.startsWith('-') || label.endsWith('-') ||
+                    label.any { c -> !((c in 'a'..'z') || (c in '0'..'9') || c == '-') }
+            }
+        ) {
             return ""
         }
-        return trimmed
+        return host
     }
 
     fun buildCandidates(
@@ -247,7 +261,7 @@ object MasqueSniScanner {
         return H2Frame(type, flags, payload)
     }
 
-    private fun probeSingleSni(
+    private suspend fun probeSingleSni(
         endpointIp: String,
         endpointPort: Int,
         sni: String,
@@ -372,7 +386,11 @@ object MasqueSniScanner {
                 }
 
                 // Stage 4: Anti-DPI Post-Handshake Stability Check (120ms wait + PING #2)
-                Thread.sleep(120L)
+                currentCoroutineContext().ensureActive()
+                val remBeforeWait = ((deadlineNs - System.nanoTime()) / 1_000_000L).coerceAtMost(120L)
+                if (remBeforeWait > 20L) {
+                    delay(remBeforeWait)
+                }
                 applyRemainingTimeout()
                 val tPing2 = System.nanoTime()
                 writeH2(out, buildPingFrame(PING_PAYLOAD_2))
@@ -421,6 +439,9 @@ object MasqueSniScanner {
                     statusLabelFa = if (supportsConnectProtocol) "تایید واقعی MASQUE" else "پایدار روی H2",
                 )
             }
+        } catch (ce: CancellationException) {
+            runCatching { rawSocket.close() }
+            throw ce
         } catch (t: Throwable) {
             runCatching { rawSocket.close() }
             MasqueSniProbeResult(

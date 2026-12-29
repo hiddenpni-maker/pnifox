@@ -104,13 +104,16 @@ try {
 $sbZip = Join-Path $TmpDir "singbox-windows.zip"
 Download-IfMissing $sbUrl $sbZip $sbSha256
 $sbExt = Join-Path $TmpDir "sb_ext"
+if (Test-Path $sbExt) { Remove-Item $sbExt -Recurse -Force }
 Expand-Archive -Path $sbZip -DestinationPath $sbExt -Force
 $sbExe = Get-ChildItem $sbExt -Recurse -Filter "sing-box.exe" | Select-Object -First 1
+if (-not $sbExe) { throw "sing-box.exe not found inside $sbZip" }
 Copy-Item $sbExe.FullName (Join-Path $OutDir "sing-box.exe") -Force
 
 $wintunZip = Join-Path $TmpDir "wintun.zip"
 Download-IfMissing "https://www.wintun.net/builds/wintun-0.14.1.zip" $wintunZip
 $wintunExt = Join-Path $TmpDir "wintun_ext"
+if (Test-Path $wintunExt) { Remove-Item $wintunExt -Recurse -Force }
 Expand-Archive -Path $wintunZip -DestinationPath $wintunExt -Force
 Copy-Item (Join-Path $wintunExt "wintun\bin\amd64\wintun.dll") (Join-Path $OutDir "wintun.dll") -Force
 
@@ -123,8 +126,11 @@ try {
 $mhrZip = Join-Path $TmpDir "mhrv-windows-$mhrTag.zip"
 Download-IfMissing "https://github.com/therealaleph/MasterHttpRelayVPN-RUST/releases/download/$mhrTag/mhrv-rs-windows-amd64.zip" $mhrZip
 $mhrExt = Join-Path $TmpDir "mhrv_ext"
+if (Test-Path $mhrExt) { Remove-Item $mhrExt -Recurse -Force }
 Expand-Archive -Path $mhrZip -DestinationPath $mhrExt -Force
-Copy-Item (Join-Path $mhrExt "mhrv-rs.exe") (Join-Path $OutDir "mhrv-rs.exe") -Force
+$mhrExe = Get-ChildItem $mhrExt -Recurse -Filter "mhrv-rs.exe" | Select-Object -First 1
+if (-not $mhrExe) { throw "mhrv-rs.exe not found inside $mhrZip" }
+Copy-Item $mhrExe.FullName (Join-Path $OutDir "mhrv-rs.exe") -Force
 
 Remove-Item (Join-Path $OutDir "dnstt-client.exe") -Force -ErrorAction SilentlyContinue
 Write-Host "[6/6] Locating Go toolchain for Windows Go cores..."
@@ -227,7 +233,7 @@ Download-IfMissing "https://github.com/Chocolate4U/Iran-v2ray-rules/releases/lat
 Download-IfMissing "https://github.com/Chocolate4U/Iran-v2ray-rules/releases/latest/download/geosite.dat" (Join-Path $AssetsOut "geosite.dat")
 
 Write-Host "`nAll Windows x64 cores ready in $OutDir :"
-foreach ($reqBin in @("aether.exe", "xray.exe", "sing-box.exe", "wintun.dll")) {
+foreach ($reqBin in @("aether.exe", "xray.exe", "sing-box.exe", "wintun.dll", "pnifox-core.exe", "openrung-bridge.exe", "proton-bridge.exe", "firefox-vpn-core.exe", "opera-proxy.exe", "mhrv-rs.exe")) {
     $p = Join-Path $OutDir $reqBin
     if (-not (Test-Path $p) -or (Get-Item $p).Length -eq 0) {
         throw "Required Windows core missing or empty: $p"

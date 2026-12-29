@@ -152,6 +152,10 @@ func (e *Engine) ControlHandler(bearerToken string) http.Handler {
 		if !checkAuth(w, r) {
 			return
 		}
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(e.Snapshot())
 	})
@@ -168,9 +172,12 @@ func (e *Engine) ControlHandler(bearerToken string) http.Handler {
 		exitArg := strings.TrimSpace(r.URL.Query().Get("exit"))
 		ttlMin := 120
 		if rawTTL := strings.TrimSpace(r.URL.Query().Get("ttl_min")); rawTTL != "" {
-			if parsed, err := strconv.Atoi(rawTTL); err == nil && parsed > 0 {
-				ttlMin = parsed
+			parsed, pErr := strconv.Atoi(rawTTL)
+			if pErr != nil || parsed <= 0 {
+				http.Error(w, "invalid ttl_min: must be a positive integer", http.StatusBadRequest)
+				return
 			}
+			ttlMin = parsed
 		}
 		if ttlMin > 24*60 {
 			ttlMin = 24 * 60
@@ -212,6 +219,9 @@ func (e *Engine) ServeControl(ctx context.Context, bindAddr, bearerToken string,
 	srv := &http.Server{
 		Handler:           e.ControlHandler(bearerToken),
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 	go func() {
 		<-ctx.Done()

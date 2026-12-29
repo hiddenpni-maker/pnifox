@@ -100,7 +100,12 @@ class WindowsStore(
         runCatching {
             dataDir.mkdirs()
             val tmpFile = File(dataDir, "pnifox-state.json.tmp")
-            tmpFile.writeText(json.encodeToString(state), Charsets.UTF_8)
+            val payloadBytes = json.encodeToString(state).toByteArray(Charsets.UTF_8)
+            java.io.FileOutputStream(tmpFile).use { fos ->
+                fos.write(payloadBytes)
+                fos.flush()
+                runCatching { fos.fd.sync() }
+            }
             if (stateFile.exists() && stateFile.length() > 2L) {
                 runCatching {
                     Files.copy(
@@ -125,6 +130,8 @@ class WindowsStore(
                 )
             }
             ir.pnifox.desktop.core.WindowsSecurityHelper.restoreLinuxOwnerIfRoot(dataDir, stateFile, backupFile)
+        }.onFailure { err ->
+            System.err.println("[WindowsStore] Failed to persist desktop state to ${stateFile.absolutePath}: ${err.message}")
         }
     }
 
@@ -248,6 +255,9 @@ class WindowsStore(
             h3FirewallDefaultMigrated = true,
             profiles = cur.profiles,
             subscriptions = cur.subscriptions,
+            warpKeys = cur.warpKeys,
+            totalRxBytes = cur.totalRxBytes,
+            totalTxBytes = cur.totalTxBytes,
         )
     }
 

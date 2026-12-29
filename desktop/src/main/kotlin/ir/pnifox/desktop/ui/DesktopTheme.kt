@@ -328,10 +328,11 @@ fun PnifoxDesktopTheme(
         resolveDesktopPalette(isDark = dark, accent = accent, palette = themePalette)
     }
     val primary = resolved.primary
+    val onPrimaryColor = if (primary.luminance() > 0.45f) Color(0xFF0F172A) else Color.White
     val colorScheme = if (resolved.isDark) {
         darkColorScheme(
             primary = primary,
-            onPrimary = Color.White,
+            onPrimary = onPrimaryColor,
             primaryContainer = primary.copy(alpha = 0.22f),
             onPrimaryContainer = Color(0xFFE3F0FF),
             secondary = resolved.iconTint,
@@ -350,7 +351,7 @@ fun PnifoxDesktopTheme(
     } else {
         lightColorScheme(
             primary = primary,
-            onPrimary = Color.White,
+            onPrimary = onPrimaryColor,
             primaryContainer = primary.copy(alpha = 0.13f),
             onPrimaryContainer = Color(0xFF0D2F59),
             secondary = resolved.iconTint,
@@ -569,7 +570,7 @@ fun DesktopTechnicalCopyRow(
     leadingContent: (@Composable () -> Unit)? = null,
 ) {
     val clipboard = LocalClipboardManager.current
-    var copied by remember { mutableStateOf(false) }
+    var copied by remember(value) { mutableStateOf(false) }
     LaunchedEffect(copied) {
         if (copied) {
             delay(1800L)
@@ -581,8 +582,9 @@ fun DesktopTechnicalCopyRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .clickable(enabled = value.isNotBlank()) {
-                clipboard.setText(AnnotatedString(value))
-                copied = true
+                if (runCatching { clipboard.setText(AnnotatedString(value)) }.isSuccess) {
+                    copied = true
+                }
             },
         shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
@@ -622,7 +624,7 @@ fun DesktopTechnicalCopyRow(
                     ) {
                         Icon(
                             imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                            contentDescription = "Copy",
+                            contentDescription = null,
                             tint = if (copied) DesktopSpatialTokens.Success else MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(13.dp),
                         )
@@ -655,11 +657,13 @@ fun DesktopQrMatrixCanvas(
         Canvas(modifier = Modifier.fillMaxSize().padding(10.dp)) {
             val rows = matrix.size
             val cols = matrix.firstOrNull()?.size ?: return@Canvas
+            if (rows <= 0 || cols <= 0) return@Canvas
             val cellW = this.size.width / cols
             val cellH = this.size.height / rows
             for (y in 0 until rows) {
                 val row = matrix[y]
-                for (x in 0 until cols) {
+                val limitX = minOf(cols, row.size)
+                for (x in 0 until limitX) {
                     if (row[x]) {
                         drawRect(
                             color = Color(0xFF0A0D14),
@@ -727,25 +731,42 @@ fun DesktopConnectButton(
         animationSpec = tween(300),
     )
 
-    val transition = rememberInfiniteTransition(label = "desktop_connect_btn")
-    val spinAngle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(animation = tween(1050, easing = LinearEasing), repeatMode = RepeatMode.Restart),
-        label = "spin",
-    )
-    val waveExpand by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(animation = tween(1750, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Restart),
-        label = "wave",
-    )
-    val breatheScale by transition.animateFloat(
-        initialValue = 0.98f,
-        targetValue = 1.03f,
-        animationSpec = infiniteRepeatable(animation = tween(1200, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Reverse),
-        label = "scale",
-    )
+    val spinAngle: Float
+    val waveExpand: Float
+    val breatheScale: Float
+    if (isConnecting || isConnected) {
+        val transition = rememberInfiniteTransition(label = "desktop_connect_btn")
+        spinAngle = if (isConnecting) {
+            transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(animation = tween(1050, easing = LinearEasing), repeatMode = RepeatMode.Restart),
+                label = "spin",
+            ).value
+        } else {
+            0f
+        }
+        waveExpand = if (isConnected) {
+            transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(animation = tween(1750, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Restart),
+                label = "wave",
+            ).value
+        } else {
+            0f
+        }
+        breatheScale = transition.animateFloat(
+            initialValue = 0.98f,
+            targetValue = 1.03f,
+            animationSpec = infiniteRepeatable(animation = tween(1200, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Reverse),
+            label = "scale",
+        ).value
+    } else {
+        spinAngle = 0f
+        waveExpand = 0f
+        breatheScale = 1f
+    }
 
     Box(
         modifier = Modifier
@@ -816,7 +837,7 @@ fun DesktopConnectButton(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.PowerSettingsNew,
-                    contentDescription = "Connect / Disconnect",
+                    contentDescription = dtr("Connect / Disconnect", "اتصال / قطع اتصال"),
                     tint = Color.White,
                     modifier = Modifier.size(size * 0.44f),
                 )
@@ -843,25 +864,42 @@ fun DesktopFoxMascot(
     val isError = errState != null
     val isPermissionDenied = errState?.error is ConnectionError.PermissionDenied
 
-    val transition = rememberInfiniteTransition(label = "desktop_fox")
-    val runPhase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(animation = tween(480, easing = LinearEasing), repeatMode = RepeatMode.Restart),
-        label = "run_phase",
-    )
-    val breathe by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(animation = tween(1400, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Reverse),
-        label = "breathe",
-    )
-    val sparkleSpin by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(animation = tween(4200, easing = LinearEasing), repeatMode = RepeatMode.Restart),
-        label = "sparkle",
-    )
+    val runPhase: Float
+    val breathe: Float
+    val sparkleSpin: Float
+    if (isConnecting || isConnected) {
+        val transition = rememberInfiniteTransition(label = "desktop_fox")
+        runPhase = if (isConnecting) {
+            transition.animateFloat(
+                initialValue = 0f,
+                targetValue = (2f * PI).toFloat(),
+                animationSpec = infiniteRepeatable(animation = tween(480, easing = LinearEasing), repeatMode = RepeatMode.Restart),
+                label = "run_phase",
+            ).value
+        } else {
+            0f
+        }
+        breathe = transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(animation = tween(1400, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Reverse),
+            label = "breathe",
+        ).value
+        sparkleSpin = if (isConnected) {
+            transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(animation = tween(4200, easing = LinearEasing), repeatMode = RepeatMode.Restart),
+                label = "sparkle",
+            ).value
+        } else {
+            0f
+        }
+    } else {
+        runPhase = 0f
+        breathe = 0f
+        sparkleSpin = 0f
+    }
 
     val foxPrimary = Color(0xFFF97316)
     val foxDark = Color(0xFFEA580C)
@@ -1017,7 +1055,8 @@ fun DesktopFoxMascot(
             }
         }
 
-        if (isPermissionDenied) {
+        if (isPermissionDenied && (onFallbackSystemProxy != null || onRestartAdmin != null)) {
+            val isWindowsOs = remember { System.getProperty("os.name").orEmpty().lowercase().contains("win") }
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant,
@@ -1031,13 +1070,21 @@ fun DesktopFoxMascot(
                 ) {
                     if (onFallbackSystemProxy != null) {
                         DesktopPrimaryButton(
-                            text = dtr("Connect via System Proxy", "اتصال بدون ادمین (پروکسی)"),
+                            text = if (isWindowsOs) {
+                                dtr("Connect via System Proxy", "اتصال بدون ادمین (پروکسی)")
+                            } else {
+                                dtr("Connect via System Proxy (No Root)", "اتصال بدون روت (پروکسی)")
+                            },
                             onClick = onFallbackSystemProxy,
                         )
                     }
                     if (onRestartAdmin != null) {
                         DesktopSecondaryButton(
-                            text = dtr("Restart as Admin (TUN)", "اجرا با ادمین (TUN)"),
+                            text = if (isWindowsOs) {
+                                dtr("Restart as Admin (TUN)", "اجرا با ادمین (TUN)")
+                            } else {
+                                dtr("Restart as Root / pkexec (TUN)", "اجرا با دسترسی روت / pkexec (TUN)")
+                            },
                             onClick = onRestartAdmin,
                         )
                     }
@@ -1078,8 +1125,9 @@ fun DesktopFoxMascot(
                         )
                         OutlinedButton(
                             onClick = {
-                                clipboard.setText(AnnotatedString(fullReport))
-                                copiedReport = true
+                                if (runCatching { clipboard.setText(AnnotatedString(fullReport)) }.isSuccess) {
+                                    copiedReport = true
+                                }
                             },
                             shape = RoundedCornerShape(8.dp),
                         ) {
@@ -1183,7 +1231,8 @@ fun <T> DesktopDropdownButton(
     var expanded by remember { mutableStateOf(false) }
     Box(modifier = modifier) {
         Surface(
-            onClick = { expanded = true },
+            onClick = { if (options.isNotEmpty()) expanded = true },
+            enabled = options.isNotEmpty(),
             shape = RoundedCornerShape(10.dp),
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
@@ -1453,7 +1502,7 @@ fun DesktopLiveLogConsole(
     val recent = remember(logs) { logs.takeLast(80) }
     val latest = recent.lastOrNull()
     val listState = rememberLazyListState()
-    LaunchedEffect(recent.size, expanded) {
+    LaunchedEffect(latest, expanded) {
         if (expanded && recent.isNotEmpty()) {
             runCatching { listState.animateScrollToItem(recent.lastIndex) }
         }
@@ -1483,14 +1532,14 @@ fun DesktopLiveLogConsole(
                 modifier = Modifier.weight(1f),
             )
             IconButton(onClick = onCopy, modifier = Modifier.size(28.dp)) {
-                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy Logs", modifier = Modifier.size(14.dp))
+                Icon(Icons.Rounded.ContentCopy, contentDescription = dtr("Copy Logs", "کپی لاگ‌ها"), modifier = Modifier.size(14.dp))
             }
             IconButton(onClick = onClear, modifier = Modifier.size(28.dp)) {
-                Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear Logs", modifier = Modifier.size(14.dp))
+                Icon(Icons.Rounded.DeleteSweep, contentDescription = dtr("Clear Logs", "پاک کردن لاگ‌ها"), modifier = Modifier.size(14.dp))
             }
             Icon(
                 imageVector = if (expanded) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
-                contentDescription = "Toggle Logs",
+                contentDescription = dtr("Toggle Logs", "باز و بسته کردن لاگ‌ها"),
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(18.dp),
             )
@@ -1519,7 +1568,14 @@ fun DesktopLiveLogConsole(
                         modifier = Modifier.fillMaxSize().padding(8.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        items(recent) { item ->
+                        items(
+                            count = recent.size,
+                            key = { idx ->
+                                val e = recent[idx]
+                                "$idx:${e.timestamp}:${e.tag}:${e.message.hashCode()}"
+                            },
+                        ) { idx ->
+                            val item = recent[idx]
                             val c = when (item.level) {
                                 LogLevel.ERROR -> DesktopSpatialTokens.Error
                                 LogLevel.WARN -> DesktopSpatialTokens.Warning

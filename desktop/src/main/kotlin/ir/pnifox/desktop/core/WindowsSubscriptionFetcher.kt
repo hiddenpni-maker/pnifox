@@ -166,8 +166,24 @@ class WindowsSubscriptionFetcher(
             } catch (_: InterruptedException) {
             }
         }.apply { isDaemon = true; start() }
+        val maxBytes = 16 * 1024 * 1024
         val output = try {
-            proc.inputStream.bufferedReader(Charsets.UTF_8).readText()
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            var total = 0
+            proc.inputStream.use { inp ->
+                while (true) {
+                    val n = inp.read(buf)
+                    if (n <= 0) break
+                    total += n
+                    if (total > maxBytes) {
+                        runCatching { proc.destroyForcibly() }
+                        error("Subscription response exceeds 16 MiB limit")
+                    }
+                    out.write(buf, 0, n)
+                }
+            }
+            out.toString(Charsets.UTF_8.name())
         } finally {
             watchdog.interrupt()
         }

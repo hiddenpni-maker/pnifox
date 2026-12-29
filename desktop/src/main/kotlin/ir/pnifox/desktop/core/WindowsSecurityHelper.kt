@@ -27,8 +27,8 @@ object WindowsSecurityHelper {
             ?: System.getenv("SUDO_UID")?.takeIf { it.isNotBlank() }
             ?: return
         val uid = uidRaw.toIntOrNull()?.takeIf { it > 0 } ?: return
-        val gid = System.getenv("SUDO_GID")?.toIntOrNull()?.takeIf { it > 0 } ?: uid
-        val owner = "$uid:$gid"
+        val sudoGid = System.getenv("SUDO_GID")?.toIntOrNull()?.takeIf { it > 0 }
+        val owner = if (sudoGid != null) "$uid:$sudoGid" else "$uid:"
         for (f in files) {
             if (!f.exists()) continue
             runCatching {
@@ -125,7 +125,10 @@ object WindowsSecurityHelper {
         Regex("""("privateKey"\s*:\s*")([^"]+)(")"""),
         Regex("""(--access-(?:secret|token)\s+)(\S+)"""),
         Regex("""(Authorization:\s*Bearer\s+)(\S+)""", RegexOption.IGNORE_CASE),
-        Regex("""((?:vless|trojan|hy2|hysteria2|ss)://)([^@\s]+)(@)""", RegexOption.IGNORE_CASE),
+        Regex("""((?:vless|vmess|trojan|hy2|hysteria2|ss|tuic|anytls|wg|wireguard|socks5h?)://)([^@\s]+)(@)""", RegexOption.IGNORE_CASE),
+        Regex("""((?:password|totp|PROTON_TOTP|PROTON_PASS)\s*[=:]\s*)(\S+)""", RegexOption.IGNORE_CASE),
+        Regex("""([?&](?:pbk|sid|auth|uuid|token)=)([^&\s]+)""", RegexOption.IGNORE_CASE),
+        Regex("""('(?:auth_key|password|private_key|privateKey|token|secret)'\s*:\s*')([^']+)(')""", RegexOption.IGNORE_CASE),
     )
 
     private val ansiRegex = Regex("""\u001B\[[0-9;?]*[a-zA-Z]""")
@@ -144,12 +147,74 @@ object WindowsSecurityHelper {
         return sanitized
     }
 
+    private fun resolveLinuxOriginalUser(): String? {
+        val sudoUser = System.getenv("SUDO_USER")?.trim()?.takeIf { it.isNotEmpty() && it != "root" }
+        if (sudoUser != null) return sudoUser
+        val pkUid = System.getenv("PKEXEC_UID")?.trim()?.toIntOrNull()?.takeIf { it > 0 } ?: return null
+        return runCatching {
+            val proc = ProcessBuilder("id", "-nu", pkUid.toString())
+                .redirectErrorStream(true)
+                .start()
+            val out = proc.inputStream.bufferedReader().readText().trim()
+            if (proc.waitFor(2, TimeUnit.SECONDS) && proc.exitValue() == 0 && out.isNotEmpty() && out != "root") {
+                out
+            } else {
+                null
+            }
+        }.getOrNull()
+    }
+
+    private fun launchLinuxXdgOpenAsUser(target: String): Boolean {
+        val origUser = resolveLinuxOriginalUser() ?: return false
+        val targetUid = System.getenv("PKEXEC_UID")?.trim()?.takeIf { it.isNotEmpty() && it.all { c -> c.isDigit() } && it != "0" }
+            ?: System.getenv("SUDO_UID")?.trim()?.takeIf { it.isNotEmpty() && it.all { c -> c.isDigit() } && it != "0" }
+        val envArgs = buildList {
+            add("env")
+            System.getenv("DISPLAY")?.takeIf { it.isNotBlank() }?.let { add("DISPLAY=$it") }
+            System.getenv("WAYLAND_DISPLAY")?.takeIf { it.isNotBlank() }?.let { add("WAYLAND_DISPLAY=$it") }
+            System.getenv("XAUTHORITY")?.takeIf { it.isNotBlank() }?.let { add("XAUTHORITY=$it") }
+            val runtimeDir = System.getenv("XDG_RUNTIME_DIR")?.takeIf { it.isNotBlank() }
+                ?: targetUid?.let { "/run/user/$it" }
+            if (runtimeDir != null) add("XDG_RUNTIME_DIR=$runtimeDir")
+            val dbus = System.getenv("DBUS_SESSION_BUS_ADDRESS")?.takeIf { it.isNotBlank() }
+                ?: targetUid?.let { "unix:path=/run/user/$it/bus" }
+            if (dbus != null) add("DBUS_SESSION_BUS_ADDRESS=$dbus")
+            add("xdg-open")
+            add(target)
+        }
+        val candidates = listOf(
+            listOf("runuser", "-u", origUser, "--") + envArgs,
+            listOf("sudo", "-u", origUser) + envArgs,
+        )
+        for (cmd in candidates) {
+            val ok = runCatching {
+                val proc = ProcessBuilder(cmd).redirectErrorStream(true).start()
+                val finished = proc.waitFor(2, TimeUnit.SECONDS)
+                !finished || proc.exitValue() == 0
+            }.getOrDefault(false)
+            if (ok) return true
+        }
+        return false
+    }
+
+    fun openLocalPath(path: String): Result<Unit> = runCatching {
+        if (WindowsPrivilegeHelper.isWindows()) {
+            ProcessBuilder("explorer.exe", path).start()
+        } else if (!launchLinuxXdgOpenAsUser(path)) {
+            ProcessBuilder("xdg-open", path).start()
+        }
+        Unit
+    }
+
     fun openExternalUrl(rawUrl: String): Result<Unit> = runCatching {
         val trimmed = rawUrl.trim()
         val uri = URI(trimmed)
         val scheme = uri.scheme?.lowercase().orEmpty()
         require(scheme == "https" || scheme == "http" || scheme == "tg") {
             "Blocked unsupported external URL scheme: $scheme"
+        }
+        if (!WindowsPrivilegeHelper.isWindows()) {
+            if (launchLinuxXdgOpenAsUser(trimmed)) return@runCatching Unit
         }
         val opened = runCatching {
             if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {

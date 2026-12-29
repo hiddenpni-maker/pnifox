@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -65,24 +66,24 @@ class WarpKeyClient @Inject constructor(
                         error("HTTP ${resp.code} from $host")
                     }
                     val root = json.parseToJsonElement(body).jsonObject
-                    val deviceId = root["id"]?.jsonPrimitive?.content ?: UUID.randomUUID().toString()
-                    val token = root["token"]?.jsonPrimitive?.content.orEmpty()
+                    val deviceId = root["id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
+                    val token = root["token"]?.jsonPrimitive?.contentOrNull.orEmpty()
                     val config = root["config"]?.jsonObject
                     val iface = config?.get("interface")?.jsonObject?.get("addresses")?.jsonObject
-                    val v4 = iface?.get("v4")?.jsonPrimitive?.content ?: "172.16.0.2"
-                    val v6 = iface?.get("v6")?.jsonPrimitive?.content ?: ""
+                    val v4 = iface?.get("v4")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: "172.16.0.2"
+                    val v6 = iface?.get("v6")?.jsonPrimitive?.contentOrNull ?: ""
                     val firstPeer = runCatching { config?.get("peers")?.jsonArray?.firstOrNull()?.jsonObject }.getOrNull()
-                    val peerPubKey = firstPeer?.get("public_key")?.jsonPrimitive?.content
+                    val peerPubKey = firstPeer?.get("public_key")?.jsonPrimitive?.contentOrNull
                         ?.takeIf { it.isNotBlank() }
                         ?: "bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo="
                     val peerEndpoint = firstPeer?.get("endpoint")?.jsonObject
-                    val epV4 = peerEndpoint?.get("v4")?.jsonPrimitive?.content
+                    val epV4 = peerEndpoint?.get("v4")?.jsonPrimitive?.contentOrNull
                         ?.takeIf { it.isNotBlank() }
                         ?: "162.159.198.1:2408"
-                    val epV6 = peerEndpoint?.get("v6")?.jsonPrimitive?.content
+                    val epV6 = peerEndpoint?.get("v6")?.jsonPrimitive?.contentOrNull
                         ?.takeIf { it.isNotBlank() }
                         ?: "[2606:4700:d0::a29f:c001]:2408"
-                    val clientIdB64 = config?.get("client_id")?.jsonPrimitive?.content.orEmpty()
+                    val clientIdB64 = config?.get("client_id")?.jsonPrimitive?.contentOrNull.orEmpty()
                     val reservedCsv = decodeReservedCsv(clientIdB64)
                     WarpKey(
                         id = "${protocolTag.lowercase()}-${System.currentTimeMillis()}",

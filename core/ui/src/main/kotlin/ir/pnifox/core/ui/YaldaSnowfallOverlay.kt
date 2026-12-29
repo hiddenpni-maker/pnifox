@@ -75,9 +75,10 @@ fun YaldaSnowfallOverlay(
 
     if (masterAlpha <= 0.01f) return
 
-    val particles = remember(particleCount) {
+    val safeCount = particleCount.coerceAtLeast(0)
+    val particles = remember(safeCount) {
         val rng = Random(1405_09_30)
-        List(particleCount) { idx ->
+        List(safeCount) { idx ->
             val kind = when {
                 idx % 10 == 0 -> YaldaParticleKind.GOLD_STAR
                 idx % 5 == 0 -> YaldaParticleKind.POMEGRANATE_ARIL
@@ -116,7 +117,7 @@ fun YaldaSnowfallOverlay(
             withFrameNanos { frameNanos ->
                 if (lastNanos != 0L) {
                     val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    elapsedSec += dt
+                    elapsedSec = (elapsedSec + dt) % 3600f
                 }
                 lastNanos = frameNanos
             }

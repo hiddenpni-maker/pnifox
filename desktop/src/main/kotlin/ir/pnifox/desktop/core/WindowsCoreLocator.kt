@@ -52,7 +52,9 @@ class WindowsCoreLocator {
                 runCatching { src.copyTo(dest, overwrite = true) }
             }
         }
-        return File(targetGeoDir, "geoip.dat").exists() && File(targetGeoDir, "geosite.dat").exists()
+        val geoip = File(targetGeoDir, "geoip.dat")
+        val geosite = File(targetGeoDir, "geosite.dat")
+        return geoip.exists() && geoip.length() > 100_000L && geosite.exists() && geosite.length() > 100_000L
     }
 
     fun readBundledResourceText(pathInResources: String): String {

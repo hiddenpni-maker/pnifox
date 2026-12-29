@@ -176,16 +176,16 @@ class MhrViewModel @Inject constructor(
 
     fun setMode(mode: MhrMode) = updateMhr { it.copy(mode = mode) }
 
-    fun addScriptIds(rawInput: String) {
+    fun addScriptIds(rawInput: String): Boolean {
         val tokens = rawInput
             .split('\n', '\r', ' ', '\t', ',', ';')
             .map { MhrDefaultSniPool.extractDeploymentId(it) }
             .filter { it.isNotBlank() }
         if (tokens.isEmpty()) {
-            runtimeFlags.value = runtimeFlags.value.copy(
-                statusMessage = "Paste a valid Apps Script Web App URL or Deployment ID.",
-            )
-            return
+            runtimeFlags.update {
+                it.copy(statusMessage = "Paste a valid Apps Script Web App URL or Deployment ID.")
+            }
+            return false
         }
         viewModelScope.launch {
             var addedCount = 0
@@ -194,10 +194,11 @@ class MhrViewModel @Inject constructor(
                 addedCount = merged.size - cur.scriptIds.size
                 cur.copy(scriptIds = merged)
             }
-            runtimeFlags.value = runtimeFlags.value.copy(
-                statusMessage = "Added $addedCount Deployment ID(s).",
-            )
+            runtimeFlags.update {
+                it.copy(statusMessage = "Added $addedCount Deployment ID(s).")
+            }
         }
+        return true
     }
 
     fun removeScriptId(id: String) = updateMhr { cur ->
@@ -261,7 +262,7 @@ class MhrViewModel @Inject constructor(
     }
 
     fun testAllSnis() {
-        if (runtimeFlags.value.isTestingSnis) return
+        if (runtimeFlags.value.isTestingSnis || runtimeFlags.value.testingSniHost != null) return
         val ip = uiState.value.settings.googleIp.trim().ifBlank { "216.239.38.120" }
         val pool = uiState.value.settings.sniHosts
         if (pool.isEmpty()) return
@@ -289,7 +290,7 @@ class MhrViewModel @Inject constructor(
     fun refreshCaStatus() {
         viewModelScope.launch {
             val status = withContext(Dispatchers.IO) { MhrCaInstaller.exportAndInspect(context) }
-            runtimeFlags.value = runtimeFlags.value.copy(caStatus = status)
+            runtimeFlags.update { it.copy(caStatus = status) }
         }
     }
 
@@ -297,16 +298,18 @@ class MhrViewModel @Inject constructor(
         viewModelScope.launch {
             val res = withContext(Dispatchers.IO) { MhrCaInstaller.exportAndSaveToDownloads(context) }
             res.onSuccess { status ->
-                runtimeFlags.value = runtimeFlags.value.copy(
-                    caStatus = status,
-                    statusMessage = "Saved CA certificate to ${status.savedLocationLabel}",
-                )
+                runtimeFlags.update {
+                    it.copy(
+                        caStatus = status,
+                        statusMessage = "Saved CA certificate to ${status.savedLocationLabel}",
+                    )
+                }
                 logRingBuffer.append("MHR-CA", LogLevel.INFO, "Exported MITM CA PEM -> ${status.savedLocationLabel} (SHA-256 ${status.fingerprintHex})")
                 onReady(MhrCaInstaller.buildOpenSettingsForCaIntent(), status)
             }.onFailure { err ->
-                runtimeFlags.value = runtimeFlags.value.copy(
-                    statusMessage = "CA export failed: ${err.message}",
-                )
+                runtimeFlags.update {
+                    it.copy(statusMessage = "CA export failed: ${err.message}")
+                }
             }
         }
     }
@@ -316,14 +319,14 @@ class MhrViewModel @Inject constructor(
         decoded.onSuccess { imported ->
             viewModelScope.launch {
                 preferencesRepo.updateMhrSettings { imported }
-                runtimeFlags.value = runtimeFlags.value.copy(
-                    statusMessage = "Imported mhrv-rs:// config (${imported.scriptIds.size} IDs, mode=${imported.mode.labelEn})",
-                )
+                runtimeFlags.update {
+                    it.copy(statusMessage = "Imported mhrv-rs:// config (${imported.scriptIds.size} IDs, mode=${imported.mode.labelEn})")
+                }
             }
         }.onFailure { err ->
-            runtimeFlags.value = runtimeFlags.value.copy(
-                statusMessage = err.message ?: "Invalid mhrv-rs:// config",
-            )
+            runtimeFlags.update {
+                it.copy(statusMessage = err.message ?: "Invalid mhrv-rs:// config")
+            }
         }
     }
 
@@ -342,6 +345,13 @@ class MhrViewModel @Inject constructor(
         return key to injected
     }
 
+    fun generateAndPrepareCodeGsAsync(fullTunnel: Boolean, onReady: (String, String) -> Unit) {
+        viewModelScope.launch {
+            val pair = withContext(Dispatchers.IO) { generateAndPrepareCodeGs(fullTunnel) }
+            onReady(pair.first, pair.second)
+        }
+    }
+
     fun readCodeGs(fullTunnel: Boolean): String = mhrEngineManager.readBundledScript(fullTunnel)
 
     fun testActiveRealPing() {
@@ -357,7 +367,7 @@ class MhrViewModel @Inject constructor(
     }
 
     fun dismissBanner() {
-        runtimeFlags.value = runtimeFlags.value.copy(statusMessage = null)
+        runtimeFlags.update { it.copy(statusMessage = null) }
     }
 
     fun clearLogs() = logRingBuffer.clear()

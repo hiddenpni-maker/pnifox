@@ -36,7 +36,10 @@ object DatabaseModule {
             context,
             PnifoxDatabase::class.java,
             "pnifox_main.db",
-        ).fallbackToDestructiveMigration().build()
+        )
+            .addMigrations(PnifoxDatabase.MIGRATION_2_3)
+            .fallbackToDestructiveMigrationFrom(1)
+            .build()
 
     @Provides
     fun provideProfileDao(db: PnifoxDatabase): ProfileDao = db.profileDao()

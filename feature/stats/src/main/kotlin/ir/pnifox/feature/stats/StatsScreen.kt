@@ -473,8 +473,19 @@ private fun OoklaStyleSpeedTestCard(
                     val activeBrush = if (isUpload) Brush.sweepGradient(listOf(SpeedPurple, SpeedPink, SpeedPurple)) else Brush.sweepGradient(listOf(SpeedBlue, SpeedCyan, SpeedCyan))
                     val needleColor = if (isUpload) SpeedPurple else SpeedCyan
 
+                    val gaugeActionDesc = if (snap.isRunning) {
+                        tr("Stop speed test", "توقف تست سرعت")
+                    } else {
+                        tr("Run speed test again", "اجرای مجدد تست سرعت")
+                    }
                     Box(
-                        modifier = Modifier.size(220.dp).clickable { onToggleRun() },
+                        modifier = Modifier
+                            .size(220.dp)
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = gaugeActionDesc
+                            }
+                            .clickable(onClick = onToggleRun),
                         contentAlignment = Alignment.Center,
                     ) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -720,6 +731,7 @@ private fun OoklaStyleSpeedTestCard(
                             Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear history", tint = Color(0xFF94A3B8), modifier = Modifier.size(16.dp))
                         }
                     }
+                    val historyTimeFormat = remember { SimpleDateFormat("HH:mm", Locale.US) }
                     history.forEach { item ->
                         Surface(
                             shape = RoundedCornerShape(10.dp),
@@ -731,7 +743,11 @@ private fun OoklaStyleSpeedTestCard(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                val timeStr = SimpleDateFormat("HH:mm", Locale.US).format(Date(item.completedAtEpochMs.takeIf { it > 0L } ?: System.currentTimeMillis()))
+                                val timeStr = if (item.completedAtEpochMs > 0L) {
+                                    historyTimeFormat.format(Date(item.completedAtEpochMs))
+                                } else {
+                                    "—"
+                                }
                                 Text(
                                     text = "$timeStr • ${if (isFa) item.routeMode.labelFa else item.routeMode.labelEn}",
                                     color = Color(0xFFCBD5E1),

@@ -2,6 +2,8 @@ package ir.pnifox.core.database
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import ir.pnifox.core.database.dao.ProfileDao
 import ir.pnifox.core.database.dao.ScanResultDao
 import ir.pnifox.core.database.dao.SubscriptionDao
@@ -21,7 +23,7 @@ import ir.pnifox.core.database.entity.WarpKeyEntity
         TrafficBucketEntity::class,
         WarpKeyEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class PnifoxDatabase : RoomDatabase() {
@@ -30,4 +32,12 @@ abstract class PnifoxDatabase : RoomDatabase() {
     abstract fun scanResultDao(): ScanResultDao
     abstract fun trafficStatsDao(): TrafficStatsDao
     abstract fun warpKeyDao(): WarpKeyDao
+
+    companion object {
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE profiles ADD COLUMN spoofFakeSni TEXT NOT NULL DEFAULT ''")
+            }
+        }
+    }
 }

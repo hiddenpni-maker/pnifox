@@ -65,6 +65,7 @@ fun AnimatedProtocolBrandLogo(
     kind: BrandLogoKind,
     size: Dp = 18.dp,
     modifier: Modifier = Modifier,
+    animate: Boolean = true,
 ) {
     val (icon, tint) = when (kind) {
         BrandLogoKind.MASQUE -> Icons.Rounded.Bolt to Color(0xFF32D5EE)
@@ -77,16 +78,20 @@ fun AnimatedProtocolBrandLogo(
         BrandLogoKind.HTTP3 -> Icons.Rounded.Speed to Color(0xFF35C98A)
         BrandLogoKind.WARP_DIRECT -> Icons.Rounded.Cloud to Color(0xFFF97316)
     }
-    val transition = rememberInfiniteTransition(label = "deskBrandLogoPulse")
-    val pulse by transition.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.07f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "pulse",
-    )
+    val pulse = if (animate) {
+        val transition = rememberInfiniteTransition(label = "deskBrandLogoPulse")
+        transition.animateFloat(
+            initialValue = 0.94f,
+            targetValue = 1.07f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "pulse",
+        ).value
+    } else {
+        1f
+    }
     Box(
         modifier = modifier
             .size(size + 4.dp)

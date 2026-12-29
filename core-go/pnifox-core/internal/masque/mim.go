@@ -70,6 +70,10 @@ func DefaultMiMConfig(innerID *identity.Identity, outer *ManagedTunnel, endpoint
 			}
 			return &connectedPacketConn{conn: uConn, remote: remoteAddr}, nil
 		}
+	} else {
+		pktFn = func(_ context.Context, _ *net.UDPAddr) (net.PacketConn, error) {
+			return nil, errors.New("masque/mim: nil outer tunnel")
+		}
 	}
 	return Config{
 		Identity:         innerID,

@@ -41,6 +41,7 @@ data class ScenarioProfile(
     val recommendedSection: ActiveSectionEngine,
     val recommendedAetherPreset: OneTapPreset = OneTapPreset.WARP_TO_PSIPHON,
     val recommendedAetherProtocol: AetherProtocol = AetherProtocol.MASQUE,
+    val recommendedMasqueTransport: MasqueTransport = MasqueTransport.HTTP3,
     val recommendedGamingMode: GamingMode = GamingMode.DNS_ANTI_SANCTION,
     val recommendedDnsEngine: DnsEngineType = DnsEngineType.CUSTOM_DNSTT,
     val recommendedPsiphon: Boolean = false,

@@ -53,6 +53,7 @@
                 <data android:scheme="wireguard" />
                 <data android:scheme="sub" />
                 <data android:scheme="pnifox" />
+                <data android:scheme="aether" />
             </intent-filter>
         </activity>
 
@@ -66,6 +67,10 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
+
+        <receiver
+            android:name="ir.pnifox.app.widget.PnifoxWidgetActionReceiver"
+            android:exported="false" />
 
         <receiver
             android:name="ir.pnifox.app.widget.AetherSectionWidgetProvider"

@@ -279,7 +279,7 @@ fun PnifoxSecondaryButton(
             containerColor = tint.copy(alpha = 0.08f),
             contentColor = if (accentTint != null) tint else MaterialTheme.colorScheme.onSurface,
         ),
-        modifier = modifier.heightIn(min = 46.dp),
+        modifier = modifier.heightIn(min = 48.dp),
     ) {
         if (icon != null) {
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(17.dp))
@@ -381,7 +381,7 @@ fun SpatialTechnicalValueRow(
     valueColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     val clipboard = LocalClipboardManager.current
-    var copied by remember { mutableStateOf(false) }
+    var copied by remember(value) { mutableStateOf(false) }
     LaunchedEffect(copied) {
         if (copied) {
             delay(1800L)
@@ -444,7 +444,7 @@ fun SpatialTechnicalValueRow(
                     ) {
                         Icon(
                             imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                            contentDescription = "Copy",
+                            contentDescription = null,
                             tint = if (copied) PnifoxSpatialTokens.Success else MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(14.dp),
                         )
@@ -526,11 +526,13 @@ fun QrCodeMatrixCanvas(
         Canvas(modifier = Modifier.fillMaxSize().padding(10.dp)) {
             val rows = matrix.size
             val cols = matrix.firstOrNull()?.size ?: return@Canvas
+            if (rows <= 0 || cols <= 0) return@Canvas
             val cellW = this.size.width / cols
             val cellH = this.size.height / rows
             for (y in 0 until rows) {
                 val row = matrix[y]
-                for (x in 0 until cols) {
+                val limitX = minOf(cols, row.size)
+                for (x in 0 until limitX) {
                     if (row[x]) {
                         drawRect(
                             color = Color(0xFF0A0D14),
@@ -569,7 +571,7 @@ fun <T> PnifoxDropdownField(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 46.dp)
+                .heightIn(min = 48.dp)
                 .semantics(mergeDescendants = true) { role = Role.DropdownList },
         ) {
             Row(
@@ -663,7 +665,7 @@ fun PnifoxInfoPopupButton(
         onClick = { open = true },
         shape = RoundedCornerShape(PnifoxRadius.sm),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
-        modifier = modifier.heightIn(min = 40.dp),
+        modifier = modifier.heightIn(min = 48.dp),
     ) {
         Icon(Icons.Rounded.Info, null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.width(5.dp))

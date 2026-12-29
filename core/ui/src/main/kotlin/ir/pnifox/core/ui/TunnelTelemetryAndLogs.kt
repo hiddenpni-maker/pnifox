@@ -356,6 +356,15 @@ fun LiveActivityLogPanel(
                     )
                 }
             } else {
+                val keyedRecent = remember(recent) {
+                    val counts = HashMap<String, Int>(recent.size)
+                    recent.map { entry ->
+                        val base = "${entry.timestamp}_${entry.tag}_${entry.message.hashCode()}"
+                        val occ = (counts[base] ?: 0) + 1
+                        counts[base] = occ
+                        "${base}#$occ" to entry
+                    }
+                }
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
@@ -364,9 +373,9 @@ fun LiveActivityLogPanel(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     itemsIndexed(
-                        items = recent,
-                        key = { idx, entry -> "${idx}_${entry.timestamp}_${entry.tag}_${entry.message.hashCode()}" },
-                    ) { _, entry ->
+                        items = keyedRecent,
+                        key = { _, (stableKey, _) -> stableKey },
+                    ) { _, (_, entry) ->
                         val msg = entry.message
                         val lineColor = when {
                             entry.level == LogLevel.ERROR -> PnifoxSpatialTokens.Error
@@ -424,6 +433,15 @@ fun CoreLogsModalSheet(
                     modifier = Modifier.padding(vertical = 20.dp),
                 )
             } else {
+                val keyedLogs = remember(logs) {
+                    val counts = HashMap<String, Int>(logs.size)
+                    logs.map { e ->
+                        val base = "${e.timestamp}-${e.tag}-${e.message.hashCode()}"
+                        val occ = (counts[base] ?: 0) + 1
+                        counts[base] = occ
+                        "${base}#$occ" to e
+                    }
+                }
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -431,9 +449,9 @@ fun CoreLogsModalSheet(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     itemsIndexed(
-                        items = logs,
-                        key = { idx, e -> "$idx-${e.timestamp}-${e.tag}-${e.message.hashCode()}" },
-                    ) { _, entry ->
+                        items = keyedLogs,
+                        key = { _, (stableKey, _) -> stableKey },
+                    ) { _, (_, entry) ->
                         val color = when (entry.level) {
                             LogLevel.ERROR -> PnifoxSpatialTokens.Error
                             LogLevel.WARN -> PnifoxSpatialTokens.Warning

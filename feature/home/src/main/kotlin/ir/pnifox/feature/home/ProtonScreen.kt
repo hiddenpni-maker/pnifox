@@ -144,6 +144,8 @@ class ProtonViewModel @Inject constructor(
         vpnController.sessionTxBytes,
     ) { rx, tx, sRx, sTx -> longArrayOf(rx, tx, sRx, sTx) }
 
+    private val cachedBins by lazy { binaryRegistry.inspectAll() }
+
     val uiState: StateFlow<ProtonUiState> = combine(
         prefs.appSettingsFlow,
         vpnController.tunnelState,
@@ -151,7 +153,7 @@ class ProtonViewModel @Inject constructor(
         auxFlow,
         logRingBuffer.logsFlow,
     ) { app, tunnel, traffic, aux, logList ->
-        val bins = binaryRegistry.inspectAll()
+        val bins = cachedBins
         val hasProton = bins.any { it.binary == NativeBinaryId.PROTON && it.isAvailable }
         val hasSingBox = bins.any { it.binary == NativeBinaryId.SING_BOX && it.isAvailable }
         val ok = when (app.effectiveProtonChain()) {

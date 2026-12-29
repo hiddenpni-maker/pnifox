@@ -6,6 +6,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -24,6 +25,7 @@ class LocalTcpLoadBalancer(
 ) {
     private val running = AtomicBoolean(false)
     private val rrIndex = AtomicInteger(0)
+    private val activeSockets = ConcurrentHashMap.newKeySet<Socket>()
     @Volatile
     private var serverSocket: ServerSocket? = null
     private val executor = Executors.newCachedThreadPool { r ->
@@ -59,21 +61,31 @@ class LocalTcpLoadBalancer(
     }
 
     private fun handleClient(client: Socket) {
-        val upstream = connectNextHealthyUpstream()
-        if (upstream == null) {
+        activeSockets.add(client)
+        var upstream: Socket? = null
+        try {
+            upstream = connectNextHealthyUpstream()
+            if (upstream == null || !running.get()) {
+                return
+            }
+            activeSockets.add(upstream)
+            runCatching {
+                client.tcpNoDelay = true
+                upstream.tcpNoDelay = true
+            }
+            val up = upstream
+            val t1 = executor.submit { pipe(client.getInputStream(), up.getOutputStream(), up) }
+            val t2 = executor.submit { pipe(up.getInputStream(), client.getOutputStream(), client) }
+            runCatching { t1.get() }
+            runCatching { t2.get() }
+        } finally {
+            activeSockets.remove(client)
             runCatching { client.close() }
-            return
+            upstream?.let { up ->
+                activeSockets.remove(up)
+                runCatching { up.close() }
+            }
         }
-        runCatching {
-            client.tcpNoDelay = true
-            upstream.tcpNoDelay = true
-        }
-        val t1 = executor.submit { pipe(client.getInputStream(), upstream.getOutputStream(), upstream) }
-        val t2 = executor.submit { pipe(upstream.getInputStream(), client.getOutputStream(), client) }
-        runCatching { t1.get() }
-        runCatching { t2.get() }
-        runCatching { client.close() }
-        runCatching { upstream.close() }
     }
 
     private fun connectNextHealthyUpstream(): Socket? {
@@ -114,6 +126,8 @@ class LocalTcpLoadBalancer(
         running.set(false)
         runCatching { serverSocket?.close() }
         serverSocket = null
+        activeSockets.forEach { sock -> runCatching { sock.close() } }
+        activeSockets.clear()
         runCatching { executor.shutdownNow() }
     }
 }

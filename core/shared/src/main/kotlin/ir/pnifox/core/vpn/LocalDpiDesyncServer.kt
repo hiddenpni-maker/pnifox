@@ -383,10 +383,11 @@ class LocalDpiDesyncServer(
     }
 
     private fun resolveViaDoh(domain: String): InetAddress? {
+        val encodedDomain = java.net.URLEncoder.encode(domain, "UTF-8")
         val endpoints = listOf(
-            "https://1.1.1.1/dns-query?name=$domain&type=A",
-            "https://8.8.8.8/resolve?name=$domain&type=A",
-            "https://1.0.0.1/dns-query?name=$domain&type=A",
+            "https://1.1.1.1/dns-query?name=$encodedDomain&type=A",
+            "https://8.8.8.8/resolve?name=$encodedDomain&type=A",
+            "https://1.0.0.1/dns-query?name=$encodedDomain&type=A",
         )
         for (url in endpoints) {
             val parsedUrl = url.toHttpUrlOrNull() ?: continue
@@ -419,7 +420,8 @@ class LocalDpiDesyncServer(
 
     private fun resolveViaUdp53(domain: String, dnsIp: String): InetAddress? = runCatching {
         val cleanDns = dnsIp.substringBefore(':').ifBlank { "1.1.1.1" }
-        val query = buildDnsARecordQuery(domain)
+        val txId = kotlin.random.Random.nextInt(1, 0xFFFF)
+        val query = buildDnsARecordQuery(domain, txId = txId)
         DatagramSocket().use { sock ->
             protectUdpSocket?.invoke(sock)
             sock.soTimeout = 1_500
@@ -427,7 +429,7 @@ class LocalDpiDesyncServer(
             val recv = ByteArray(512)
             val pkt = DatagramPacket(recv, recv.size)
             sock.receive(pkt)
-            val ip = extractFirstARecord(recv.copyOf(pkt.length)) ?: return@runCatching null
+            val ip = extractFirstARecord(recv.copyOf(pkt.length), expectedTxId = txId) ?: return@runCatching null
             if (isPoisonedIp(ip)) return@runCatching null
             InetAddress.getByName(ip)
         }
@@ -556,8 +558,12 @@ class LocalDpiDesyncServer(
             return out.toByteArray()
         }
 
-        internal fun extractFirstARecord(pkt: ByteArray): String? {
+        internal fun extractFirstARecord(pkt: ByteArray, expectedTxId: Int? = null): String? {
             if (pkt.size < 16) return null
+            if (expectedTxId != null) {
+                val respTxId = ((pkt[0].toInt() and 0xFF) shl 8) or (pkt[1].toInt() and 0xFF)
+                if (respTxId != (expectedTxId and 0xFFFF)) return null
+            }
             val qd = ((pkt[4].toInt() and 0xFF) shl 8) or (pkt[5].toInt() and 0xFF)
             val an = ((pkt[6].toInt() and 0xFF) shl 8) or (pkt[7].toInt() and 0xFF)
             var pos = 12

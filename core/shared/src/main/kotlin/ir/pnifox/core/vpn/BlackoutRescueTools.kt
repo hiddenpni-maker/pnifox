@@ -108,8 +108,9 @@ object SlipnetLinkParser {
     private fun parseQueryStyle(uri: String): SlipnetImportedConfig {
         val scheme = uri.substringBefore("://").lowercase()
         val afterScheme = uri.substringAfter("://")
-        val authority = afterScheme.substringBefore('?').trim()
-        val query = afterScheme.substringAfter('?', "")
+        val withoutFragment = afterScheme.substringBefore('#')
+        val authority = withoutFragment.substringBefore('?').trim()
+        val query = withoutFragment.substringAfter('?', "")
         val params = parseQueryParams(query)
 
         val ns = (params["ns"] ?: params["domain"] ?: params["nameserver"] ?: authority).trim()

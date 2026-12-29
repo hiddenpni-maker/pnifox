@@ -506,8 +506,19 @@ private fun WarpManualControls(
                 sniScanStatus = null
                 scope.launch {
                     val hostPort = settings.warpEndpoint.trim()
-                    val epIp = hostPort.substringBefore(":").takeIf { it.contains(".") }.orEmpty()
-                    val epPort = hostPort.substringAfter(":", "443").toIntOrNull() ?: 443
+                    val (epIp, epPort) = when {
+                        hostPort.startsWith("[") -> {
+                            val h = hostPort.substringAfter("[").substringBefore("]")
+                            val p = hostPort.substringAfter("]:", "443").toIntOrNull() ?: 443
+                            h to p
+                        }
+                        hostPort.indexOf(':') != -1 && hostPort.indexOf(':') == hostPort.lastIndexOf(':') -> {
+                            hostPort.substringBefore(':') to (hostPort.substringAfter(':', "443").toIntOrNull() ?: 443)
+                        }
+                        hostPort.contains(':') -> hostPort to 443
+                        hostPort.contains('.') -> hostPort to 443
+                        else -> "" to 443
+                    }
                     val results = MasqueSniScanner.scanBestSnis(
                         endpointIp = epIp,
                         endpointPort = epPort,

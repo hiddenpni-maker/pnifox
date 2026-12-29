@@ -45,7 +45,7 @@ class NativeBinaryRegistry @Inject constructor(
 
     fun inspectAll(): List<NativeBinaryStatus> {
         val dir = nativeDir
-        return NativeBinaryId.entries.filter { it != NativeBinaryId.DNSTT }.map { bin ->
+        return NativeBinaryId.entries.map { bin ->
             if (bin == NativeBinaryId.XRAY && isXrayAarAvailable()) {
                 NativeBinaryStatus(
                     binary = bin,
@@ -186,8 +186,15 @@ class NativeBinaryRegistry @Inject constructor(
                 ActiveSectionEngine.PNIFOX_CORE -> add(NativeBinaryId.PNIFOX_CORE)
                 ActiveSectionEngine.PROTON -> {
                     add(NativeBinaryId.PROTON)
-                    add(NativeBinaryId.PNIFOX_CORE)
                     add(NativeBinaryId.SING_BOX)
+                    when (appSettings.effectiveProtonChain()) {
+                        "warp" -> add(NativeBinaryId.PNIFOX_CORE)
+                        "direct" -> Unit
+                        else -> {
+                            add(NativeBinaryId.OPENRUNG)
+                            add(NativeBinaryId.XRAY)
+                        }
+                    }
                 }
                 ActiveSectionEngine.OPENRUNG -> {
                     add(NativeBinaryId.OPENRUNG)

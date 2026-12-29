@@ -65,8 +65,7 @@
         "openai.com",
         "oaistatic.com",
         "oaiusercontent.com",
-        "sora.com",
-        "challenges.cloudflare.com"
+        "sora.com"
       ],
       "probe": {
         "type": "http",

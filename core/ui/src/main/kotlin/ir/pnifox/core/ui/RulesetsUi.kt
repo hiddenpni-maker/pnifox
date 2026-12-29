@@ -177,7 +177,7 @@ fun RulesetsBottomSheet(
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close")
+                    Icon(Icons.Rounded.Close, contentDescription = tr("Close", "بستن"))
                 }
             }
             Spacer(Modifier.height(6.dp))

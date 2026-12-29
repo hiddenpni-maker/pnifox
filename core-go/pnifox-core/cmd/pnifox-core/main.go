@@ -280,7 +280,7 @@ func main() {
 			}
 			exName := strings.TrimSpace(parts[0])
 			exAddr := strings.TrimSpace(parts[1])
-			exAddrClean := strings.TrimPrefix(exAddr, "socks5://")
+			exAddrClean := strings.TrimPrefix(strings.TrimPrefix(exAddr, "socks5h://"), "socks5://")
 			addrCopy := exAddrClean
 			specs = append(specs, serviceprobe.ExitSpec{
 				Name: exName,
@@ -438,7 +438,7 @@ func main() {
 			fmt.Printf("  ip=%s  colo=%s  loc=%s  rtt=%dms\n", fIP, fColo, fLoc, fRTT.Milliseconds())
 		}
 
-	default:
+	case "proxy", "":
 		if *autoPilotOnStart {
 			diag := autopilot.ProbeNetwork(ctx, "162.159.198.1:443", *sni)
 			log.Printf("[+] Auto-Pilot Strategy: %s", diag.Strategy)
@@ -644,7 +644,17 @@ func main() {
 									Logf:           log.Printf,
 								})
 								if fbErr == nil {
+									if nativeMasquePtr.Load() != nil {
+										_ = fb.Close()
+										return
+									}
 									directFallbackPtr.Store(fb)
+									if nativeMasquePtr.Load() != nil {
+										if stale := directFallbackPtr.Swap(nil); stale != nil {
+											_ = stale.Close()
+										}
+										return
+									}
 									log.Printf("[+] Layer-3 Direct Psiphon CDN-fronting fallback ACTIVE (ISP MASQUE block bypassed)")
 								} else {
 									log.Printf("[-] Layer-3 Direct Psiphon fallback failed: %v", fbErr)
@@ -1007,6 +1017,14 @@ func main() {
 						if isStrictTarget || smartRouter.IsExplicitCleanExit(addr) {
 							return nil, fmt.Errorf("embedded foreign-IP exit failed (fail-closed, no WARP IR leak): %w", err)
 						}
+					} else if fb := directFallbackPtr.Load(); fb != nil {
+						if conn, err := fb.DialContext(dctx, "tcp", addr); err == nil {
+							cleanCount.Add(1)
+							return conn, nil
+						}
+						if isStrictTarget || smartRouter.IsExplicitCleanExit(addr) {
+							return nil, fmt.Errorf("direct Layer-3 foreign-IP fallback failed (fail-closed, no WARP IR leak)")
+						}
 					} else if isStrictTarget || smartRouter.IsExplicitCleanExit(addr) {
 						return nil, fmt.Errorf("embedded foreign-IP exit warming up (fail-closed, no WARP IR leak)")
 					}
@@ -1048,6 +1066,9 @@ func main() {
 
 		if ob := strings.TrimSpace(*operaBridgeBind); ob != "" {
 			apiUpstream := strings.TrimSpace(*operaApiSocks)
+			apiUpstream = strings.TrimPrefix(apiUpstream, "socks5h://")
+			apiUpstream = strings.TrimPrefix(apiUpstream, "socks5://")
+			apiUpstream = strings.TrimSuffix(apiUpstream, "/")
 			operaBridgeDial := func(dctx context.Context, network, addr string) (net.Conn, error) {
 				// opera-proxy chains -api-proxy (127.0.0.1:10826) through -proxy (this bridge) ONLY for SurfEasy API calls.
 				// Forward that exact loopback target directly to Psiphon (clean IP), and route ALL Opera data tunnels via WARP Fast Lane.
@@ -1123,6 +1144,8 @@ func main() {
 					log.Printf("[!] control API error on %s: %v", cb, err)
 				}
 			}()
+		} else if cb := strings.TrimSpace(*controlBind); cb != "" && spEngine == nil {
+			log.Printf("[!] control API disabled on %s (--service-probes-mode is off)", cb)
 		} else if cb := strings.TrimSpace(*controlBind); cb != "" && spEngine != nil && controlToken == "" {
 			log.Printf("[!] control API disabled on %s (missing PNIFOX_CONTROL_TOKEN / PNIFOX_SOCKS_PASS)", cb)
 		}
@@ -1185,5 +1208,8 @@ func main() {
 		if err != nil {
 			log.Fatalf("[-] socks5 server stopped: %v", err)
 		}
+
+	default:
+		log.Fatalf("[-] unknown --mode %q (expected proxy, autopilot, register, check, or scan)", *mode)
 	}
 }

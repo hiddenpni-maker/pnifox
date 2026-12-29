@@ -46,9 +46,14 @@ class TcpOnlySocks5Sanitizer(
 
     private val running = AtomicBoolean(false)
     private var serverSocket: ServerSocket? = null
-    private val executor: ExecutorService = Executors.newCachedThreadPool { r ->
-        Thread(r, "pnifox-socks-router").apply { isDaemon = true }
-    }
+    private val executor: ExecutorService = java.util.concurrent.ThreadPoolExecutor(
+        4,
+        128,
+        30L,
+        java.util.concurrent.TimeUnit.SECONDS,
+        java.util.concurrent.SynchronousQueue(),
+        { r -> Thread(r, "pnifox-socks-router").apply { isDaemon = true } },
+    ).apply { allowCoreThreadTimeOut(true) }
 
     val blockedNonTcpCount = AtomicLong(0L)
     val forwardedTcpCount = AtomicLong(0L)

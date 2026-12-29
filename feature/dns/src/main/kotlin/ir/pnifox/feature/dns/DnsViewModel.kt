@@ -60,6 +60,7 @@ data class DnsUiState(
     val txSpeedBps: Long = 0L,
     val sessionRxBytes: Long = 0L,
     val sessionTxBytes: Long = 0L,
+    val localSocksPort: Int = 10820,
     val logs: List<LogEntry> = emptyList(),
 )
 
@@ -112,6 +113,7 @@ class DnsViewModel @Inject constructor(
         runtimeFlags,
         trafficFlow,
         logRingBuffer.logsFlow,
+        preferencesRepo.aetherSettingsFlow,
     ) { values ->
         val dns = values[0] as DnsTunnelSettings
         val app = values[1] as AppSettings
@@ -120,9 +122,11 @@ class DnsViewModel @Inject constructor(
         val traffic = values[4] as DnsTrafficTuple
         @Suppress("UNCHECKED_CAST")
         val logList = values[5] as List<LogEntry>
+        val aether = values[6] as ir.pnifox.core.model.AetherSettings
 
         DnsUiState(
             settings = dns,
+            localSocksPort = aether.localSocksPort,
             appSettings = app,
             presets = IranPresetsCatalog.dnsPresets,
             tunnelState = tunnel,
@@ -255,9 +259,20 @@ class DnsViewModel @Inject constructor(
             .removePrefix("tls://")
             .substringBefore('/')
             .trim()
-        val hostIp = cleaned.substringBefore(':').ifBlank { "1.1.1.1" }
         val defaultPort = if (settings.mode == DnsTunnelMode.DOT || settings.mode == DnsTunnelMode.PDOQ) 853 else 53
-        val port = cleaned.substringAfter(':', "").toIntOrNull()?.coerceIn(1, 65535) ?: defaultPort
+        val (parsedHost, parsedPort) = when {
+            cleaned.startsWith("[") -> {
+                val h = cleaned.substringAfter("[").substringBefore("]")
+                val p = cleaned.substringAfter("]:", "").toIntOrNull()
+                h to p
+            }
+            cleaned.indexOf(':') != -1 && cleaned.indexOf(':') == cleaned.lastIndexOf(':') -> {
+                cleaned.substringBefore(':') to cleaned.substringAfter(':').toIntOrNull()
+            }
+            else -> cleaned to null
+        }
+        val hostIp = parsedHost.ifBlank { "1.1.1.1" }
+        val port = parsedPort?.coerceIn(1, 65535) ?: defaultPort
 
         val nameserver = settings.nameserver.trim()
         viewModelScope.launch {
@@ -272,7 +287,8 @@ class DnsViewModel @Inject constructor(
             val aOut = withContext(Dispatchers.IO) {
                 when (settings.mode) {
                     DnsTunnelMode.DOH -> {
-                        val dohUrl = if (rawResolver.startsWith("http", ignoreCase = true)) rawResolver else "https://$hostIp/dns-query"
+                        val urlHost = if (hostIp.contains(':') && !hostIp.startsWith("[")) "[$hostIp]" else hostIp
+                        val dohUrl = if (rawResolver.startsWith("http", ignoreCase = true)) rawResolver else "https://$urlHost/dns-query"
                         DnsWireCodec.probeDohWire(dohUrl, "cloudflare.com", DnsWireCodec.QTYPE_A, timeoutMs = 3500)
                     }
                     DnsTunnelMode.DOT, DnsTunnelMode.PDOQ -> {
@@ -480,7 +496,23 @@ class DnsViewModel @Inject constructor(
                         { it.lastPingMs ?: Int.MAX_VALUE },
                     ),
                 )
-                preferencesRepo.updateDnsSettings { dns -> dns.copy(telegramProxies = probed) }
+                val probedByKey = probed.associateBy { "${it.server}:${it.port}:${it.secret}" }
+                preferencesRepo.updateDnsSettings { dns ->
+                    val merged = dns.telegramProxies.map { cur ->
+                        val hit = probedByKey["${cur.server}:${cur.port}:${cur.secret}"]
+                        if (hit != null) {
+                            cur.copy(isReachable = hit.isReachable, lastPingMs = hit.lastPingMs)
+                        } else {
+                            cur
+                        }
+                    }.sortedWith(
+                        compareBy<TelegramProxyEntry>(
+                            { it.isReachable != true },
+                            { it.lastPingMs ?: Int.MAX_VALUE },
+                        ),
+                    )
+                    dns.copy(telegramProxies = merged)
+                }
             } finally {
                 runtimeFlags.update { it.copy(isProbingTelegramProxies = false) }
             }

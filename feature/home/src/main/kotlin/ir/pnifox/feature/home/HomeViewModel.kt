@@ -57,6 +57,11 @@ data class HomeUiState(
     val isRegisteringKeys: Boolean = false,
     val isTestingPing: Boolean = false,
     val isFetchingEch: Boolean = false,
+    val isScanningCdnEdges: Boolean = false,
+    val isScanningAkamai: Boolean = false,
+    val isScanningMasqueSni: Boolean = false,
+    val masqueSniStatusMsg: String? = null,
+    val masqueSniResults: List<ir.pnifox.core.vpn.MasqueSniProbeResult> = emptyList(),
     val selectedScenario: ScenarioGoalId? = null,
     val keyActionMessage: String? = null,
     val rxSpeedBps: Long = 0L,
@@ -71,6 +76,11 @@ private data class AetherRuntimeTuple(
     val isRegisteringKeys: Boolean = false,
     val isTestingPing: Boolean = false,
     val isFetchingEch: Boolean = false,
+    val isScanningCdnEdges: Boolean = false,
+    val isScanningAkamai: Boolean = false,
+    val isScanningMasqueSni: Boolean = false,
+    val masqueSniStatusMsg: String? = null,
+    val masqueSniResults: List<ir.pnifox.core.vpn.MasqueSniProbeResult> = emptyList(),
     val keyActionMessage: String? = null,
     val identities: AetherIdentityFilesState = AetherIdentityFilesState(false, false, false),
 )
@@ -136,6 +146,11 @@ class HomeViewModel @Inject constructor(
             isRegisteringKeys = rt.isRegisteringKeys,
             isTestingPing = rt.isTestingPing,
             isFetchingEch = rt.isFetchingEch,
+            isScanningCdnEdges = rt.isScanningCdnEdges,
+            isScanningAkamai = rt.isScanningAkamai,
+            isScanningMasqueSni = rt.isScanningMasqueSni,
+            masqueSniStatusMsg = rt.masqueSniStatusMsg,
+            masqueSniResults = rt.masqueSniResults,
             selectedScenario = scenario,
             keyActionMessage = rt.keyActionMessage,
             rxSpeedBps = traffic.rxSpeedBps,
@@ -218,21 +233,51 @@ class HomeViewModel @Inject constructor(
                 )
             } else {
                 // Fallback direct WARP registration via Cloudflare API
-                warpKeyClient.registerFreshKey(
-                    protocolTag = target.name,
-                    primaryHost = aether.warpApiPrimaryHost,
-                    fallbackHost = aether.warpApiFallbackHost,
-                ).onSuccess { key ->
-                    dataRepo.saveWarpKey(key)
-                    preferencesRepo.updateAetherSettings { it.copy(masqueAccountRegistered = true) }
+                val fallbackTags = if (target == AetherIdentityTarget.ALL) {
+                    listOf("MASQUE", "WIREGUARD")
+                } else {
+                    listOf(target.name)
+                }
+                var savedCount = 0
+                var masqueOk = false
+                var wgOk = false
+                var goolOk = false
+                var lastDevice = ""
+                var lastErr: String? = null
+                for (tag in fallbackTags) {
+                    warpKeyClient.registerFreshKey(
+                        protocolTag = tag,
+                        primaryHost = aether.warpApiPrimaryHost,
+                        fallbackHost = aether.warpApiFallbackHost,
+                    ).onSuccess { key ->
+                        dataRepo.saveWarpKey(key)
+                        savedCount++
+                        lastDevice = key.deviceId.take(8)
+                        when (tag.uppercase()) {
+                            "WIREGUARD" -> wgOk = true
+                            "GOOL" -> goolOk = true
+                            else -> masqueOk = true
+                        }
+                    }.onFailure { err ->
+                        lastErr = err.message
+                    }
+                }
+                if (savedCount > 0) {
+                    preferencesRepo.updateAetherSettings { cur ->
+                        cur.copy(
+                            masqueAccountRegistered = cur.masqueAccountRegistered || masqueOk,
+                            wgAccountRegistered = cur.wgAccountRegistered || wgOk,
+                            goolAccountRegistered = cur.goolAccountRegistered || goolOk,
+                        )
+                    }
                     aetherRuntime.value = aetherRuntime.value.copy(
                         isRegisteringKeys = false,
-                        keyActionMessage = "API fallback registered key (${key.deviceId.take(8)}).",
+                        keyActionMessage = "API fallback key(s) saved ($savedCount, $lastDevice); native libaether.so registration still required if .toml is missing.",
                     )
-                }.onFailure { err ->
+                } else {
                     aetherRuntime.value = aetherRuntime.value.copy(
                         isRegisteringKeys = false,
-                        keyActionMessage = "Key generation failed: ${nativeRes.exceptionOrNull()?.message ?: err.message}",
+                        keyActionMessage = "Key generation failed: ${nativeRes.exceptionOrNull()?.message ?: lastErr}",
                     )
                 }
             }
@@ -348,7 +393,7 @@ class HomeViewModel @Inject constructor(
     }
 
     fun testAndSortPsiphonCdnEdges() {
-        if (aetherRuntime.value.isFetchingEch) return
+        if (aetherRuntime.value.isScanningCdnEdges || aetherRuntime.value.isScanningAkamai) return
         val aether = uiState.value.aetherSettings
         val tokens = aether.psiphonCdnFrontingIps
             .split(',', ';', '\n', '\r', '\t', ' ')
@@ -360,7 +405,7 @@ class HomeViewModel @Inject constructor(
         }
         viewModelScope.launch {
             aetherRuntime.value = aetherRuntime.value.copy(
-                isFetchingEch = true,
+                isScanningCdnEdges = true,
                 keyActionMessage = "تست واقعی TCP + TLS + SNI روی ${tokens.size} آی‌پی/رنج...",
             )
             try {
@@ -393,17 +438,17 @@ class HomeViewModel @Inject constructor(
                     )
                 }
             } finally {
-                aetherRuntime.value = aetherRuntime.value.copy(isFetchingEch = false)
+                aetherRuntime.value = aetherRuntime.value.copy(isScanningCdnEdges = false)
             }
         }
     }
 
     fun deepScanAkamaiForModem() {
-        if (aetherRuntime.value.isFetchingEch) return
+        if (aetherRuntime.value.isScanningAkamai || aetherRuntime.value.isScanningCdnEdges) return
         val aether = uiState.value.aetherSettings
         viewModelScope.launch {
             aetherRuntime.value = aetherRuntime.value.copy(
-                isFetchingEch = true,
+                isScanningAkamai = true,
                 keyActionMessage = "در حال اسکن ۲۲۰۰+ رنج Akamai و تست TLS/SNI برای مودم و نت ملی...",
             )
             try {
@@ -450,7 +495,47 @@ class HomeViewModel @Inject constructor(
                     )
                 }
             } finally {
-                aetherRuntime.value = aetherRuntime.value.copy(isFetchingEch = false)
+                aetherRuntime.value = aetherRuntime.value.copy(isScanningAkamai = false)
+            }
+        }
+    }
+
+    fun scanBestMasqueSnis() {
+        if (aetherRuntime.value.isScanningMasqueSni) return
+        val aether = uiState.value.aetherSettings
+        viewModelScope.launch {
+            aetherRuntime.value = aetherRuntime.value.copy(
+                isScanningMasqueSni = true,
+                masqueSniStatusMsg = null,
+            )
+            try {
+                val targetIp = aether.endpointIp.ifBlank { aether.lastScannedEndpointIp }
+                val results = ir.pnifox.core.vpn.MasqueSniScanner.scanBestSnis(
+                    endpointIp = targetIp,
+                    endpointPort = aether.endpointPort,
+                    currentSni = aether.sni,
+                )
+                val best = results.firstOrNull { it.reachable }
+                if (best != null) {
+                    preferencesRepo.updateAetherSettings { it.copy(sni = best.sni) }
+                    aetherRuntime.value = aetherRuntime.value.copy(
+                        masqueSniResults = results,
+                        masqueSniStatusMsg = "${best.sni} (${best.latencyMs}ms)",
+                    )
+                } else {
+                    aetherRuntime.value = aetherRuntime.value.copy(
+                        masqueSniResults = results,
+                        masqueSniStatusMsg = "BLOCKED",
+                    )
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                aetherRuntime.value = aetherRuntime.value.copy(
+                    masqueSniStatusMsg = t.message ?: "Scan error",
+                )
+            } finally {
+                aetherRuntime.value = aetherRuntime.value.copy(isScanningMasqueSni = false)
             }
         }
     }
@@ -642,7 +727,7 @@ class HomeViewModel @Inject constructor(
             preferencesRepo.updateAetherSettings {
                 it.copy(
                     protocol = profile.recommendedAetherProtocol,
-                    masqueTransport = MasqueTransport.HTTP3,
+                    masqueTransport = profile.recommendedMasqueTransport,
                     psiphonEnabled = profile.recommendedPsiphon,
                     psiphonMode = profile.recommendedPsiphonMode ?: it.psiphonMode,
                     psiphonCdnSets = if (profile.recommendedPsiphonMode == PsiphonChainMode.STANDALONE_CDN && it.psiphonCdnSets.isBlank()) {

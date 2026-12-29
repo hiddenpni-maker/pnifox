@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   test-and-build-android:
@@ -197,7 +197,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          powershell -ExecutionPolicy Bypass -File scripts/fetch-windows-cores.ps1
+          ./scripts/fetch-windows-cores.ps1
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -300,7 +300,9 @@ jobs:
             exit 1
           fi
           chmod +x "$APP_DIR/bin/"* 2>/dev/null || true
-          find "$APP_DIR/lib/app/resources" -maxdepth 2 -type f ! -name "*.dat" ! -name "*.json" ! -name "*.txt" ! -name "*.gs" ! -name "*.js" ! -name "*.pem" -exec chmod +x {} + 2>/dev/null || true
+          if [ -d "$APP_DIR/lib/app/resources/cores" ]; then
+            find "$APP_DIR/lib/app/resources/cores" -maxdepth 1 -type f ! -name "*.dat" ! -name "*.json" ! -name "*.txt" ! -name "*.gs" ! -name "*.js" ! -name "*.pem" ! -name "*.png" ! -name "*.ico" ! -name "*.xml" ! -name "*.crt" -exec chmod +x {} + 2>/dev/null || true
+          fi
           tar -czf release-linux/pnifox-linux-x64-portable.tar.gz -C "$(dirname "$APP_DIR")" "$(basename "$APP_DIR")"
           (cd release-linux && sha256sum pnifox-linux-x64.deb pnifox-linux-x64-portable.tar.gz > SHA256SUMS-linux.txt)
           ls -lh release-linux/
@@ -333,6 +335,8 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [ test-and-build-android, test-and-build-windows, test-and-build-linux ]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     timeout-minutes: 15
 
     steps:

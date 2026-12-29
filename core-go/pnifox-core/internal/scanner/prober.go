@@ -170,6 +170,7 @@ func ProbeTLS(ctx context.Context, ip string, port int, sni string, timeout time
 		NextProtos:         []string{"h2", "http/1.1"},
 		MinVersion:         tls.VersionTLS12,
 	})
+	defer tlsConn.Close()
 	if err := tlsConn.HandshakeContext(ctx); err != nil {
 		return Candidate{}, false
 	}

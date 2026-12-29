@@ -96,7 +96,13 @@ object EchBootstrapResolver {
         // Stage 3: Clean UDP/53 wire TYPE=65 query
         val udpResolvers = buildList {
             if (customDohOrDns.isNotBlank() && !customDohOrDns.startsWith("https://")) {
-                add(customDohOrDns.substringBefore(':').trim())
+                val trimmed = customDohOrDns.trim()
+                val host = when {
+                    trimmed.startsWith("[") -> trimmed.substringAfter("[").substringBefore("]")
+                    trimmed.indexOf(':') != -1 && trimmed.indexOf(':') == trimmed.lastIndexOf(':') -> trimmed.substringBefore(':')
+                    else -> trimmed
+                }.trim()
+                if (host.isNotBlank()) add(host)
             }
             add("1.1.1.1")
             add("9.9.9.9")
@@ -117,7 +123,8 @@ object EchBootstrapResolver {
 
     private fun fetchViaDoh(dohUrl: String, domain: String): String? = runCatching {
         val sep = if ('?' in dohUrl) "&" else "?"
-        val url = "${dohUrl.trimEnd('/')}${sep}name=$domain&type=65"
+        val encodedDomain = java.net.URLEncoder.encode(domain, "UTF-8")
+        val url = "${dohUrl.trimEnd('/')}${sep}name=$encodedDomain&type=65"
         val req = Request.Builder().url(url).header("Accept", "application/dns-json").build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return@use null
@@ -176,7 +183,7 @@ object EchBootstrapResolver {
             if (ans["type"]?.jsonPrimitive?.intOrNull != 65) continue
             val data = ans["data"]?.jsonPrimitive?.content?.trim().orEmpty()
             // Text format from Cloudflare/Google DoH: `1 . alpn="h2,h3" ipv4hint=... ech=<base64>`
-            val match = Regex("""\bech=([A-Za-z0-9+/=_-]{16,})""").find(data)
+            val match = Regex("""\bech="?([A-Za-z0-9+/=_-]{16,})"?""").find(data)
             if (match != null) {
                 return match.groupValues[1].trim('"', ' ')
             }

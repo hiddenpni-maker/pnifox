@@ -11,7 +11,7 @@ object DiagnosticReportBuilder {
 
     private val bearerRegex = Regex("""(?i)\b((?:Bearer|Basic)\s+)[A-Za-z0-9._\-+/=]+""")
     private val keyValueRegex = Regex(
-        """(?i)("?(?:secret|auth_?key|private_?key|ssh_?password|socks_?pass|x-local-token|password|token|apiRelay|clipboard)"?\s*[:=]\s*"?)([^\s"',}]+)""",
+        """(?i)("?(?:secret|auth_?key|private_?key|preshared_?key|api_?key|access_?token|refresh_?token|client_?secret|ssh_?password|socks_?pass|x-local-token|x-auth-token|authorization|set-cookie|cookie|passphrase|jwt|password|token|apiRelay|clipboard)"?\s*[:=]\s*"?)([^\s"',}]+)""",
     )
     private val userInfoUriRegex = Regex("""([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s@]+)@""")
 
@@ -39,7 +39,7 @@ object DiagnosticReportBuilder {
         appendLine("- Connection Mode: ${appSettings.connectionMode.name} | Tunnel State: ${describeTunnelState(tunnelState)}")
         appendLine("- Routing: bypassIran=${appSettings.bypassIranEnabled}, bypassLan=${appSettings.bypassPrivateLanEnabled}, blockAds=${appSettings.blockAdsEnabled}, allowLan=${appSettings.allowLan}")
         extraFields.forEach { (k, v) ->
-            appendLine("- $k: $v")
+            appendLine("- ${sanitizeText(k)}: ${sanitizeText(v)}")
         }
         val readyBins = binaryStatuses.filter { it.second }.joinToString(", ") { it.first }
         val missingBins = binaryStatuses.filterNot { it.second }.joinToString(", ") { it.first }

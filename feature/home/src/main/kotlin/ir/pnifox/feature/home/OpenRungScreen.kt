@@ -123,6 +123,8 @@ class OpenRungViewModel @Inject constructor(
         vpnController.sessionTxBytes,
     ) { rx, tx, sRx, sTx -> longArrayOf(rx, tx, sRx, sTx) }
 
+    private val cachedBins by lazy { binaryRegistry.inspectAll() }
+
     val uiState: StateFlow<OpenRungUiState> = combine(
         prefs.appSettingsFlow,
         vpnController.tunnelState,
@@ -130,7 +132,7 @@ class OpenRungViewModel @Inject constructor(
         auxFlow,
         logRingBuffer.logsFlow,
     ) { app, tunnel, traffic, aux, logList ->
-        val bins = binaryRegistry.inspectAll()
+        val bins = cachedBins
         val bridgeOk = bins.firstOrNull { it.binary == NativeBinaryId.OPENRUNG }?.isAvailable ?: false
         val xrayOk = bins.firstOrNull { it.binary == NativeBinaryId.XRAY }?.isAvailable ?: false
         OpenRungUiState(

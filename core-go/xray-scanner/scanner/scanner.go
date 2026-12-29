@@ -137,7 +137,7 @@ func Run(ctx context.Context, cfg Config, hooks Hooks) (Summary, error) {
 	start := time.Now()
 	cfg.normalize()
 
-	pool, warnings := buildCandidatePool(cfg)
+	pool, warnings := buildCandidatePool(ctx, cfg)
 	for _, w := range warnings {
 		if hooks.OnInfo != nil {
 			hooks.OnInfo(w)
@@ -201,6 +201,7 @@ func Run(ctx context.Context, cfg Config, hooks Hooks) (Summary, error) {
 				Healthy:     true,
 				AntiDPIUsed: cfg.AntiDPI.Enabled,
 			})
+			healthyCnt.Add(1)
 		}
 	} else {
 		// Progress ticker
@@ -250,6 +251,7 @@ func Run(ctx context.Context, cfg Config, hooks Hooks) (Summary, error) {
 			}
 			t := jobSlice[idx]
 			idx++
+			inFlightCnt.Add(1)
 			return t, true
 		}
 
@@ -291,12 +293,11 @@ func Run(ctx context.Context, cfg Config, hooks Hooks) (Summary, error) {
 					}
 					if limiter != nil {
 						if err := limiter.Wait(ctx); err != nil {
+							inFlightCnt.Add(-1)
 							return
 						}
 					}
-					inFlightCnt.Add(1)
 					r := probeEndpoint(ctx, cfg, t.ip, t.port)
-					inFlightCnt.Add(-1)
 					testedCnt.Add(1)
 					if r.Healthy {
 						healthyCnt.Add(1)
@@ -304,6 +305,7 @@ func Run(ctx context.Context, cfg Config, hooks Hooks) (Summary, error) {
 					} else {
 						failedCnt.Add(1)
 					}
+					inFlightCnt.Add(-1)
 					resMu.Lock()
 					results = append(results, r)
 					resMu.Unlock()
@@ -344,8 +346,8 @@ func Run(ctx context.Context, cfg Config, hooks Hooks) (Summary, error) {
 			r.DownloadMbps = mbps
 			if ok {
 				phase2Passed++
-				r.Score = computeScore(*r)
 			}
+			r.Score = computeScore(*r)
 			if hooks.OnResult != nil {
 				hooks.OnResult(*r)
 			}
@@ -366,9 +368,17 @@ func Run(ctx context.Context, cfg Config, hooks Hooks) (Summary, error) {
 	}, ctx.Err()
 }
 
-func buildCandidatePool(cfg Config) ([]netip.Addr, []string) {
+func buildCandidatePool(ctx context.Context, cfg Config) ([]netip.Addr, []string) {
 	if strings.TrimSpace(cfg.TargetsText) != "" {
-		return ParseTargets(cfg.TargetsText, cfg.DoHResolver, 512)
+		limit := cfg.Count
+		if limit <= 0 {
+			limit = 512
+		}
+		addrs, warnings := ParseTargetsContext(ctx, cfg.TargetsText, cfg.DoHResolver, limit)
+		if cfg.Count > 0 && len(addrs) > cfg.Count {
+			addrs = addrs[:cfg.Count]
+		}
+		return addrs, warnings
 	}
 	cidrs := cfg.CIDRs
 	if len(cidrs) == 0 {
@@ -462,29 +472,34 @@ func probeSingleAttempt(ctx context.Context, cfg Config, addr string) (int64, st
 	reqBuf.WriteString("GET " + path + " HTTP/1.1\r\n")
 	reqBuf.WriteString("Host: " + cfg.SNI + "\r\n")
 	reqBuf.WriteString("User-Agent: Mozilla/5.0 (Linux; Android 14) PNI-Scanner/1.0\r\n")
-	if cfg.RequireWS {
-		reqBuf.WriteString("Connection: Upgrade\r\n")
-		reqBuf.WriteString("Upgrade: websocket\r\n")
-		reqBuf.WriteString("Sec-WebSocket-Version: 13\r\n")
-		reqBuf.WriteString("Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n")
-		if cfg.WSPath != "" && cfg.Provider != ProviderCloudflare {
-			// Already queried path above; WS uses WSPath when not checking trace
-		}
-	} else {
-		reqBuf.WriteString("Connection: close\r\n")
-	}
+	reqBuf.WriteString("Connection: close\r\n")
 	reqBuf.WriteString("\r\n")
 
 	if _, err := tlsConn.Write([]byte(reqBuf.String())); err != nil {
 		return 0, "", "", "", false, err
 	}
 
-	buf := make([]byte, 4096)
-	n, err := tlsConn.Read(buf)
-	if err != nil && n == 0 {
-		return 0, "", "", "", false, err
+	var respBuf strings.Builder
+	tmp := make([]byte, 4096)
+	totalRead := 0
+	for totalRead < 16384 {
+		n, rErr := tlsConn.Read(tmp)
+		if n > 0 {
+			respBuf.Write(tmp[:n])
+			totalRead += n
+		}
+		if rErr != nil {
+			if totalRead == 0 {
+				return 0, "", "", "", false, rErr
+			}
+			break
+		}
+		if totalRead >= 512 && (strings.Contains(respBuf.String(), "\r\n\r\n") || strings.Contains(respBuf.String(), "\n\n")) &&
+			(strings.Contains(respBuf.String(), "colo=") || strings.Contains(respBuf.String(), "cf-ray:") || totalRead >= 4096) {
+			break
+		}
 	}
-	respText := string(buf[:n])
+	respText := respBuf.String()
 	ms := time.Since(start).Milliseconds()
 
 	// Must look like genuine HTTP response (not TCP RST / empty / ISP captive HTML)
@@ -529,8 +544,8 @@ func testWebSocketUpgrade(ctx context.Context, cfg Config, addr string) bool {
 	buf := make([]byte, 1024)
 	n, _ := tlsConn.Read(buf)
 	head := string(buf[:n])
-	// 101 Switching Protocols or CDN worker 400/404 WS upgrade rejection proves path reached edge proxy
-	return strings.Contains(head, "101 ") || strings.Contains(head, "cloudflare") || strings.Contains(head, "Akamai")
+	statusLine := strings.TrimRight(strings.SplitN(head, "\n", 2)[0], "\r")
+	return strings.HasPrefix(statusLine, "HTTP/1.1 101") || strings.HasPrefix(statusLine, "HTTP/1.0 101")
 }
 
 func parseCDNResponse(provider Provider, resp string) (colo, country, cdnHdr string) {
@@ -657,7 +672,14 @@ func buildEphemeralXrayConfig(shareLink, ip string, port int, antiDPI AntiDPICon
 		if sni == "" {
 			sni = host
 		}
-		outbound = buildXrayOutbound("vless", ip, port, u.User.Username(), "", q.Get("security"), sni, q.Get("fp"), q.Get("type"), host, q.Get("path"), q.Get("alpn"), antiDPI)
+		grpcPath := q.Get("path")
+		if svc := q.Get("serviceName"); svc != "" {
+			grpcPath = svc
+		}
+		if u.User == nil || u.User.Username() == "" {
+			return "", fmt.Errorf("vless share link missing uuid")
+		}
+		outbound = buildXrayOutbound("vless", ip, port, u.User.Username(), "", q.Get("security"), sni, q.Get("fp"), q.Get("type"), host, grpcPath, q.Get("alpn"), q.Get("pbk"), q.Get("sid"), q.Get("spx"), antiDPI)
 	case strings.HasPrefix(link, "trojan://"):
 		u, err := url.Parse(link)
 		if err != nil {
@@ -672,22 +694,45 @@ func buildEphemeralXrayConfig(shareLink, ip string, port int, antiDPI AntiDPICon
 		if sni == "" {
 			sni = host
 		}
-		outbound = buildXrayOutbound("trojan", ip, port, "", u.User.Username(), q.Get("security"), sni, q.Get("fp"), q.Get("type"), host, q.Get("path"), q.Get("alpn"), antiDPI)
+		grpcPath := q.Get("path")
+		if svc := q.Get("serviceName"); svc != "" {
+			grpcPath = svc
+		}
+		if u.User == nil || u.User.Username() == "" {
+			return "", fmt.Errorf("trojan share link missing password")
+		}
+		outbound = buildXrayOutbound("trojan", ip, port, "", u.User.Username(), q.Get("security"), sni, q.Get("fp"), q.Get("type"), host, grpcPath, q.Get("alpn"), q.Get("pbk"), q.Get("sid"), q.Get("spx"), antiDPI)
 	case strings.HasPrefix(link, "vmess://"):
 		rawB64 := strings.TrimPrefix(link, "vmess://")
+		if hashIdx := strings.IndexByte(rawB64, '#'); hashIdx >= 0 {
+			rawB64 = rawB64[:hashIdx]
+		}
+		rawB64 = strings.TrimSpace(rawB64)
 		decoded, err := base64.StdEncoding.DecodeString(padB64(rawB64))
 		if err != nil {
 			decoded, err = base64.RawStdEncoding.DecodeString(rawB64)
-			if err != nil {
-				return "", err
-			}
+		}
+		if err != nil {
+			decoded, err = base64.URLEncoding.DecodeString(padB64(rawB64))
+		}
+		if err != nil {
+			decoded, err = base64.RawURLEncoding.DecodeString(rawB64)
+		}
+		if err != nil {
+			return "", err
 		}
 		var vm map[string]any
 		if err := json.Unmarshal(decoded, &vm); err != nil {
 			return "", err
 		}
 		uuid, _ := vm["id"].(string)
-		sec, _ := vm["tls"].(string)
+		rawTls, _ := vm["tls"].(string)
+		sec := strings.ToLower(strings.TrimSpace(rawTls))
+		if sec == "" || sec == "false" {
+			sec = "none"
+		} else if sec == "true" {
+			sec = "tls"
+		}
 		sni, _ := vm["sni"].(string)
 		host, _ := vm["host"].(string)
 		if sni == "" {
@@ -697,7 +742,7 @@ func buildEphemeralXrayConfig(shareLink, ip string, port int, antiDPI AntiDPICon
 		path, _ := vm["path"].(string)
 		fp, _ := vm["fp"].(string)
 		alpn, _ := vm["alpn"].(string)
-		outbound = buildXrayOutbound("vmess", ip, port, uuid, "", sec, sni, fp, netType, host, path, alpn, antiDPI)
+		outbound = buildXrayOutbound("vmess", ip, port, uuid, "", sec, sni, fp, netType, host, path, alpn, "", "", "", antiDPI)
 	default:
 		return "", fmt.Errorf("unsupported share link for Phase-2 validation")
 	}
@@ -723,7 +768,7 @@ func buildEphemeralXrayConfig(shareLink, ip string, port int, antiDPI AntiDPICon
 	return string(raw), err
 }
 
-func buildXrayOutbound(proto, ip string, port int, uuid, pass, security, sni, fp, netType, host, path, alpn string, antiDPI AntiDPIConfig) map[string]any {
+func buildXrayOutbound(proto, ip string, port int, uuid, pass, security, sni, fp, netType, host, path, alpn, pbk, sid, spx string, antiDPI AntiDPIConfig) map[string]any {
 	if netType == "" {
 		netType = "ws"
 	}
@@ -751,6 +796,23 @@ func buildXrayOutbound(proto, ip string, port int, uuid, pass, security, sni, fp
 			tlsSet["alpn"] = strings.Split(alpn, ",")
 		}
 		stream["tlsSettings"] = tlsSet
+	} else if security == "reality" {
+		rSet := map[string]any{
+			"serverName": sni,
+			"publicKey":  pbk,
+		}
+		if fp != "" {
+			rSet["fingerprint"] = fp
+		} else {
+			rSet["fingerprint"] = "chrome"
+		}
+		if sid != "" {
+			rSet["shortId"] = sid
+		}
+		if spx != "" {
+			rSet["spiderX"] = spx
+		}
+		stream["realitySettings"] = rSet
 	}
 	if netType == "ws" {
 		ws := map[string]any{"path": path}

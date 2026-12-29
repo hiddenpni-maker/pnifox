@@ -57,7 +57,7 @@ func TestRewriteAndExport(t *testing.T) {
 	}
 
 	clashOut, err := Export(results, "clash", base)
-	if err != nil || !strings.Contains(clashOut, "type: vless") {
+	if err != nil || !strings.Contains(clashOut, `type: "vless"`) {
 		t.Fatalf("unexpected clash export: %v %s", err, clashOut)
 	}
 }

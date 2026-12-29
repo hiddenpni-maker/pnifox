@@ -112,11 +112,21 @@ object ConfigBackupCodec {
 
     private fun sanitizeBundle(bundle: PnifoxBackupBundle): PnifoxBackupBundle {
         val cleanProfiles = bundle.profiles
-            .filter { it.address.isNotBlank() && it.port in 1..65535 }
+            .filter { p ->
+                val isRawJson = p.rawUri.trimStart().startsWith("{")
+                val isAether = p.protocol == ir.pnifox.core.model.ProxyProtocol.AETHER
+                isRawJson || isAether || (p.address.isNotBlank() && p.port in 1..65535)
+            }
             .map { p ->
                 if (p.id.isBlank()) p.copy(id = UUID.randomUUID().toString()) else p
             }
-            .distinctBy { "${it.address}:${it.port}:${it.protocol}:${it.secret}" }
+            .distinctBy { p ->
+                if (p.address.isNotBlank() && p.port in 1..65535) {
+                    "${p.address}:${p.port}:${p.protocol}:${p.secret}"
+                } else {
+                    "${p.protocol}:${p.rawUri.ifBlank { p.id }}"
+                }
+            }
         val cleanSubs = bundle.subscriptions
             .filter { it.url.startsWith("http://", ignoreCase = true) || it.url.startsWith("https://", ignoreCase = true) }
             .map { s ->

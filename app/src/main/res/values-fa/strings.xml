@@ -10,4 +10,6 @@
     <string name="widget_label_gaming">pnifox • گیمینگ و ضدتحریم</string>
     <string name="widget_label_mhr">pnifox • رله MHR</string>
     <string name="widget_label_dns">pnifox • تونل DNS</string>
+    <string name="widget_status_off_connect">خاموش • اتصال</string>
+    <string name="widget_status_indicator">وضعیت اتصال</string>
 </resources>

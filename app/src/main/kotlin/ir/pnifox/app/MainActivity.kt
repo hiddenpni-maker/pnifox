@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.service.quicksettings.TileService
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -330,18 +331,12 @@ class MainActivity : ComponentActivity() {
                     onStartOrInstallUpdate = { upd -> startInAppUpdate(upd) },
                     onOpenUpdateDetails = { showChangelogDialog = true },
                     onCancelOrDismissUpdate = {
-                        if (dlState is UpdateDownloadState.Downloading) {
-                            updateDownloadJob?.cancel()
-                            updateDownloadJob = null
-                            dlState = UpdateDownloadState.Idle
-                        } else {
-                            val tag = availableUpdate?.latestTag
-                            availableUpdate = null
-                            dlState = UpdateDownloadState.Idle
-                            if (!tag.isNullOrBlank()) {
-                                lifecycleScope.launch {
-                                    preferencesRepo.updateAppSettings { it.copy(lastDismissedUpdateTag = tag) }
-                                }
+                        val tag = availableUpdate?.latestTag
+                        availableUpdate = null
+                        dlState = UpdateDownloadState.Idle
+                        if (!tag.isNullOrBlank()) {
+                            lifecycleScope.launch {
+                                preferencesRepo.updateAppSettings { it.copy(lastDismissedUpdateTag = tag) }
                             }
                         }
                     },
@@ -475,14 +470,56 @@ class MainActivity : ComponentActivity() {
                     preferencesRepo.updateAppSettings { cur ->
                         cur.copy(activeProfileId = cur.activeProfileId ?: bundle.profiles.firstOrNull()?.id)
                     }
+                    Toast.makeText(
+                        this@MainActivity,
+                        "پشتیبان وارد شد (${bundle.profiles.size} سرور، ${bundle.subscriptions.size} اشتراک)",
+                        Toast.LENGTH_SHORT,
+                    ).show()
                 }
+            }.onFailure { err ->
+                Toast.makeText(
+                    this@MainActivity,
+                    "خطا در وارد کردن پشتیبان: ${err.message ?: "فرمت نامعتبر"}",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+            return
+        }
+        if (rawUri.startsWith("sub://http://", ignoreCase = true) || rawUri.startsWith("sub://https://", ignoreCase = true)) {
+            val subUrl = rawUri.substringAfter("sub://").substringBefore("#").trim()
+            val subName = rawUri.substringAfter("#", "").trim().ifBlank { "Imported Subscription" }
+            lifecycleScope.launch {
+                dataRepo.saveSubscription(
+                    ir.pnifox.core.model.SubscriptionGroup(
+                        id = java.util.UUID.randomUUID().toString(),
+                        name = subName,
+                        url = subUrl,
+                    ),
+                )
+                Toast.makeText(
+                    this@MainActivity,
+                    "اشتراک اضافه شد: $subName (از تب سرورها به‌روزرسانی کنید)",
+                    Toast.LENGTH_SHORT,
+                ).show()
             }
             return
         }
         val profiles = ShareLinkParser.parseBatch(rawUri)
-        if (profiles.isEmpty()) return
+        if (profiles.isEmpty()) {
+            Toast.makeText(
+                this@MainActivity,
+                "لینک ورودی قابل شناسایی نبود",
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
         lifecycleScope.launch {
             dataRepo.saveProfiles(profiles)
+            Toast.makeText(
+                this@MainActivity,
+                "${profiles.size} سرور با موفقیت وارد شد",
+                Toast.LENGTH_SHORT,
+            ).show()
         }
     }
 }

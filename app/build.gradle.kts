@@ -77,7 +77,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            val releaseSigning = signingConfigs.findByName("release")
+            if (releaseSigning == null && System.getenv("CI") == "true" && System.getenv("PNIFOX_ALLOW_DEBUG_RELEASE") != "true") {
+                throw GradleException("Release signing config is missing in CI. Configure ANDROID_KEYSTORE_PATH or set PNIFOX_ALLOW_DEBUG_RELEASE=true explicitly.")
+            }
+            signingConfig = releaseSigning ?: signingConfigs.getByName("debug")
         }
         debug {
             applicationIdSuffix = ".debug"

@@ -96,6 +96,12 @@ fun ProtonDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
     LaunchedEffect(Unit) {
         holder.refreshProtonStatus()
     }
+    LaunchedEffect(state.protonStatus.loggedIn) {
+        if (state.protonStatus.loggedIn) {
+            password = ""
+            totp = ""
+        }
+    }
 
     DesktopScrollableLazyColumn(
         modifier = Modifier.fillMaxSize(),

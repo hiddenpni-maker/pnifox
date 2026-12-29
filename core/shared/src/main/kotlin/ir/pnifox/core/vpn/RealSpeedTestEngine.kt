@@ -1,5 +1,6 @@
 package ir.pnifox.core.vpn
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -294,9 +295,9 @@ object RealSpeedTestEngine {
         val dns: Dns = object : Dns {
             override fun lookup(hostname: String): List<InetAddress> {
                 val addr = hostToSynthetic.computeIfAbsent(hostname) { host ->
-                    val id = seq.getAndIncrement()
-                    val third = ((id ushr 8) and 0xFF).coerceIn(0, 255)
-                    val fourth = (id and 0xFF).coerceIn(1, 254)
+                    val idx = (seq.getAndIncrement() - 1) and 0xFFFF
+                    val third = (idx / 254) and 0xFF
+                    val fourth = (idx % 254) + 1
                     val synthetic = InetAddress.getByAddress(host, byteArrayOf(127, 18, third.toByte(), fourth.toByte()))
                     syntheticToHost[synthetic.hostAddress] = host
                     synthetic
@@ -372,6 +373,7 @@ object RealSpeedTestEngine {
                     if (len <= 0) throw IOException("Invalid SOCKS5 domain reply len")
                     readExactBytes(ins, ByteArray(len + 2))
                 }
+                else -> throw IOException("Unsupported SOCKS5 ATYP: ${repHead[3].toInt() and 0xFF}")
             }
             super.setSoTimeout(savedSoTimeout)
         }
@@ -765,7 +767,7 @@ object RealSpeedTestEngine {
                                     }
                                 }
                                 true
-                            }.getOrDefault(false)
+                            }.onFailure { if (it is CancellationException) throw it }.getOrDefault(false)
                             if (!ok) delay(250L)
                         }
                     }
@@ -937,7 +939,7 @@ object RealSpeedTestEngine {
                                     check(resp.isSuccessful)
                                 }
                                 true
-                            }.getOrDefault(false)
+                            }.onFailure { if (it is CancellationException) throw it }.getOrDefault(false)
 
                             if (ok) {
                                 ulAckedBytes.addAndGet(chunkBytes)

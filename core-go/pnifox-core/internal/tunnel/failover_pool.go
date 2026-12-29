@@ -146,6 +146,8 @@ func (p *EndpointPool) RaceDial(
 	defer cancel()
 
 	var won atomic.Bool
+	var handoffMu sync.Mutex
+	var callerGone bool
 	ch := make(chan result, len(cands))
 	for i, ep := range cands {
 		delay := time.Duration(i) * p.staggerDelay
@@ -173,8 +175,11 @@ func (p *EndpointPool) RaceDial(
 				ch <- result{addr: target, err: errors.New("nil connection returned")}
 				return
 			}
-			// Atomic winner claim: guarantees at most ONE connection is delivered and all others are closed immediately.
-			if !won.CompareAndSwap(false, true) {
+			// Synchronized winner handoff: guarantees at most ONE connection is delivered
+			// and any winner racing with caller cancellation is closed cleanly.
+			handoffMu.Lock()
+			if callerGone || !won.CompareAndSwap(false, true) {
+				handoffMu.Unlock()
 				_ = conn.Close()
 				ch <- result{addr: target, err: context.Canceled}
 				return
@@ -182,6 +187,7 @@ func (p *EndpointPool) RaceDial(
 			cancel()
 			p.recordWinner(target)
 			ch <- result{conn: conn, addr: target, err: nil}
+			handoffMu.Unlock()
 		}(ep, delay)
 	}
 
@@ -189,7 +195,19 @@ func (p *EndpointPool) RaceDial(
 	for i := 0; i < len(cands); i++ {
 		select {
 		case <-ctx.Done():
-			return nil, "", ctx.Err()
+			handoffMu.Lock()
+			callerGone = true
+			for {
+				select {
+				case res := <-ch:
+					if res.conn != nil {
+						_ = res.conn.Close()
+					}
+				default:
+					handoffMu.Unlock()
+					return nil, "", ctx.Err()
+				}
+			}
 		case res := <-ch:
 			if res.err == nil && res.conn != nil {
 				return res.conn, res.addr, nil

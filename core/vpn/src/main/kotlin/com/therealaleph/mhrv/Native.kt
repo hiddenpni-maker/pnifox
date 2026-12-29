@@ -9,14 +9,20 @@ object Native {
     @Volatile
     private var loaded: Boolean = false
 
+    @Volatile
+    var lastLoadError: String? = null
+        private set
+
     @Synchronized
     fun ensureLoaded(): Boolean {
         if (loaded) return true
         return try {
             System.loadLibrary("mhrv_rs")
             loaded = true
+            lastLoadError = null
             true
-        } catch (_: UnsatisfiedLinkError) {
+        } catch (e: UnsatisfiedLinkError) {
+            lastLoadError = e.message ?: e.javaClass.simpleName
             false
         }
     }

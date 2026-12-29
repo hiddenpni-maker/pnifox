@@ -432,23 +432,27 @@ private fun DrawScope.drawSittingOrangeBody(cx: Float, cy: Float, wag: Float) {
     drawOval(color = FoxCream, topLeft = Offset(cx - h * 0.09f, cy + h * 0.09f), size = Size(h * 0.18f, h * 0.22f))
 }
 
+private val ReusableFoxEarPath = Path()
+
 private fun DrawScope.drawOrangeFoxHead(center: Offset, radius: Float, mood: Int, earTwitch: Float) {
     val earDrop = if (mood < 0) radius * 0.45f else 0f
-    val leftEar = Path().apply {
+    ReusableFoxEarPath.reset()
+    ReusableFoxEarPath.apply {
         moveTo(center.x - radius * 0.85f, center.y - radius * 0.15f + earDrop)
         lineTo(center.x - radius * 0.95f - earDrop * 0.4f, center.y - radius * 1.15f + earDrop + earTwitch)
         lineTo(center.x - radius * 0.18f, center.y - radius * 0.65f + earDrop * 0.3f)
         close()
     }
-    drawPath(leftEar, FoxOrangeDark)
+    drawPath(ReusableFoxEarPath, FoxOrangeDark)
 
-    val rightEar = Path().apply {
+    ReusableFoxEarPath.reset()
+    ReusableFoxEarPath.apply {
         moveTo(center.x + radius * 0.85f, center.y - radius * 0.15f + earDrop)
         lineTo(center.x + radius * 0.95f + earDrop * 0.4f, center.y - radius * 1.15f + earDrop - earTwitch)
         lineTo(center.x + radius * 0.18f, center.y - radius * 0.65f + earDrop * 0.3f)
         close()
     }
-    drawPath(rightEar, FoxOrangeDark)
+    drawPath(ReusableFoxEarPath, FoxOrangeDark)
 
     drawCircle(color = FoxOrangeFur, radius = radius, center = center)
     drawOval(color = FoxCream, topLeft = Offset(center.x - radius * 0.85f, center.y + radius * 0.05f), size = Size(radius * 0.72f, radius * 0.68f))

@@ -155,7 +155,8 @@ func (c *ProbeCatalog) MatchService(addr string) *ServiceRule {
 	if h, _, err := net.SplitHostPort(addr); err == nil {
 		host = h
 	}
-	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	host = strings.Trim(strings.TrimSpace(host), "[]")
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
 	if host == "" {
 		return nil
 	}

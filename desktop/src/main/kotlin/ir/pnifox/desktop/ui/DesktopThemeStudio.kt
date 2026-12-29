@@ -40,6 +40,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,7 +63,7 @@ fun DesktopThemeStudioSection(
     onUpdatePalette: (CustomThemePalette) -> Unit,
 ) {
     val isFa = LocalDesktopLanguage.current == AppLanguage.PERSIAN
-    var showCustomLayers by remember { mutableStateOf(palette.hasCustomOverrides) }
+    var showCustomLayers by remember(palette.hasCustomOverrides) { mutableStateOf(palette.hasCustomOverrides) }
 
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
@@ -160,16 +163,19 @@ fun DesktopThemeStudioSection(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AccentColorPref.entries.forEach { acc ->
                 val selected = accentColor == acc
+                val swatchColor = Color(acc.colorHex)
+                val checkTint = if (swatchColor.luminance() > 0.45f) Color(0xFF0F172A) else Color.White
                 Box(
                     modifier = Modifier
                         .size(30.dp)
                         .clip(CircleShape)
-                        .background(Color(acc.colorHex))
+                        .background(swatchColor)
                         .then(if (selected) Modifier.border(2.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
+                        .semantics { contentDescription = acc.name }
                         .clickable { onSelectAccent(acc) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (selected) Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    if (selected) Icon(Icons.Rounded.Check, null, tint = checkTint, modifier = Modifier.size(16.dp))
                 }
             }
         }

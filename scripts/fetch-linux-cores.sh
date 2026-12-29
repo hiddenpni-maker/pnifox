@@ -95,7 +95,7 @@ find "$TMP_DIR/aether_ext" -type f -name "lyrebird" -exec cp -f {} "$OUT_DIR/lyr
 echo "[2/7] Fetching Tor Linux Expert Bundle..."
 TOR_VER="$(curl -fsSL https://dist.torproject.org/torbrowser/ | grep -oE 'href="[0-9]+\.[0-9]+\.[0-9]+/"' | tr -d 'href="/' | sort -V | tail -1 || echo '16.0.3')"
 TOR_TAR="$TMP_DIR/tor-linux-$TOR_VER.tar.gz"
-download_if_missing "https://dist.torproject.org/torbrowser/$TOR_VER/tor-expert-bundle-linux-x86_64-$TOR_VER.tar.gz" "$TOR_TAR" || true
+download_if_missing "https://dist.torproject.org/torbrowser/$TOR_VER/tor-expert-bundle-linux-x86_64-$TOR_VER.tar.gz" "$TOR_TAR"
 if [ -f "$TOR_TAR" ]; then
   rm -rf "$TMP_DIR/tor_ext" && mkdir -p "$TMP_DIR/tor_ext"
   tar -xzf "$TOR_TAR" -C "$TMP_DIR/tor_ext"
@@ -152,7 +152,8 @@ if command -v go >/dev/null 2>&1; then
   fi
   (cd "$TMP_DIR/opera-proxy" && GOTOOLCHAIN=auto CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o "$OUT_DIR/opera-proxy" .)
 else
-  echo "WARN: Go not installed; skipping firefox-vpn-core build."
+  echo "ERROR: Go toolchain is required to build firefox-vpn-core and opera-proxy." >&2
+  exit 1
 fi
 
 if command -v go >/dev/null 2>&1 && [ -d "$ROOT_DIR/core-go/pnifox-core" ]; then
@@ -180,7 +181,7 @@ download_if_missing "https://github.com/Chocolate4U/Iran-v2ray-rules/releases/la
 download_if_missing "https://github.com/Chocolate4U/Iran-v2ray-rules/releases/latest/download/geosite.dat" "$ASSETS_OUT/geosite.dat"
 
 chmod +x "$OUT_DIR"/* 2>/dev/null || true
-for req_bin in aether xray sing-box; do
+for req_bin in aether xray sing-box pnifox-core openrung-bridge proton-bridge firefox-vpn-core opera-proxy tor mhrv-rs; do
   if [ ! -s "$OUT_DIR/$req_bin" ]; then
     echo "ERROR: Required Linux core missing or empty: $OUT_DIR/$req_bin" >&2
     exit 1

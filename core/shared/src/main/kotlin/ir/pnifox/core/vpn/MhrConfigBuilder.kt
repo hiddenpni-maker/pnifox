@@ -10,6 +10,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -89,7 +90,7 @@ object MhrConfigBuilder {
             MhrStatsSnapshot(
                 todayCalls = obj["today_calls"]?.jsonPrimitive?.longOrNull ?: 0L,
                 todayBytes = obj["today_bytes"]?.jsonPrimitive?.longOrNull ?: 0L,
-                todayKey = obj["today_key"]?.jsonPrimitive?.content.orEmpty(),
+                todayKey = obj["today_key"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 todayResetSecs = obj["today_reset_secs"]?.jsonPrimitive?.longOrNull ?: 0L,
             )
         }.getOrNull()
@@ -104,7 +105,7 @@ object MhrConfigBuilder {
                 ?: return MhrSniTestResult(host = host, ok = false, error = "Invalid JSON")
             val ok = obj["ok"]?.jsonPrimitive?.booleanOrNull ?: false
             val latencyMs = obj["latencyMs"]?.jsonPrimitive?.longOrNull ?: 0L
-            val err = obj["error"]?.jsonPrimitive?.content.orEmpty()
+            val err = obj["error"]?.jsonPrimitive?.contentOrNull.orEmpty()
             MhrSniTestResult(
                 host = host,
                 ok = ok,
@@ -118,7 +119,7 @@ object MhrConfigBuilder {
     }
 
     private const val AUTH_KEY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
-    private val authKeyLineRegex = Regex("""const\s+AUTH_KEY\s*=\s*["'][^"']*["']\s*;?""")
+    private val authKeyLineRegex = Regex("""(?:const|let|var)\s+AUTH_KEY\s*=\s*(?:"[^"]*"|'[^']*'|`[^`]*`)\s*;?""")
     private val unsafeKeyCharsRegex = Regex("[\"'\\\\\\r\\n\\t]")
 
     fun generateRandomAuthKey(length: Int = 24): String {

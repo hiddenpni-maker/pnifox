@@ -71,6 +71,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -284,10 +285,7 @@ fun HomeRoute(
             // Top Bar
             item {
                 AetherTopBar(
-                    connectionMode = state.appSettings.connectionMode,
-                    onSelectMode = viewModel::setConnectionMode,
                     onOpenTelegram = onOpenTelegram,
-                    onOpenStats = onNavigateStats,
                     onOpenGuide = { showGuideSheet = true },
                     onOpenLogs = { showLogsSheet = true },
                     onOpenSettings = onNavigateSettings,
@@ -441,14 +439,21 @@ fun HomeRoute(
                                     }
                                 }
                                 var aetherCopied by remember { mutableStateOf(false) }
+                                LaunchedEffect(aetherCopied) {
+                                    if (aetherCopied) {
+                                        kotlinx.coroutines.delay(2_000L)
+                                        aetherCopied = false
+                                    }
+                                }
                                 Surface(
                                     shape = RoundedCornerShape(999.dp),
                                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
                                     modifier = Modifier.clickable {
                                         val link = ShareLinkParser.encodeAetherShareUri(state.aetherSettings, state.appSettings)
-                                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(link))
-                                        aetherCopied = true
+                                        if (runCatching { clipboard.setText(androidx.compose.ui.text.AnnotatedString(link)) }.isSuccess) {
+                                            aetherCopied = true
+                                        }
                                     },
                                 ) {
                                     Row(
@@ -467,6 +472,12 @@ fun HomeRoute(
                                     }
                                 }
                                 var aetherSaved by remember { mutableStateOf(false) }
+                                LaunchedEffect(aetherSaved) {
+                                    if (aetherSaved) {
+                                        kotlinx.coroutines.delay(2_000L)
+                                        aetherSaved = false
+                                    }
+                                }
                                 Surface(
                                     shape = RoundedCornerShape(999.dp),
                                     color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f),
@@ -1371,6 +1382,9 @@ fun HomeRoute(
                                 Icon(if (expandStep3Advanced) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
                             }
 
+                            val sniScanning = state.isScanningMasqueSni
+                            val sniStatusMsg = state.masqueSniStatusMsg
+                            val sniResults = state.masqueSniResults
                             AnimatedVisibility(visible = expandStep3Advanced) {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
                                     PnifoxDropdownField(
@@ -1382,10 +1396,6 @@ fun HomeRoute(
                                         onSelect = { nz -> viewModel.updateAether { it.copy(noizeProfile = nz) } },
                                         modifier = Modifier.fillMaxWidth(),
                                     )
-                                    var sniScanning by remember { mutableStateOf(false) }
-                                    var sniStatusMsg by remember { mutableStateOf<String?>(null) }
-                                    var sniResults by remember { mutableStateOf<List<MasqueSniProbeResult>>(emptyList()) }
-                                    val sniScope = rememberCoroutineScope()
                                     OutlinedTextField(
                                         value = state.aetherSettings.sni,
                                         onValueChange = { v -> viewModel.updateAether { it.copy(sni = v) } },
@@ -1402,30 +1412,7 @@ fun HomeRoute(
                                         modifier = Modifier.fillMaxWidth(),
                                     )
                                     OutlinedButton(
-                                        onClick = {
-                                            if (sniScanning) return@OutlinedButton
-                                            sniScanning = true
-                                            sniStatusMsg = null
-                                            sniScope.launch {
-                                                val targetIp = state.aetherSettings.endpointIp.ifBlank {
-                                                    state.aetherSettings.lastScannedEndpointIp
-                                                }
-                                                val results = MasqueSniScanner.scanBestSnis(
-                                                    endpointIp = targetIp,
-                                                    endpointPort = state.aetherSettings.endpointPort,
-                                                    currentSni = state.aetherSettings.sni,
-                                                )
-                                                sniResults = results
-                                                val best = results.firstOrNull { it.reachable }
-                                                if (best != null) {
-                                                    viewModel.updateAether { it.copy(sni = best.sni) }
-                                                    sniStatusMsg = "${best.sni} (${best.latencyMs}ms)"
-                                                } else {
-                                                    sniStatusMsg = "BLOCKED"
-                                                }
-                                                sniScanning = false
-                                            }
-                                        },
+                                        onClick = viewModel::scanBestMasqueSnis,
                                         enabled = !sniScanning,
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.fillMaxWidth(),
@@ -1579,7 +1566,11 @@ fun HomeRoute(
     }
 
     if (showRulesetsSheet) {
-        val aetherActive = state.tunnelState is TunnelState.Connected || state.tunnelState is TunnelState.Connecting
+        val aetherActive = when (val ts = state.tunnelState) {
+            is TunnelState.Connected -> ts.section == ActiveSectionEngine.AETHER
+            is TunnelState.Connecting -> ts.section == ActiveSectionEngine.AETHER
+            else -> false
+        }
         RulesetsBottomSheet(
             appSettings = state.appSettings,
             onUpdateApp = viewModel::updateApp,
@@ -1613,10 +1604,7 @@ fun HomeRoute(
 
 @Composable
 private fun AetherTopBar(
-    connectionMode: ConnectionMode,
-    onSelectMode: (ConnectionMode) -> Unit,
     onOpenTelegram: () -> Unit,
-    onOpenStats: () -> Unit,
     onOpenGuide: () -> Unit,
     onOpenLogs: () -> Unit,
     onOpenSettings: () -> Unit,

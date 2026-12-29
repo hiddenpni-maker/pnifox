@@ -20,7 +20,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -101,7 +103,9 @@ class PniQsTileService : TileService() {
                 }
                 return@launch
             }
-            vpnController.connectOrToggle()
+            withContext(NonCancellable) {
+                vpnController.connectOrToggle()
+            }
         }
     }
 

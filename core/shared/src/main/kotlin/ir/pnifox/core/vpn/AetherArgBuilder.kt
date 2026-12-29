@@ -312,8 +312,8 @@ class AetherArgBuilder @Inject constructor() {
             aether.ipVersion == ir.pnifox.core.model.IpVersionMode.V6 ||
             aether.ipVersion == ir.pnifox.core.model.IpVersionMode.BOTH
         val resolvedIpVersion = when {
-            !forceFreshScan && manualIp.contains(':') -> "v6"
             wantsIpv6 && !hasGlobalIpv6 -> "v4"
+            !forceFreshScan && manualIp.contains(':') -> "v6"
             appSettings.ipv6Enabled && aether.ipVersion == ir.pnifox.core.model.IpVersionMode.V4 -> "both"
             else -> aether.ipVersion.cliValue
         }
@@ -331,7 +331,8 @@ class AetherArgBuilder @Inject constructor() {
             else -> rawCachedPort.coerceIn(1, 65535)
         }
         val cachedIp = manualIp
-        val shouldScanFresh = forceFreshScan || cachedIp.isBlank() || (isAutoCachedEndpoint && h2PortIncompatible)
+        val ipv6EndpointUnavailable = cachedIp.contains(':') && !hasGlobalIpv6
+        val shouldScanFresh = forceFreshScan || cachedIp.isBlank() || ipv6EndpointUnavailable || (isAutoCachedEndpoint && h2PortIncompatible)
         if (shouldScanFresh) {
             add("--scan")
             add(aether.scanMode.cliValue)

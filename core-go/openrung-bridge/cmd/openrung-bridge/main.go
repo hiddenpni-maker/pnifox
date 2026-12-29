@@ -125,7 +125,13 @@ func discoverBroker(ctx context.Context, client *brokerapi.Client, brokerOverrid
 			return fetch, candidates, nil
 		}
 		lastErr = err
-		time.Sleep(300 * time.Millisecond)
+		if attempt == 0 {
+			select {
+			case <-ctx.Done():
+				return brokerapi.Fetch{}, candidates, ctx.Err()
+			case <-time.After(300 * time.Millisecond):
+			}
+		}
 	}
 	return brokerapi.Fetch{}, candidates, lastErr
 }
@@ -150,6 +156,9 @@ func runList(args []string) error {
 		reqLimit = 20
 	}
 
+	if *timeoutSec <= 0 {
+		*timeoutSec = 30
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(*timeoutSec)*time.Second)
 	defer cancel()
 
@@ -262,7 +271,7 @@ func runList(args []string) error {
 			wg.Add(1)
 			go func(idx int, rel brokerapi.RelayDescriptor) {
 				defer wg.Done()
-				if ms := probeTCP(rel.PublicHost, rel.PublicPort, 3*time.Second); ms >= 0 {
+				if ms := probeTCP(ctx, rel.PublicHost, rel.PublicPort, 3*time.Second); ms >= 0 {
 					summaries[idx].LatencyMs = ms
 				}
 			}(i, relaysToUse[i])
@@ -449,9 +458,9 @@ func runConnect(args []string) error {
 				lastAuthErr = accErr
 				continue
 			}
-			relays = filterRelays(accResp.Relays, *relayID, strings.ToUpper(strings.TrimSpace(*country)))
-			if len(relays) == 0 && strings.TrimSpace(*country) != "" {
-				lastAuthErr = fmt.Errorf("no OpenRung relays currently available for country %s", strings.ToUpper(strings.TrimSpace(*country)))
+			relays = filterRelays(accResp.Relays, reqRelayID, reqCountry)
+			if len(relays) == 0 && reqCountry != "" {
+				lastAuthErr = fmt.Errorf("no OpenRung relays currently available for country %s", reqCountry)
 				continue
 			}
 			brokerURL = u
@@ -486,7 +495,7 @@ func runConnect(args []string) error {
 		if strings.TrimSpace(*relayID) != "" {
 			poolLimit = 1
 		}
-		if picked, ok := pickTopDirectRelays(relays, poolLimit); ok {
+		if picked, ok := pickTopDirectRelays(ctx, relays, poolLimit); ok {
 			chosen = picked[0].relay
 			chosenLatency = picked[0].ms
 			transport = "direct"
@@ -672,7 +681,7 @@ type xrayTarget struct {
 	port  int
 }
 
-func pickTopDirectRelays(relays []brokerapi.RelayDescriptor, maxPool int) ([]probedRelay, bool) {
+func pickTopDirectRelays(ctx context.Context, relays []brokerapi.RelayDescriptor, maxPool int) ([]probedRelay, bool) {
 	if maxPool <= 0 {
 		maxPool = 1
 	}
@@ -686,7 +695,7 @@ func pickTopDirectRelays(relays []brokerapi.RelayDescriptor, maxPool int) ([]pro
 		wg.Add(1)
 		go func(r brokerapi.RelayDescriptor) {
 			defer wg.Done()
-			if ms := probeTCP(r.PublicHost, r.PublicPort, 4000*time.Millisecond); ms >= 0 {
+			if ms := probeTCP(ctx, r.PublicHost, r.PublicPort, 4000*time.Millisecond); ms >= 0 {
 				ch <- probedRelay{relay: r, ms: ms}
 			}
 		}(relays[i])
@@ -712,8 +721,8 @@ func pickTopDirectRelays(relays []brokerapi.RelayDescriptor, maxPool int) ([]pro
 	return reachable, true
 }
 
-func pickFastestDirectRelay(relays []brokerapi.RelayDescriptor) (brokerapi.RelayDescriptor, int, bool) {
-	picked, ok := pickTopDirectRelays(relays, 1)
+func pickFastestDirectRelay(ctx context.Context, relays []brokerapi.RelayDescriptor) (brokerapi.RelayDescriptor, int, bool) {
+	picked, ok := pickTopDirectRelays(ctx, relays, 1)
 	if !ok || len(picked) == 0 {
 		return brokerapi.RelayDescriptor{}, -1, false
 	}
@@ -746,13 +755,13 @@ func resolveIPv4Strings(host string) []string {
 	return out
 }
 
-func probeTCP(host string, port int, timeout time.Duration) int {
+func probeTCP(ctx context.Context, host string, port int, timeout time.Duration) int {
 	if host == "" || port <= 0 {
 		return -1
 	}
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
 	start := time.Now()
-	conn, err := net.DialTimeout("tcp", addr, timeout)
+	conn, err := (&net.Dialer{Timeout: timeout}).DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return -1
 	}
@@ -777,8 +786,10 @@ func loadOrCreateDeviceKey(path string) (*ecdsa.PrivateKey, error) {
 		return nil, err
 	}
 	pemBytes := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der})
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err == nil {
-		_ = os.WriteFile(path, pemBytes, 0o600)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		fmt.Fprintf(os.Stderr, "[openrung] warn: mkdir device key dir %s: %v\n", filepath.Dir(path), err)
+	} else if err := os.WriteFile(path, pemBytes, 0o600); err != nil {
+		fmt.Fprintf(os.Stderr, "[openrung] warn: write device key %s: %v\n", path, err)
 	}
 	return key, nil
 }

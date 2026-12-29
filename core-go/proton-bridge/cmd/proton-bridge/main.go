@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
@@ -17,6 +18,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -149,7 +151,7 @@ func (c *apiClient) doJSON(ctx context.Context, method, path string, reqBody any
 		return err
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(resp.Body)
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
 		return err
 	}
@@ -211,7 +213,7 @@ func (c *apiClient) login(ctx context.Context, username, password, totp string) 
 		return nil, fmt.Errorf("auth: %w", err)
 	}
 	expected := base64.StdEncoding.EncodeToString(proofs.ExpectedServerProof)
-	if authResp.ServerProof != expected {
+	if subtle.ConstantTimeCompare([]byte(authResp.ServerProof), []byte(expected)) != 1 {
 		return nil, errors.New("proton server proof mismatch")
 	}
 	c.uid = authResp.UID
@@ -469,7 +471,7 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 			sni = stealthSNIs[idx]
 		}
 	}
-	target := fmt.Sprintf("%s:%d", serverIP, port)
+	target := net.JoinHostPort(serverIP, strconv.Itoa(port))
 	dialTLS := func(dialCtx context.Context) (*tls.Conn, *FrameWriter, *FrameReader, error) {
 		var raw net.Conn
 		var err error
@@ -485,7 +487,26 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 			if cd, ok := d.(proxy.ContextDialer); ok {
 				raw, err = cd.DialContext(dialCtx, "tcp", target)
 			} else {
-				raw, err = d.Dial("tcp", target)
+				type dialResult struct {
+					c   net.Conn
+					err error
+				}
+				ch := make(chan dialResult, 1)
+				go func() {
+					c, e := d.Dial("tcp", target)
+					ch <- dialResult{c: c, err: e}
+				}()
+				select {
+				case res := <-ch:
+					raw, err = res.c, res.err
+				case <-dialCtx.Done():
+					go func() {
+						if res := <-ch; res.c != nil {
+							_ = res.c.Close()
+						}
+					}()
+					err = dialCtx.Err()
+				}
 			}
 		} else {
 			raw, err = (&net.Dialer{Timeout: 4 * time.Second}).DialContext(dialCtx, "tcp", target)
@@ -498,13 +519,20 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 			_ = tcp.SetKeepAlive(true)
 		}
 		tc := tls.Client(raw, &tls.Config{InsecureSkipVerify: true, ServerName: sni})
-		_ = tc.SetDeadline(time.Now().Add(8 * time.Second))
-		if err := tc.Handshake(); err != nil {
+		hsCtx, hsCancel := context.WithTimeout(dialCtx, 8*time.Second)
+		err = tc.HandshakeContext(hsCtx)
+		hsCancel()
+		if err != nil {
 			_ = tc.Close()
 			return nil, nil, nil, err
 		}
 		_ = tc.SetDeadline(time.Time{})
-		time.Sleep(100 * time.Millisecond)
+		select {
+		case <-dialCtx.Done():
+			_ = tc.Close()
+			return nil, nil, nil, dialCtx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
 		return tc, NewFrameWriter(tc), NewFrameReader(tc), nil
 	}
 
@@ -616,17 +644,29 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 			c, w := curConn, curW
 			connMu.Unlock()
 			writeMu.Lock()
+			if c != nil {
+				_ = c.SetWriteDeadline(time.Now().Add(8 * time.Second))
+			}
 			ft, werr := w.WritePacketWithMeta(buf[:n])
+			if c != nil {
+				_ = c.SetWriteDeadline(time.Time{})
+			}
 			writeMu.Unlock()
 			err = werr
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "[stealth-tx-err] %s: %v\n", target, err)
 				if recErr := reconnect(c); recErr == nil {
 					connMu.Lock()
-					nw := curW
+					nc, nw := curConn, curW
 					connMu.Unlock()
 					writeMu.Lock()
+					if nc != nil {
+						_ = nc.SetWriteDeadline(time.Now().Add(8 * time.Second))
+					}
 					_, _ = nw.WritePacketWithMeta(buf[:n])
+					if nc != nil {
+						_ = nc.SetWriteDeadline(time.Time{})
+					}
 					writeMu.Unlock()
 				}
 			} else {
@@ -646,6 +686,7 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 
 	go func() {
 		buf := make([]byte, 65535)
+		rxBackoff := 300 * time.Millisecond
 		for {
 			connMu.Lock()
 			c, r := curConn, curR
@@ -659,12 +700,24 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 					return
 				}
 				fmt.Fprintf(os.Stderr, "[stealth-rx-err] %s: %v\n", target, err)
-				time.Sleep(300 * time.Millisecond)
-				_ = reconnect(c)
-				lastRxNano.Store(time.Now().UnixNano())
-				txSinceRx.Store(0)
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(rxBackoff):
+				}
+				if rxBackoff < 5*time.Second {
+					rxBackoff *= 2
+					if rxBackoff > 5*time.Second {
+						rxBackoff = 5 * time.Second
+					}
+				}
+				if rerr := reconnect(c); rerr == nil {
+					lastRxNano.Store(time.Now().UnixNano())
+					txSinceRx.Store(0)
+				}
 				continue
 			}
+			rxBackoff = 300 * time.Millisecond
 			rxCount++
 			lastRxNano.Store(time.Now().UnixNano())
 			txSinceRx.Store(0)
@@ -821,10 +874,15 @@ func main() {
 		stateDir := fs.String("state-dir", ".", "state dir")
 		user := fs.String("username", "", "Proton username/email")
 		passEnv := fs.String("password-env", "PROTON_PASS", "env var holding password")
-		totp := fs.String("totp", "", "optional 2FA code")
+		totp := fs.String("totp", "", "optional 2FA code (prefer --totp-env)")
+		totpEnv := fs.String("totp-env", "PROTON_TOTP", "env var holding optional 2FA code")
 		apiProxy := fs.String("api-proxy", "", "optional proxy URL (e.g. socks5://127.0.0.1:10820)")
 		_ = fs.Parse(os.Args[2:])
 		pass := os.Getenv(*passEnv)
+		totpVal := strings.TrimSpace(*totp)
+		if totpVal == "" && *totpEnv != "" {
+			totpVal = strings.TrimSpace(os.Getenv(*totpEnv))
+		}
 		if *user == "" || pass == "" {
 			emitErr("username and password (via --password-env) are required")
 		}
@@ -835,7 +893,7 @@ func main() {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
-		sess, err := cli.login(ctx, *user, pass, *totp)
+		sess, err := cli.login(ctx, *user, pass, totpVal)
 		if err != nil {
 			emitErr(err.Error())
 		}
@@ -980,6 +1038,9 @@ func main() {
 			if err != nil {
 				emitErr(err.Error())
 			}
+			if dir := filepath.Dir(*cfgOut); dir != "" && dir != "." {
+				_ = os.MkdirAll(dir, 0o700)
+			}
 			if err := os.WriteFile(*cfgOut, raw, 0600); err != nil {
 				emitErr(err.Error())
 			}
@@ -1007,6 +1068,9 @@ func main() {
 			if err != nil {
 				emitErr(err.Error())
 			}
+			if dir := filepath.Dir(*cfgOut); dir != "" && dir != "." {
+				_ = os.MkdirAll(dir, 0o700)
+			}
 			if err := os.WriteFile(*cfgOut, raw, 0600); err != nil {
 				emitErr(err.Error())
 			}
@@ -1020,10 +1084,14 @@ func main() {
 			})
 			return
 		}
+		if m != "" && m != "stealth" {
+			emitErr("unknown --mode: " + m)
+		}
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 
 		type raceRes struct {
+			idx       int
 			srv       cachedServer
 			localPort int
 			errCh     <-chan error
@@ -1035,15 +1103,18 @@ func main() {
 			candidates = candidates[:6]
 		}
 		resCh := make(chan raceRes, len(candidates))
-		for _, cand := range candidates {
+		cancels := make([]context.CancelFunc, len(candidates))
+		for idx, cand := range candidates {
+			i := idx
 			c := cand
 			cCtx, cCancel := context.WithCancel(ctx)
+			cancels[i] = cCancel
 			go func() {
 				lp, ech, err := runStealthBridge(cCtx, c.StealthIP, c.StealthPort, *sni, *dialProxy)
 				if err != nil {
 					cCancel()
 				}
-				resCh <- raceRes{srv: c, localPort: lp, errCh: ech, cancel: cCancel, err: err}
+				resCh <- raceRes{idx: i, srv: c, localPort: lp, errCh: ech, cancel: cCancel, err: err}
 			}()
 		}
 		var picked *cachedServer
@@ -1061,6 +1132,11 @@ func main() {
 				localPort = r.localPort
 				errCh = r.errCh
 				winCancel = r.cancel
+				for j, cfn := range cancels {
+					if j != r.idx && cfn != nil {
+						cfn()
+					}
+				}
 				break
 			}
 			if r.cancel != nil {
@@ -1087,6 +1163,9 @@ func main() {
 		raw, err := buildSingBoxWireGuardConfigWithSchema(*picked, cert.PrivateKeyBase64, "127.0.0.1", localPort, *socksPort, 1200, *sbSchema)
 		if err != nil {
 			emitErr(err.Error())
+		}
+		if dir := filepath.Dir(*cfgOut); dir != "" && dir != "." {
+			_ = os.MkdirAll(dir, 0o700)
 		}
 		if err := os.WriteFile(*cfgOut, raw, 0600); err != nil {
 			emitErr(err.Error())

@@ -23,6 +23,7 @@ type PreWarmPool struct {
 	mu           sync.Mutex
 	entries      []warmEntry
 	closed       bool
+	done         chan struct{}
 	poolCtx      context.Context
 	replenishing atomic.Bool
 }
@@ -39,13 +40,19 @@ func NewPreWarmPool(size int, maxTTL time.Duration, dialFn func(ctx context.Cont
 		dialFn: dialFn,
 		maxTTL: maxTTL,
 		size:   size,
+		done:   make(chan struct{}),
 	}
 }
 
-// Start launches the background warmer & pre-freeze evictor until ctx is cancelled.
+// Start launches the background warmer & pre-freeze evictor until ctx is cancelled or Close is called.
 func (p *PreWarmPool) Start(ctx context.Context) {
 	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return
+	}
 	p.poolCtx = ctx
+	doneCh := p.done
 	p.mu.Unlock()
 	go func() {
 		ticker := time.NewTicker(1 * time.Second)
@@ -55,6 +62,8 @@ func (p *PreWarmPool) Start(ctx context.Context) {
 			select {
 			case <-ctx.Done():
 				p.Close()
+				return
+			case <-doneCh:
 				return
 			case <-ticker.C:
 				p.evictExpired()
@@ -67,6 +76,10 @@ func (p *PreWarmPool) Start(ctx context.Context) {
 // Acquire returns a fresh pre-warmed connection immediately if available, or dials on demand.
 func (p *PreWarmPool) Acquire(ctx context.Context) (net.Conn, bool, error) {
 	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return nil, false, net.ErrClosed
+	}
 	now := time.Now()
 	for len(p.entries) > 0 {
 		e := p.entries[0]
@@ -134,11 +147,16 @@ func (p *PreWarmPool) replenish(ctx context.Context) {
 	}
 }
 
-// Close closes all queued warm connections.
+// Close closes all queued warm connections and stops the background ticker goroutine.
 func (p *PreWarmPool) Close() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.closed = true
+	if !p.closed {
+		p.closed = true
+		if p.done != nil {
+			close(p.done)
+		}
+	}
 	for _, e := range p.entries {
 		_ = e.conn.Close()
 	}

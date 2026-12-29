@@ -15,13 +15,26 @@ import java.io.File
  */
 object AndroidInAppUpdater {
 
+    private const val FALLBACK_RELEASES_URL = "https://github.com/hiddenpni-maker/pnifox/releases/latest"
+
+    private fun isAllowedReleaseUrl(raw: String?): Boolean {
+        if (raw.isNullOrBlank()) return false
+        val uri = runCatching { Uri.parse(raw.trim()) }.getOrNull() ?: return false
+        if (!"https".equals(uri.scheme, ignoreCase = true)) return false
+        val host = uri.host?.lowercase() ?: return false
+        return host == "github.com" ||
+            host == "objects.githubusercontent.com" ||
+            host == "release-assets.githubusercontent.com" ||
+            host.endsWith(".githubusercontent.com")
+    }
+
     fun openUpdateInBrowser(
         context: Context,
         info: AppUpdateInfo,
     ): Boolean {
-        val targetUrl = info.apkDownloadUrl?.takeIf { it.isNotBlank() }
-            ?: info.releaseUrl.takeIf { it.isNotBlank() }
-            ?: "https://github.com/hiddenpni-maker/pnifox/releases/latest"
+        val targetUrl = info.apkDownloadUrl?.trim()?.takeIf { isAllowedReleaseUrl(it) }
+            ?: info.releaseUrl.trim().takeIf { isAllowedReleaseUrl(it) }
+            ?: FALLBACK_RELEASES_URL
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }

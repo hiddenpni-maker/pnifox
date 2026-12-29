@@ -87,8 +87,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -165,6 +171,10 @@ fun AetherDesktopTab(
     val hasAppliedIp = aether.endpointIp.isNotBlank() || aether.psiphonCdnFrontingIps.isNotBlank()
     val connectedExit = (state.tunnelState as? TunnelState.Connected)?.exitLocation.orEmpty()
     var showAdvanced by remember { mutableStateOf(false) }
+    var sniScanning by remember { mutableStateOf(false) }
+    var sniStatusMsg by remember { mutableStateOf<String?>(null) }
+    var sniResults by remember { mutableStateOf<List<MasqueSniProbeResult>>(emptyList()) }
+    val sniScope = rememberCoroutineScope()
 
     val isGoalFastDaily = !isAkamaiStandalone && !aether.psiphonEnabled && !aether.torEnabled &&
         aether.protocol != AetherProtocol.WIREGUARD_OVER_MASQUE &&
@@ -204,7 +214,6 @@ fun AetherDesktopTab(
                             aether.torEnabled -> dtr("Anonymous Tor Onion Chain", "اتصال امن با شبکه Tor")
                             else -> dtr("Fast Daily Unblock (YouTube, Instagram, Web)", "اتصال سریع روزمره (یوتیوب، اینستاگرام، وب)")
                         }
-                        var shareCopied by remember { mutableStateOf(false) }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -225,8 +234,20 @@ fun AetherDesktopTab(
                             )
                         }
                         Spacer(Modifier.height(8.dp))
-                        var aetherShareCopied by remember { mutableStateOf(false) }
-                        var aetherSavedToServers by remember { mutableStateOf(false) }
+                        var aetherShareCopied by remember(aether, app) { mutableStateOf(false) }
+                        var aetherSavedToServers by remember(aether, app) { mutableStateOf(false) }
+                        LaunchedEffect(aetherShareCopied) {
+                            if (aetherShareCopied) {
+                                delay(2_500L)
+                                aetherShareCopied = false
+                            }
+                        }
+                        LaunchedEffect(aetherSavedToServers) {
+                            if (aetherSavedToServers) {
+                                delay(2_500L)
+                                aetherSavedToServers = false
+                            }
+                        }
                         val aetherClip = LocalClipboardManager.current
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -235,7 +256,7 @@ fun AetherDesktopTab(
                             OutlinedButton(
                                 onClick = {
                                     val link = ShareLinkParser.encodeAetherShareUri(aether, app)
-                                    aetherClip.setText(androidx.compose.ui.text.AnnotatedString(link))
+                                    runCatching { aetherClip.setText(androidx.compose.ui.text.AnnotatedString(link)) }
                                     aetherShareCopied = true
                                 },
                                 shape = RoundedCornerShape(999.dp),
@@ -814,7 +835,7 @@ fun AetherDesktopTab(
                                         holder.updateApp { it.copy(activePreset = if (aether.psiphonEnabled) OneTapPreset.WARP_TO_PSIPHON else nextPreset) }
                                         holder.updateAether { it.copy(protocol = proto) }
                                     },
-                                    optionIcon = { proto -> ir.pnifox.desktop.ui.AnimatedProtocolBrandLogo(ir.pnifox.desktop.ui.logoForProtocol(proto), size = 18.dp) },
+                                    optionIcon = { proto -> ir.pnifox.desktop.ui.AnimatedProtocolBrandLogo(ir.pnifox.desktop.ui.logoForProtocol(proto), size = 18.dp, animate = false) },
                                 )
                                 if (aether.protocol == AetherProtocol.MASQUE ||
                                     aether.protocol == AetherProtocol.MASQUE_IN_MASQUE ||
@@ -827,7 +848,7 @@ fun AetherDesktopTab(
                                         selectedItem = aether.masqueTransport,
                                         optionLabel = { it.label },
                                         onSelect = { tr -> holder.updateAether { it.copy(masqueTransport = tr) } },
-                                        optionIcon = { tr -> ir.pnifox.desktop.ui.AnimatedProtocolBrandLogo(ir.pnifox.desktop.ui.logoForTransport(tr), size = 18.dp) },
+                                        optionIcon = { tr -> ir.pnifox.desktop.ui.AnimatedProtocolBrandLogo(ir.pnifox.desktop.ui.logoForTransport(tr), size = 18.dp, animate = false) },
                                     )
                                 }
                                 DesktopDropdownButton(
@@ -940,19 +961,28 @@ fun AetherDesktopTab(
                                         singleLine = true,
                                         modifier = Modifier.weight(1.5f),
                                     )
+                                    var endpointPortDraft by remember { mutableStateOf(aether.endpointPort.toString()) }
+                                    LaunchedEffect(aether.endpointPort) {
+                                        if (endpointPortDraft.toIntOrNull() != aether.endpointPort) {
+                                            endpointPortDraft = aether.endpointPort.toString()
+                                        }
+                                    }
                                     OutlinedTextField(
-                                        value = aether.endpointPort.toString(),
-                                        onValueChange = { v -> v.toIntOrNull()?.let { p -> holder.updateAether { it.copy(endpointPort = p) } } },
+                                        value = endpointPortDraft,
+                                        onValueChange = { v ->
+                                            val digits = v.filter(Char::isDigit).take(5)
+                                            endpointPortDraft = digits
+                                            digits.toIntOrNull()?.takeIf { it in 1..65535 }?.let { p ->
+                                                holder.updateAether { it.copy(endpointPort = p) }
+                                            }
+                                        },
                                         label = { Text(dtr("Port", "پورت")) },
                                         singleLine = true,
                                         modifier = Modifier.weight(0.7f),
                                     )
                                 }
                             }
-                            var sniScanning by remember { mutableStateOf(false) }
-                            var sniStatusMsg by remember { mutableStateOf<String?>(null) }
-                            var sniResults by remember { mutableStateOf<List<MasqueSniProbeResult>>(emptyList()) }
-                            val sniScope = rememberCoroutineScope()
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -972,21 +1002,28 @@ fun AetherDesktopTab(
                                         sniScanning = true
                                         sniStatusMsg = null
                                         sniScope.launch {
-                                            val targetIp = aether.endpointIp.ifBlank { aether.lastScannedEndpointIp }
-                                            val results = MasqueSniScanner.scanBestSnis(
-                                                endpointIp = targetIp,
-                                                endpointPort = aether.endpointPort,
-                                                currentSni = aether.sni,
-                                            )
-                                            sniResults = results
-                                            val best = results.firstOrNull { it.reachable }
-                                            if (best != null) {
-                                                holder.updateAether { it.copy(sni = best.sni) }
-                                                sniStatusMsg = "${best.sni} (${best.latencyMs}ms)"
-                                            } else {
+                                            try {
+                                                val targetIp = aether.endpointIp.ifBlank { aether.lastScannedEndpointIp }
+                                                val results = MasqueSniScanner.scanBestSnis(
+                                                    endpointIp = targetIp,
+                                                    endpointPort = aether.endpointPort,
+                                                    currentSni = aether.sni,
+                                                )
+                                                sniResults = results
+                                                val best = results.firstOrNull { it.reachable }
+                                                if (best != null) {
+                                                    holder.updateAether { it.copy(sni = best.sni) }
+                                                    sniStatusMsg = "${best.sni} (${best.latencyMs}ms)"
+                                                } else {
+                                                    sniStatusMsg = "BLOCKED"
+                                                }
+                                            } catch (e: CancellationException) {
+                                                throw e
+                                            } catch (_: Throwable) {
                                                 sniStatusMsg = "BLOCKED"
+                                            } finally {
+                                                sniScanning = false
                                             }
-                                            sniScanning = false
                                         }
                                     },
                                     enabled = !sniScanning,
@@ -1012,7 +1049,11 @@ fun AetherDesktopTab(
                                 )
                             }
                             if (sniResults.isNotEmpty()) {
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
                                     sniResults.take(5).forEach { item ->
                                         FilterChip(
                                             selected = aether.sni.equals(item.sni, ignoreCase = true),
@@ -1153,6 +1194,7 @@ fun ServersDesktopTab(
     var backupQrToken by remember { mutableStateOf("") }
     var backupJsonText by remember { mutableStateOf("") }
     var backupPasteInput by remember { mutableStateOf("") }
+    val serversScope = rememberCoroutineScope()
 
     DesktopScrollableLazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1202,10 +1244,15 @@ fun ServersDesktopTab(
                         icon = Icons.Rounded.QrCode2,
                         accentTint = DesktopSpatialTokens.AccentCyan,
                         onClick = {
-                            backupQrToken = holder.exportBackupQrToken()
-                            backupJsonText = holder.exportBackupJson()
                             backupPasteInput = ""
                             showBackupDialog = true
+                            serversScope.launch {
+                                val (token, jsonStr) = withContext(Dispatchers.Default) {
+                                    holder.exportBackupQrToken() to holder.exportBackupJson()
+                                }
+                                backupQrToken = token
+                                backupJsonText = jsonStr
+                            }
                         },
                     )
                     OutlinedButton(onClick = { showSubDialog = true }, shape = RoundedCornerShape(10.dp)) {
@@ -1415,8 +1462,14 @@ fun ServersDesktopTab(
     }
 
     if (showBackupDialog) {
-        val qrMatrix = remember(backupQrToken) {
-            runCatching { ConfigBackupCodec.generateQrMatrix(backupQrToken, 220) }.getOrNull()
+        val qrMatrix by produceState<List<BooleanArray>?>(initialValue = null, backupQrToken) {
+            value = if (backupQrToken.isBlank() || backupQrToken.length > 2900) {
+                null
+            } else {
+                withContext(Dispatchers.Default) {
+                    runCatching { ConfigBackupCodec.generateQrMatrix(backupQrToken, 220) }.getOrNull()
+                }
+            }
         }
         AlertDialog(
             onDismissRequest = { showBackupDialog = false },
@@ -1427,8 +1480,9 @@ fun ServersDesktopTab(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    if (qrMatrix != null && backupQrToken.length <= 2900) {
-                        DesktopQrMatrixCanvas(matrix = qrMatrix, size = 196.dp)
+                    val renderedQr = qrMatrix
+                    if (renderedQr != null && backupQrToken.length <= 2900) {
+                        DesktopQrMatrixCanvas(matrix = renderedQr, size = 196.dp)
                         Text(
                             text = dtr("Scan this QR using pnifox on Android to transfer all servers & rulesets.", "این کد QR را با اپلیکیشن اندروید pnifox اسکن کنید تا سرورها منتقل شوند."),
                             style = MaterialTheme.typography.labelSmall,
@@ -1451,7 +1505,7 @@ fun ServersDesktopTab(
                         icon = Icons.Rounded.ContentCopy,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
-                            clipboard.setText(AnnotatedString(backupJsonText))
+                            runCatching { clipboard.setText(AnnotatedString(backupJsonText)) }
                             holder.setBanner(jsonCopiedBanner)
                         },
                     )
@@ -1483,7 +1537,7 @@ fun ServersDesktopTab(
     }
 
     if (showImportDialog) {
-        var raw by remember { mutableStateOf(clipboard.getText()?.text.orEmpty()) }
+        var raw by remember { mutableStateOf(runCatching { clipboard.getText()?.text }.getOrNull().orEmpty()) }
         AlertDialog(
             onDismissRequest = { showImportDialog = false },
             title = { Text(dtr("Import Configs or Subscription", "ورود کانفیگ یا لینک اشتراک")) },
@@ -1551,7 +1605,7 @@ fun ServersDesktopTab(
                             OutlinedTextField(value = shareUri, onValueChange = {}, readOnly = true, minLines = 3, maxLines = 6, modifier = Modifier.fillMaxWidth())
                             Button(
                                 onClick = {
-                                    clipboard.setText(AnnotatedString(shareUri))
+                                    runCatching { clipboard.setText(AnnotatedString(shareUri)) }
                                     holder.setBanner(uriCopiedMsg)
                                     sharingProfile = null
                                 },
@@ -1583,7 +1637,7 @@ fun ServersDesktopTab(
                             )
                             Button(
                                 onClick = {
-                                    clipboard.setText(AnnotatedString(exportedJson.json))
+                                    runCatching { clipboard.setText(AnnotatedString(exportedJson.json)) }
                                     holder.setBanner(jsonCopiedMsg)
                                     sharingProfile = null
                                 },

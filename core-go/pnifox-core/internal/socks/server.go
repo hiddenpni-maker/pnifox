@@ -372,8 +372,18 @@ func DialViaSocks5(ctx context.Context, proxyAddr, targetAddr string) (net.Conn,
 		return nil, errors.New("invalid target host length")
 	}
 	req := make([]byte, 0, 7+len(host))
-	req = append(req, 0x05, 0x01, 0x00, 0x03, byte(len(host)))
-	req = append(req, []byte(host)...)
+	if ip := net.ParseIP(host); ip != nil {
+		if ip4 := ip.To4(); ip4 != nil {
+			req = append(req, 0x05, 0x01, 0x00, 0x01)
+			req = append(req, ip4...)
+		} else {
+			req = append(req, 0x05, 0x01, 0x00, 0x04)
+			req = append(req, ip.To16()...)
+		}
+	} else {
+		req = append(req, 0x05, 0x01, 0x00, 0x03, byte(len(host)))
+		req = append(req, []byte(host)...)
+	}
 	req = append(req, byte(portNum>>8), byte(portNum&0xff))
 	if _, err := conn.Write(req); err != nil {
 		_ = conn.Close()
@@ -491,6 +501,9 @@ func DialViaUpstream(ctx context.Context, proxyAddr, targetAddr string) (net.Con
 	trimmed := strings.TrimSpace(proxyAddr)
 	if strings.HasPrefix(trimmed, "http://") {
 		return DialViaHTTPConnect(ctx, strings.TrimPrefix(trimmed, "http://"), targetAddr)
+	}
+	if strings.HasPrefix(trimmed, "socks5h://") {
+		return DialViaSocks5(ctx, strings.TrimPrefix(trimmed, "socks5h://"), targetAddr)
 	}
 	if strings.HasPrefix(trimmed, "socks5://") {
 		return DialViaSocks5(ctx, strings.TrimPrefix(trimmed, "socks5://"), targetAddr)

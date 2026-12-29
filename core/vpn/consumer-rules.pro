@@ -1,1 +1,2 @@
 -keep class ir.pnifox.core.vpn.TProxyService { *; }
+-keep class com.therealaleph.mhrv.** { *; }

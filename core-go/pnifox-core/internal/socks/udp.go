@@ -212,7 +212,7 @@ func (s *Server) handleUDPAssociate(ctx context.Context, tcpConn net.Conn) {
 		if err != nil {
 			return
 		}
-		if expectedClientIP != nil && !expectedClientIP.Equal(srcAddr.IP) && !srcAddr.IP.IsLoopback() {
+		if expectedClientIP != nil && !expectedClientIP.IsUnspecified() && !expectedClientIP.Equal(srcAddr.IP) && !(expectedClientIP.IsLoopback() && srcAddr.IP.IsLoopback()) {
 			continue
 		}
 		target, payload, ok := parseSOCKS5UDPDatagram(buf[:n])

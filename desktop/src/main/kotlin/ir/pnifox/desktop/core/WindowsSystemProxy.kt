@@ -148,16 +148,31 @@ class WindowsSystemProxy(
         return res
     }
 
-    private fun runReg(vararg args: String) {
-        val cmd = listOf("reg.exe") + args
+    private fun runProcessBounded(cmd: List<String>, timeoutSec: Long): Triple<Boolean, Int, String> {
         val proc = ProcessBuilder(cmd).redirectErrorStream(true).start()
-        val out = proc.inputStream.bufferedReader(Charsets.UTF_8).readText()
-        val finished = proc.waitFor(4, TimeUnit.SECONDS)
+        val sb = StringBuilder()
+        val reader = Thread {
+            runCatching {
+                proc.inputStream.bufferedReader(Charsets.UTF_8).forEachLine { line ->
+                    if (sb.length < 32_768) sb.appendLine(line)
+                }
+            }
+        }.apply { isDaemon = true; start() }
+        val finished = runCatching { proc.waitFor(timeoutSec, TimeUnit.SECONDS) }.getOrDefault(false)
         if (!finished) {
-            proc.destroyForcibly()
+            runCatching { proc.destroyForcibly() }
+        }
+        runCatching { reader.join(500L) }
+        val code = if (finished) runCatching { proc.exitValue() }.getOrDefault(-1) else -1
+        return Triple(finished, code, sb.toString())
+    }
+
+    private fun runReg(vararg args: String) {
+        val (finished, code, out) = runProcessBounded(listOf("reg.exe") + args, 4L)
+        if (!finished) {
             error("reg ${args.firstOrNull()} timed out")
         }
-        if (proc.exitValue() != 0) {
+        if (code != 0) {
             error("reg ${args.firstOrNull()} failed: $out")
         }
     }
@@ -176,16 +191,8 @@ class WindowsSystemProxy(
     }.getOrNull()
 
     private fun queryRegRaw(name: String): String? {
-        val proc = ProcessBuilder("reg.exe", "query", REG_PATH, "/v", name)
-            .redirectErrorStream(true)
-            .start()
-        val out = proc.inputStream.bufferedReader(Charsets.UTF_8).readText()
-        val finished = proc.waitFor(3, TimeUnit.SECONDS)
-        if (!finished) {
-            proc.destroyForcibly()
-            return null
-        }
-        return if (proc.exitValue() == 0) out else null
+        val (finished, code, out) = runProcessBounded(listOf("reg.exe", "query", REG_PATH, "/v", name), 3L)
+        return if (finished && code == 0) out else null
     }
 
     private fun notifyWinInetChanged() {
@@ -195,9 +202,7 @@ class WindowsSystemProxy(
                 [PniInet]::InternetSetOption([IntPtr]::Zero, 39, [IntPtr]::Zero, 0) | Out-Null;
                 [PniInet]::InternetSetOption([IntPtr]::Zero, 37, [IntPtr]::Zero, 0) | Out-Null
             """.trimIndent()
-            ProcessBuilder("powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", script)
-                .start()
-                .waitFor(5, TimeUnit.SECONDS)
+            runProcessBounded(listOf("powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", script), 5L)
         }
     }
 
@@ -205,7 +210,7 @@ class WindowsSystemProxy(
         val targetUid = System.getenv("PKEXEC_UID")?.trim()?.takeIf { it.isNotEmpty() && it.all { ch -> ch.isDigit() } && it != "0" }
             ?: System.getenv("SUDO_UID")?.trim()?.takeIf { it.isNotEmpty() && it.all { ch -> ch.isDigit() } && it != "0" }
             ?: ""
-        val isRoot = System.getProperty("user.name").equals("root", ignoreCase = true)
+        val isRoot = WindowsPrivilegeHelper.isAdministrator()
         if (isRoot && targetUid.isNotEmpty()) {
             val userHome = runCatching {
                 java.io.File("/etc/passwd").useLines { lines ->
@@ -217,11 +222,18 @@ class WindowsSystemProxy(
             }.getOrNull().orEmpty()
             val dbusAddr = System.getenv("DBUS_SESSION_BUS_ADDRESS")?.takeIf { it.isNotBlank() }
                 ?: "unix:path=/run/user/$targetUid/bus"
+            val useRunuser = java.io.File("/usr/sbin/runuser").exists() || java.io.File("/sbin/runuser").exists()
             return buildList {
-                add("runuser")
-                add("-u")
-                add("#$targetUid")
-                add("--")
+                if (useRunuser) {
+                    add("runuser")
+                    add("-u")
+                    add("#$targetUid")
+                    add("--")
+                } else {
+                    add("sudo")
+                    add("-u")
+                    add("#$targetUid")
+                }
                 add("env")
                 if (userHome.isNotBlank()) add("HOME=$userHome")
                 add("DBUS_SESSION_BUS_ADDRESS=$dbusAddr")
@@ -244,17 +256,8 @@ class WindowsSystemProxy(
     }.getOrDefault(false)
 
     private fun queryDesktopCmd(vararg args: String): String? = runCatching {
-        val proc = ProcessBuilder(buildLinuxUserCmd(args)).redirectErrorStream(true).start()
-        val out = proc.inputStream.bufferedReader(Charsets.UTF_8).readText().trim()
-        val finished = proc.waitFor(3, TimeUnit.SECONDS)
-        if (!finished) {
-            proc.destroyForcibly()
-            null
-        } else if (proc.exitValue() == 0) {
-            out
-        } else {
-            null
-        }
+        val (finished, code, out) = runProcessBounded(buildLinuxUserCmd(args), 3L)
+        if (finished && code == 0) out.trim() else null
     }.getOrNull()
 
     private fun unquoteGsettings(raw: String?): String? =
@@ -298,7 +301,10 @@ class WindowsSystemProxy(
             linuxKdeHttpsProxy = kdeHttpsProxy,
             linuxKdeNoProxyFor = kdeNoProxy,
         )
-        runCatching { backupFile.writeText(json.encodeToString(backup), Charsets.UTF_8) }
+        runCatching {
+            backupFile.writeText(json.encodeToString(backup), Charsets.UTF_8)
+            WindowsSecurityHelper.restoreLinuxOwnerIfRoot(backupFile)
+        }
     }
 
     private fun applyLinuxProxy(httpPort: Int, bypassIran: Boolean, customDirectRules: String = "") {
@@ -312,7 +318,10 @@ class WindowsSystemProxy(
             add("'10.0.0.0/8'")
             add("'172.16.0.0/12'")
             add("'192.168.0.0/16'")
-            extraBypass.forEach { add("'$it'") }
+            extraBypass.forEach { raw ->
+                val escaped = raw.replace("\\", "\\\\").replace("'", "\\'")
+                add("'$escaped'")
+            }
         }.joinToString(", ", "[", "]")
         val gnomeCommands = listOf(
             arrayOf("gsettings", "set", "org.gnome.system.proxy", "mode", "manual"),
@@ -322,7 +331,15 @@ class WindowsSystemProxy(
             arrayOf("gsettings", "set", "org.gnome.system.proxy.https", "port", httpPort.toString()),
             arrayOf("gsettings", "set", "org.gnome.system.proxy", "ignore-hosts", gnomeIgnore),
         )
-        val gnomeApplied = gnomeCommands.all { runDesktopCmd(*it) }
+        var gnomeTouched = false
+        val gnomeApplied = gnomeCommands.all { cmd ->
+            val ok = runDesktopCmd(*cmd)
+            if (ok) gnomeTouched = true
+            ok
+        }
+        if (!gnomeApplied && gnomeTouched) {
+            runCatching { restoreLinuxProxy() }
+        }
 
         val kdeNoProxy = buildList {
             add("localhost")
@@ -347,7 +364,10 @@ class WindowsSystemProxy(
         }
 
         if (!gnomeApplied && !kdeApplied) {
-            runCatching { backupFile.delete() }
+            val restored = runCatching { restoreLinuxProxy() }.getOrDefault(false)
+            if (restored) {
+                runCatching { backupFile.delete() }
+            }
             error(
                 "GNOME gsettings and KDE kwriteconfig unavailable or failed — set manual HTTP/HTTPS proxy 127.0.0.1:$httpPort in desktop settings or use SOCKS5 :${httpPort - 1}.",
             )
@@ -371,6 +391,13 @@ class WindowsSystemProxy(
             backup?.linuxGnomeHttpsHost?.let { if (!runDesktopCmd("gsettings", "set", "org.gnome.system.proxy.https", "host", it)) allOk = false }
             backup?.linuxGnomeHttpsPort?.takeIf { it.isNotBlank() }?.let { if (!runDesktopCmd("gsettings", "set", "org.gnome.system.proxy.https", "port", it)) allOk = false }
             backup?.linuxGnomeIgnoreHosts?.takeIf { it.isNotBlank() }?.let { if (!runDesktopCmd("gsettings", "set", "org.gnome.system.proxy", "ignore-hosts", it)) allOk = false }
+        } else if (gnomeModeOk) {
+            // Clear PNIFOX 127.0.0.1 entries so switching GNOME back to Manual later never points to a dead proxy.
+            runDesktopCmd("gsettings", "set", "org.gnome.system.proxy.http", "host", backup?.linuxGnomeHttpHost ?: "")
+            runDesktopCmd("gsettings", "set", "org.gnome.system.proxy.http", "port", backup?.linuxGnomeHttpPort?.takeIf { it.isNotBlank() } ?: "0")
+            runDesktopCmd("gsettings", "set", "org.gnome.system.proxy.https", "host", backup?.linuxGnomeHttpsHost ?: "")
+            runDesktopCmd("gsettings", "set", "org.gnome.system.proxy.https", "port", backup?.linuxGnomeHttpsPort?.takeIf { it.isNotBlank() } ?: "0")
+            backup?.linuxGnomeIgnoreHosts?.takeIf { it.isNotBlank() }?.let { runDesktopCmd("gsettings", "set", "org.gnome.system.proxy", "ignore-hosts", it) }
         }
 
         val kdeTools = listOfNotNull(backup?.linuxKdeTool).ifEmpty { listOf("kwriteconfig6", "kwriteconfig5") }

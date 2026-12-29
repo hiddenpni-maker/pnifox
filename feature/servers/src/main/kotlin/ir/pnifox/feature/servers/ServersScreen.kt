@@ -309,10 +309,18 @@ fun ServersRoute(
                             text = tr("Scan QR", "اسکن QR"),
                             icon = Icons.Rounded.QrCodeScanner,
                             onClick = {
-                                qrLauncher.launch(ScanOptions().apply {
-                                    setPrompt(qrPrompt)
-                                    setBeepEnabled(false)
-                                })
+                                runCatching {
+                                    qrLauncher.launch(ScanOptions().apply {
+                                        setPrompt(qrPrompt)
+                                        setBeepEnabled(false)
+                                    })
+                                }.onFailure { err ->
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        err.message ?: "QR scanner unavailable",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
                             },
                             modifier = Modifier.weight(1f),
                         )

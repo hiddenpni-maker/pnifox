@@ -87,8 +87,15 @@ object MhrCaInstaller {
         }
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
         return runCatching {
-            resolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return null
+            val out = resolver.openOutputStream(uri)
+            if (out == null) {
+                runCatching { resolver.delete(uri, null, null) }
+                return null
+            }
+            out.use { it.write(bytes) }
             true
+        }.onFailure {
+            runCatching { resolver.delete(uri, null, null) }
         }.getOrNull()
     }
 

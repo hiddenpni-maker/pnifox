@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"math"
 	"os"
 	"os/signal"
 	"syscall"
@@ -61,6 +62,14 @@ func main() {
 		_ = fs.Parse(os.Args[2:])
 		if *target == "" {
 			fmt.Fprintln(os.Stderr, "error: --target is required")
+			os.Exit(2)
+		}
+		if *fragLen < 1 || *fragLen > math.MaxInt32 {
+			fmt.Fprintf(os.Stderr, "error: --frag-len must be in 1..%d\n", math.MaxInt32)
+			os.Exit(2)
+		}
+		if *fragDelay < 0 || *fragDelay > math.MaxInt32 {
+			fmt.Fprintf(os.Stderr, "error: --frag-delay must be in 0..%d\n", math.MaxInt32)
 			os.Exit(2)
 		}
 		if err := pnixray.StartSniSpoof(*listen, *target, *fakeSni, *method, int32(*fragLen), int32(*fragDelay)); err != nil {

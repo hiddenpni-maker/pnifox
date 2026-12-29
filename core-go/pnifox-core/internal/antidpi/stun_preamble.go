@@ -50,9 +50,12 @@ func BuildSTUNBindingRequest() []byte {
 // so quic-go routes outbound datagrams through WriteTo for reliable preamble injection.
 type STUNPacketConn struct {
 	net.PacketConn
-	cfg  STUNPreambleConfig
-	mu   sync.Mutex
-	warm map[string]time.Time
+	cfg       STUNPreambleConfig
+	mu        sync.Mutex
+	warm      map[string]time.Time
+	inflight  map[string]chan struct{}
+	done      chan struct{}
+	closeOnce sync.Once
 }
 
 // WrapSTUNPreamble wraps pc with automatic STUN preamble injection when enabled.
@@ -73,36 +76,95 @@ func WrapSTUNPreamble(pc net.PacketConn, cfg STUNPreambleConfig) net.PacketConn 
 		PacketConn: pc,
 		cfg:        cfg,
 		warm:       make(map[string]time.Time),
+		inflight:   make(map[string]chan struct{}),
+		done:       make(chan struct{}),
 	}
+}
+
+func (s *STUNPacketConn) Close() error {
+	s.closeOnce.Do(func() {
+		close(s.done)
+	})
+	return s.PacketConn.Close()
 }
 
 func (s *STUNPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 	if addr != nil {
 		key := addr.String()
-		now := time.Now()
-
-		s.mu.Lock()
-		if len(s.warm) > 128 {
-			for k, ts := range s.warm {
-				if now.Sub(ts) > 2*time.Minute {
-					delete(s.warm, k)
+		for {
+			now := time.Now()
+			s.mu.Lock()
+			if ch, busy := s.inflight[key]; busy {
+				s.mu.Unlock()
+				select {
+				case <-ch:
+					continue
+				case <-s.done:
+					return 0, net.ErrClosed
 				}
 			}
-		}
-		lastWarm, ok := s.warm[key]
-		needPreamble := !ok || now.Sub(lastWarm) > s.cfg.RewarmIdle
-		if needPreamble {
-			s.warm[key] = now
-		}
-		s.mu.Unlock()
-
-		if needPreamble {
-			for i := 0; i < s.cfg.PacketCount; i++ {
-				_, _ = s.PacketConn.WriteTo(BuildSTUNBindingRequest(), addr)
-				if s.cfg.Interval > 0 {
-					time.Sleep(s.cfg.Interval)
+			if len(s.warm) > 128 {
+				for k, ts := range s.warm {
+					if now.Sub(ts) > 2*time.Minute {
+						delete(s.warm, k)
+					}
+				}
+				for len(s.warm) > 128 {
+					var oldestK string
+					var oldestT time.Time
+					for k, ts := range s.warm {
+						if oldestK == "" || ts.Before(oldestT) {
+							oldestK = k
+							oldestT = ts
+						}
+					}
+					if oldestK == "" {
+						break
+					}
+					delete(s.warm, oldestK)
 				}
 			}
+			lastWarm, ok := s.warm[key]
+			needPreamble := !ok || now.Sub(lastWarm) > s.cfg.RewarmIdle
+			var ch chan struct{}
+			if needPreamble {
+				ch = make(chan struct{})
+				s.inflight[key] = ch
+			}
+			s.mu.Unlock()
+
+			if needPreamble {
+				aborted := false
+				for i := 0; i < s.cfg.PacketCount; i++ {
+					if _, wErr := s.PacketConn.WriteTo(BuildSTUNBindingRequest(), addr); wErr != nil {
+						aborted = true
+						break
+					}
+					if s.cfg.Interval > 0 {
+						timer := time.NewTimer(s.cfg.Interval)
+						select {
+						case <-timer.C:
+						case <-s.done:
+							timer.Stop()
+							aborted = true
+						}
+						if aborted {
+							break
+						}
+					}
+				}
+				s.mu.Lock()
+				if !aborted {
+					s.warm[key] = time.Now()
+				}
+				delete(s.inflight, key)
+				close(ch)
+				s.mu.Unlock()
+				if aborted {
+					return 0, net.ErrClosed
+				}
+			}
+			break
 		}
 	}
 	return s.PacketConn.WriteTo(p, addr)

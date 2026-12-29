@@ -26,6 +26,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +77,7 @@ fun OpenRungDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                             showTunSuggestion = showTunHint,
                             onEnableTunMode = { holder.enableTunAndReconnect(ActiveSectionEngine.OPENRUNG) },
                             onDismissTunSuggestion = { holder.dismissTunSuggestion() },
+                            onRecoveryAction = holder::applyRecoveryAction,
                         )
                         Spacer(Modifier.height(8.dp))
                         FlowRow(
@@ -250,7 +255,31 @@ fun OpenRungDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else {
-                        state.openRungRelays.take(12).forEach { r ->
+                        var showAllRelays by remember(state.openRungRelays.size) { mutableStateOf(false) }
+                        val visibleRelays = if (showAllRelays) state.openRungRelays else state.openRungRelays.take(12)
+                        if (state.openRungRelays.size > 12) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = if (showAllRelays) {
+                                        dtr("Showing all ${state.openRungRelays.size} relays", "نمایش همه ${state.openRungRelays.size} رله")
+                                    } else {
+                                        dtr("Showing 12 of ${state.openRungRelays.size} relays", "نمایش ۱۲ از ${state.openRungRelays.size} رله")
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                OutlinedButton(onClick = { showAllRelays = !showAllRelays }) {
+                                    Text(
+                                        text = if (showAllRelays) dtr("Show top 12", "نمایش ۱۲ مورد اول") else dtr("Show all", "نمایش همه"),
+                                    )
+                                }
+                            }
+                        }
+                        visibleRelays.forEach { r ->
                             val pinned = app.openRungRelayId == r.id
                             Surface(
                                 onClick = { holder.setOpenRungRelayId(if (pinned) "" else r.id) },

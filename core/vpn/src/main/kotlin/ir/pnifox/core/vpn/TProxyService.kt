@@ -99,15 +99,20 @@ class TProxyService(private val context: Context) {
             writeText(yaml)
         }
         val started = TProxyStartService(cfgFile.absolutePath, vpnInterface.fd)
-        check(started) { "TProxyStartService returned false for fd=${vpnInterface.fd}" }
+        if (!started) {
+            runCatching { cfgFile.delete() }
+            check(false) { "TProxyStartService returned false for fd=${vpnInterface.fd}" }
+        }
     }
 
     fun isRunning(): Boolean =
         if (!loaded) false else runCatching { TProxyIsRunning() }.getOrDefault(false)
 
     fun stop() {
-        if (!loaded) return
-        runCatching { TProxyStopService() }
+        if (loaded) {
+            runCatching { TProxyStopService() }
+        }
+        runCatching { File(context.filesDir, "hev-socks5-tunnel.yaml").delete() }
     }
 
     /** Returns [txPackets, txBytes, rxPackets, rxBytes] or null if unavailable. */

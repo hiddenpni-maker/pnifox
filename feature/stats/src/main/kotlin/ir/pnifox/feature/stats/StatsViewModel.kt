@@ -161,7 +161,7 @@ class StatsViewModel @Inject constructor(
                     speedTestHistoryFlow.value = (listOf(result) + speedTestHistoryFlow.value).take(5)
                 }
             } finally {
-                if (speedTestFlow.value.isRunning) {
+                if (speedTestJob === coroutineContext[kotlinx.coroutines.Job] && speedTestFlow.value.isRunning) {
                     speedTestFlow.value = speedTestFlow.value.copy(isRunning = false)
                 }
             }
@@ -171,10 +171,17 @@ class StatsViewModel @Inject constructor(
     fun refreshIranRadar() {
         if (iranRadarFlow.value.isScanning) return
         val connected = stateHolder.tunnelState.value as? TunnelState.Connected
-        val socksPort = connected?.localSocksPort?.takeIf { it > 0 }
         radarJob?.cancel()
+        iranRadarFlow.value = iranRadarFlow.value.copy(isScanning = true)
         radarJob = viewModelScope.launch {
             try {
+                val dns = runCatching { preferencesRepo.dnsSettingsFlow.first() }.getOrNull()
+                val gaming = runCatching { preferencesRepo.gamingSettingsFlow.first() }.getOrNull()
+                val isDnsOnly = connected != null && (
+                    (connected.section == ActiveSectionEngine.DNS && dns?.engineType == DnsEngineType.DNS_CHANGER) ||
+                        (connected.section == ActiveSectionEngine.GAMING && gaming?.mode == GamingMode.DNS_ANTI_SANCTION)
+                    )
+                val socksPort = if (connected == null || isDnsOnly) null else connected.localSocksPort.takeIf { it > 0 }
                 val finalSnap = IranInternetRadarEngine.runFullScan(
                     activeSocksPort = socksPort,
                     onPartialUpdate = { partial ->
@@ -183,7 +190,7 @@ class StatsViewModel @Inject constructor(
                 )
                 if (isActive) iranRadarFlow.value = finalSnap
             } finally {
-                if (iranRadarFlow.value.isScanning) {
+                if (radarJob === coroutineContext[kotlinx.coroutines.Job] && iranRadarFlow.value.isScanning) {
                     iranRadarFlow.value = iranRadarFlow.value.copy(isScanning = false)
                 }
             }

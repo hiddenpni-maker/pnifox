@@ -55,7 +55,7 @@ object ConnectionErrorAdvisor {
             combined.contains("address already in use") || combined.contains("only one usage of each socket address") -> {
                 ConnectionError.ProcessExited(
                     exitCode = (rawError as? ConnectionError.ProcessExited)?.exitCode ?: -1,
-                    lastLogLine = lastLogLine.ifBlank { rawError.reasonEn },
+                    lastLogLine = cleanLastLog.ifBlank { cleanRawReason },
                     reasonEn = "Local proxy port is already in use by another app or stuck VPN process. Close conflicting VPN apps or change local SOCKS port in Settings.",
                     reasonFa = "پورت محلی پراکسی توسط یک برنامه دیگر یا فرآیند قبلی اشغال شده است. سایر VPNها را ببندید یا یک‌بار Disconnect و دوباره تلاش کنید.",
                     suggestions = listOf(RecoveryAction.OPEN_LOGS),
@@ -68,9 +68,9 @@ object ConnectionErrorAdvisor {
                 combined.contains("decode config") -> {
                 ConnectionError.ProcessExited(
                     exitCode = (rawError as? ConnectionError.ProcessExited)?.exitCode ?: -1,
-                    lastLogLine = lastLogLine.ifBlank { rawError.reasonEn },
-                    reasonEn = "Core configuration error detected (${lastLogLine.take(90)}). Check custom server config or copy the full error report below.",
-                    reasonFa = "خطا در خواندن تنظیمات هسته رخ داد (${lastLogLine.take(90)}). تنظیمات سرور/DNS را بررسی کنید یا گزارش خطا را کپی کنید.",
+                    lastLogLine = cleanLastLog.ifBlank { cleanRawReason },
+                    reasonEn = "Core configuration error detected (${cleanLastLog.take(90)}). Check custom server config or copy the full error report below.",
+                    reasonFa = "خطا در خواندن تنظیمات هسته رخ داد (${cleanLastLog.take(90)}). تنظیمات سرور/DNS را بررسی کنید یا گزارش خطا را کپی کنید.",
                     suggestions = listOf(RecoveryAction.OPEN_LOGS),
                 )
             }
@@ -123,11 +123,21 @@ object ConnectionErrorAdvisor {
                 )
             }
 
+            combined.contains("peer public key pin mismatch") -> {
+                ConnectionError.HandshakeTimeout(
+                    reasonEn = "Peer public key pin mismatch detected (stale WARP identity or possible MITM interception). Renew WARP keys and inspect the logs before retrying.",
+                    reasonFa = "عدم تطابق کلید عمومی سرور (احتمال منقضی شدن هویت WARP یا شنود MITM). کلیدهای WARP را تازه‌سازی کنید و پیش از تلاش مجدد لاگ‌ها را بررسی کنید.",
+                    suggestions = listOf(
+                        RecoveryAction.RENEW_WARP_KEYS,
+                        RecoveryAction.OPEN_LOGS,
+                    ),
+                )
+            }
+
             combined.contains("connect-ip") ||
                 combined.contains("goaway") ||
                 combined.contains("rst_stream") ||
                 combined.contains("unexpected alpn") ||
-                combined.contains("peer public key pin mismatch") ||
                 (combined.contains("masque") && (combined.contains("eof") || combined.contains("reset") || combined.contains("timeout"))) -> {
                 ConnectionError.HandshakeTimeout(
                     reasonEn = "MASQUE SNI or endpoint was dropped by ISP DPI after handshake. Run 'Auto-Test SNI' (e.g. grok.com), enable TLS Fragment, or re-scan a fresh IP.",

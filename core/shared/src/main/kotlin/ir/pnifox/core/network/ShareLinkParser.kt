@@ -61,10 +61,15 @@ object ShareLinkParser {
         val trimmed = stripBomAndNoise(rawInput)
         if (trimmed.isEmpty()) return emptyList()
 
-        // 0. sub:// Base64 link wrapper
+        // 0. sub:// Base64 or plain URL wrapper
         if (trimmed.startsWith("sub://", ignoreCase = true)) {
-            val inner = decodeBase64Safe(trimmed.substringAfter("sub://").substringBefore('#'))
-            if (!inner.isNullOrBlank()) {
+            val payload = trimmed.substringAfter("sub://").substringBefore('#').trim()
+            val inner = if (payload.startsWith("http://", ignoreCase = true) || payload.startsWith("https://", ignoreCase = true)) {
+                payload
+            } else {
+                decodeBase64Safe(payload)
+            }
+            if (!inner.isNullOrBlank() && !inner.startsWith("http://", ignoreCase = true) && !inner.startsWith("https://", ignoreCase = true)) {
                 val subParsed = parseBatchInternal(inner, groupId, depth + 1)
                 if (subParsed.isNotEmpty()) return subParsed
             }
@@ -423,7 +428,7 @@ object ShareLinkParser {
                     if (k.isNotBlank() && v.isNotBlank() && !v.startsWith("{")) {
                         map[k] = v
                     }
-                    if (k == "servername" || k == "sni" || k == "host" || k == "public-key" || k == "short-id" || k == "path" || k == "client-fingerprint") {
+                    if (v.isNotBlank() && (k == "servername" || k == "sni" || k == "host" || k == "public-key" || k == "short-id" || k == "path" || k == "client-fingerprint")) {
                         map[k] = v
                     }
                     // Also handle nested flow map like ws-opts: {path: /ws, headers: {Host: foo}}
@@ -641,7 +646,7 @@ object ShareLinkParser {
         val displayName = fragment.ifBlank { "${protocol.displayName} • $host:$port" }
 
         ProxyProfile(
-            id = UUID.nameUUIDFromBytes(raw.toByteArray()).toString(),
+            id = UUID.nameUUIDFromBytes("$groupId|$raw".toByteArray()).toString(),
             groupId = groupId,
             name = displayName,
             protocol = protocol,
@@ -675,19 +680,24 @@ object ShareLinkParser {
             ?: 443
         if (address.isBlank() || port !in 1..65535) return null
         val ps = obj["ps"]?.jsonPrimitive?.content?.trim()?.ifBlank { null } ?: "VMess • $address:$port"
+        val rawNet = obj["net"]?.jsonPrimitive?.content?.trim()?.lowercase().orEmpty().ifBlank { "tcp" }
+        val normNet = if (rawNet == "splithttp") "xhttp" else rawNet
+        val hostVal = obj["host"]?.jsonPrimitive?.content?.trim().orEmpty()
+        val sniVal = obj["sni"]?.jsonPrimitive?.content?.trim().orEmpty().ifBlank { hostVal }
         ProxyProfile(
-            id = UUID.nameUUIDFromBytes(raw.toByteArray()).toString(),
+            id = UUID.nameUUIDFromBytes("$groupId|$raw".toByteArray()).toString(),
             groupId = groupId,
             name = ps,
             protocol = ProxyProtocol.VMESS,
             address = address,
             port = port,
             secret = obj["id"]?.jsonPrimitive?.content.orEmpty(),
-            sni = obj["sni"]?.jsonPrimitive?.content.orEmpty().ifBlank {
-                obj["host"]?.jsonPrimitive?.content.orEmpty()
-            },
-            transport = obj["net"]?.jsonPrimitive?.content ?: "tcp",
+            sni = sniVal,
+            transport = normNet,
             pathOrServiceName = obj["path"]?.jsonPrimitive?.content.orEmpty(),
+            tlsFingerprint = obj["fp"]?.jsonPrimitive?.content?.trim().orEmpty().ifBlank { "chrome" },
+            realityPublicKey = obj["pbk"]?.jsonPrimitive?.content?.trim().orEmpty(),
+            realityShortId = obj["sid"]?.jsonPrimitive?.content?.trim().orEmpty(),
             rawUri = raw,
             updatedAtEpochMs = now,
         )
@@ -721,7 +731,7 @@ object ShareLinkParser {
         val secret = if (decodedUser != null && decodedUser.contains(':')) decodedUser else decodeUrl(userPart)
 
         ProxyProfile(
-            id = UUID.nameUUIDFromBytes(raw.toByteArray()).toString(),
+            id = UUID.nameUUIDFromBytes("$groupId|$raw".toByteArray()).toString(),
             groupId = groupId,
             name = remark.ifBlank { "Shadowsocks • $host:$port" },
             protocol = ProxyProtocol.SHADOWSOCKS,
@@ -766,19 +776,40 @@ object ShareLinkParser {
         val cleanAddr = address.trim().ifBlank { existing.address }
         val cleanPort = port.coerceIn(1, 65535)
         val cleanSni = sni.trim()
+        val cleanSecret = secret.trim()
+        val cleanTransport = transport.trim().ifBlank { "tcp" }
+        val cleanPath = pathOrServiceName.trim()
+        val cleanFp = tlsFingerprint.trim().ifBlank { "chrome" }
+        val cleanPbk = realityPublicKey.trim()
+        val cleanSid = realityShortId.trim()
         val updatedRawUri = if (existing.rawUri.trimStart().startsWith("{")) {
             patchRawXrayJson(
                 rawJson = existing.rawUri,
                 remarks = cleanName,
                 address = cleanAddr,
                 port = cleanPort,
-                secret = secret.trim(),
+                secret = cleanSecret,
                 sni = cleanSni,
-                transport = transport.trim(),
-                pathOrServiceName = pathOrServiceName.trim(),
+                transport = cleanTransport,
+                pathOrServiceName = cleanPath,
+                tlsFingerprint = cleanFp,
+                realityPublicKey = cleanPbk,
+                realityShortId = cleanSid,
             ) ?: existing.rawUri
         } else {
-            existing.rawUri
+            patchNonJsonRawUri(
+                rawUri = existing.rawUri,
+                remarks = cleanName,
+                address = cleanAddr,
+                port = cleanPort,
+                secret = cleanSecret,
+                sni = cleanSni,
+                transport = cleanTransport,
+                pathOrServiceName = cleanPath,
+                tlsFingerprint = cleanFp,
+                realityPublicKey = cleanPbk,
+                realityShortId = cleanSid,
+            )
         }
         return existing.copy(
             name = cleanName,
@@ -820,6 +851,100 @@ object ShareLinkParser {
         prettyJson.encodeToString(JsonElement.serializer(), el)
     }.getOrDefault(rawJson)
 
+    @OptIn(ExperimentalEncodingApi::class)
+    private fun patchNonJsonRawUri(
+        rawUri: String,
+        remarks: String,
+        address: String,
+        port: Int,
+        secret: String,
+        sni: String,
+        transport: String,
+        pathOrServiceName: String,
+        tlsFingerprint: String,
+        realityPublicKey: String,
+        realityShortId: String,
+    ): String {
+        val trimmed = rawUri.trim()
+        if (trimmed.isEmpty()) return trimmed
+        val schemeIdx = trimmed.indexOf("://")
+        if (schemeIdx <= 0) return trimmed
+        val scheme = trimmed.substring(0, schemeIdx).lowercase()
+        if (scheme == "vmess") {
+            return runCatching {
+                val b64 = trimmed.substringAfter("://").substringBefore('#').trim()
+                val decoded = decodeBase64Safe(b64) ?: return trimmed
+                val m = json.parseToJsonElement(decoded).jsonObject.toMutableMap()
+                m["ps"] = kotlinx.serialization.json.JsonPrimitive(remarks)
+                m["add"] = kotlinx.serialization.json.JsonPrimitive(address)
+                m["port"] = kotlinx.serialization.json.JsonPrimitive(port)
+                if (secret.isNotBlank()) m["id"] = kotlinx.serialization.json.JsonPrimitive(secret)
+                if (sni.isNotBlank()) {
+                    m["sni"] = kotlinx.serialization.json.JsonPrimitive(sni)
+                    m["host"] = kotlinx.serialization.json.JsonPrimitive(sni)
+                }
+                if (transport.isNotBlank()) m["net"] = kotlinx.serialization.json.JsonPrimitive(transport)
+                if (pathOrServiceName.isNotBlank()) m["path"] = kotlinx.serialization.json.JsonPrimitive(pathOrServiceName)
+                if (tlsFingerprint.isNotBlank()) m["fp"] = kotlinx.serialization.json.JsonPrimitive(tlsFingerprint)
+                val encoded = Base64.Default.encode(JsonObject(m).toString().toByteArray(Charsets.UTF_8))
+                "vmess://$encoded"
+            }.getOrDefault(trimmed)
+        }
+        if (scheme !in setOf("vless", "trojan", "hy2", "hysteria2", "tuic", "wg", "wireguard")) {
+            return trimmed
+        }
+        return runCatching {
+            val withoutFrag = trimmed.substringBefore('#')
+            val baseAndQuery = withoutFrag.substringAfter("://")
+            val queryIdx = baseAndQuery.indexOf('?')
+            val authority = if (queryIdx >= 0) baseAndQuery.substring(0, queryIdx) else baseAndQuery
+            val rawQuery = if (queryIdx >= 0) baseAndQuery.substring(queryIdx + 1) else ""
+            val existingUser = if (authority.contains('@')) authority.substringBefore('@') else ""
+            val userPart = if (secret.isNotBlank()) {
+                java.net.URLEncoder.encode(secret, "UTF-8").replace("+", "%20")
+            } else {
+                existingUser
+            }
+            val hostFormatted = if (address.contains(':') && !address.startsWith("[")) "[$address]" else address
+            val params = LinkedHashMap<String, String>()
+            if (rawQuery.isNotBlank()) {
+                rawQuery.split('&').forEach { part ->
+                    val eq = part.indexOf('=')
+                    if (eq > 0) {
+                        params[part.substring(0, eq)] = part.substring(eq + 1)
+                    } else if (part.isNotBlank()) {
+                        params[part] = ""
+                    }
+                }
+            }
+            fun setParam(key: String, value: String) {
+                val existingKey = params.keys.firstOrNull { it.equals(key, ignoreCase = true) } ?: key
+                if (value.isNotBlank()) {
+                    params[existingKey] = java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+                }
+            }
+            setParam("sni", sni)
+            if (params.keys.any { it.equals("host", ignoreCase = true) }) setParam("host", sni)
+            setParam("type", transport)
+            if (transport.equals("grpc", ignoreCase = true)) {
+                setParam("serviceName", pathOrServiceName)
+            } else if (pathOrServiceName.isNotBlank()) {
+                setParam("path", pathOrServiceName)
+            }
+            setParam("fp", tlsFingerprint)
+            if (realityPublicKey.isNotBlank()) setParam("pbk", realityPublicKey)
+            if (realityShortId.isNotBlank()) setParam("sid", realityShortId)
+            val qStr = params.entries.joinToString("&") { (k, v) -> if (v.isEmpty()) k else "$k=$v" }
+            val frag = java.net.URLEncoder.encode(remarks, "UTF-8").replace("+", "%20")
+            val authPrefix = if (userPart.isNotBlank()) "$userPart@" else ""
+            buildString {
+                append(scheme).append("://").append(authPrefix).append(hostFormatted).append(':').append(port)
+                if (qStr.isNotBlank()) append('?').append(qStr)
+                if (frag.isNotBlank()) append('#').append(frag)
+            }
+        }.getOrDefault(trimmed)
+    }
+
     private fun patchRawXrayJson(
         rawJson: String,
         remarks: String,
@@ -829,6 +954,9 @@ object ShareLinkParser {
         sni: String,
         transport: String,
         pathOrServiceName: String,
+        tlsFingerprint: String = "",
+        realityPublicKey: String = "",
+        realityShortId: String = "",
     ): String? = runCatching {
         val root = json.parseToJsonElement(rawJson).jsonObject.toMutableMap()
         root["remarks"] = kotlinx.serialization.json.JsonPrimitive(remarks)
@@ -887,21 +1015,43 @@ object ShareLinkParser {
                 }
                 settingsMap["servers"] = JsonArray(list)
             }
+            if (proto == "wireguard") {
+                if (secret.isNotBlank()) {
+                    settingsMap["secretKey"] = kotlinx.serialization.json.JsonPrimitive(secret)
+                }
+                (settingsMap["peers"] as? JsonArray)?.let { peers ->
+                    settingsMap["peers"] = JsonArray(
+                        peers.mapIndexed { idx, item ->
+                            val peer = item as? JsonObject ?: return@mapIndexed item
+                            if (idx != 0) return@mapIndexed item
+                            val pm = peer.toMutableMap()
+                            val epHost = if (address.contains(':') && !address.startsWith("[")) "[$address]" else address
+                            pm["endpoint"] = kotlinx.serialization.json.JsonPrimitive("$epHost:$port")
+                            if (realityPublicKey.isNotBlank()) {
+                                pm["publicKey"] = kotlinx.serialization.json.JsonPrimitive(realityPublicKey)
+                            }
+                            JsonObject(pm)
+                        },
+                    )
+                }
+            }
             obMap["settings"] = JsonObject(settingsMap)
 
             val streamMap = (ob["streamSettings"] as? JsonObject)?.toMutableMap()
             if (streamMap != null) {
-                if (sni.isNotBlank()) {
-                    (streamMap["tlsSettings"] as? JsonObject)?.let { tlsObj ->
-                        streamMap["tlsSettings"] = JsonObject(
-                            tlsObj.toMutableMap().apply { put("serverName", kotlinx.serialization.json.JsonPrimitive(sni)) },
-                        )
-                    }
-                    (streamMap["realitySettings"] as? JsonObject)?.let { realObj ->
-                        streamMap["realitySettings"] = JsonObject(
-                            realObj.toMutableMap().apply { put("serverName", kotlinx.serialization.json.JsonPrimitive(sni)) },
-                        )
-                    }
+                (streamMap["tlsSettings"] as? JsonObject)?.let { tlsObj ->
+                    val tm = tlsObj.toMutableMap()
+                    if (sni.isNotBlank()) tm["serverName"] = kotlinx.serialization.json.JsonPrimitive(sni)
+                    if (tlsFingerprint.isNotBlank()) tm["fingerprint"] = kotlinx.serialization.json.JsonPrimitive(tlsFingerprint)
+                    streamMap["tlsSettings"] = JsonObject(tm)
+                }
+                (streamMap["realitySettings"] as? JsonObject)?.let { realObj ->
+                    val rm = realObj.toMutableMap()
+                    if (sni.isNotBlank()) rm["serverName"] = kotlinx.serialization.json.JsonPrimitive(sni)
+                    if (tlsFingerprint.isNotBlank()) rm["fingerprint"] = kotlinx.serialization.json.JsonPrimitive(tlsFingerprint)
+                    if (realityPublicKey.isNotBlank()) rm["publicKey"] = kotlinx.serialization.json.JsonPrimitive(realityPublicKey)
+                    if (realityShortId.isNotBlank()) rm["shortId"] = kotlinx.serialization.json.JsonPrimitive(realityShortId)
+                    streamMap["realitySettings"] = JsonObject(rm)
                 }
                 if (transport.isNotBlank() && streamMap.containsKey("network")) {
                     streamMap["network"] = kotlinx.serialization.json.JsonPrimitive(transport)
@@ -927,7 +1077,7 @@ object ShareLinkParser {
     }.getOrNull()
 
     private fun decodeUrl(value: String): String =
-        runCatching { URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)
+        runCatching { URLDecoder.decode(value.replace("+", "%2B"), "UTF-8") }.getOrDefault(value)
 
     @OptIn(ExperimentalEncodingApi::class)
     private fun decodeBase64Safe(raw: String): String? = runCatching {

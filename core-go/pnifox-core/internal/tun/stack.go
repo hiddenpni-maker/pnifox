@@ -341,7 +341,7 @@ func handleTCPFlow(
 	dialTCP func(ctx context.Context, network, addr string) (net.Conn, error),
 ) {
 	defer clientConn.Close()
-	if ip := net.ParseIP(dstIP); ip == nil || ip.IsLoopback() || strings.HasPrefix(dstIP, "198.18.") {
+	if ip := net.ParseIP(dstIP); ip == nil || ip.IsLoopback() || ip.IsUnspecified() || ip.IsMulticast() || strings.HasPrefix(dstIP, "198.18.") || strings.HasPrefix(dstIP, "198.19.") {
 		return
 	}
 	target := net.JoinHostPort(dstIP, strconv.Itoa(int(dstPort)))
@@ -434,7 +434,7 @@ func handleUDPFlow(
 
 	done := make(chan struct{}, 2)
 	relayUDP := func(dst, src net.Conn) {
-		buf := make([]byte, 4096)
+		buf := make([]byte, 65535)
 		for {
 			_ = src.SetReadDeadline(time.Now().Add(idleTimeout))
 			n, rErr := src.Read(buf)

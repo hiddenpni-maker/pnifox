@@ -1,6 +1,7 @@
 package scanner
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -75,6 +76,22 @@ func DefaultCIDRsFor(p Provider) []string {
 // from user-pasted text or bundled CIDR assets, returning resolved candidate IPs
 // and any malformed/unresolvable line notices.
 func ParseTargets(raw string, dohURL string, maxExpandPerCIDR int) ([]netip.Addr, []string) {
+	return ParseTargetsContext(context.Background(), raw, dohURL, maxExpandPerCIDR)
+}
+
+func isValidTargetHostname(h string) bool {
+	if len(h) == 0 || len(h) > 253 || !strings.Contains(h, ".") {
+		return false
+	}
+	for _, r := range h {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '.') {
+			return false
+		}
+	}
+	return !strings.HasPrefix(h, ".") && !strings.HasSuffix(h, ".") && !strings.Contains(h, "..")
+}
+
+func ParseTargetsContext(ctx context.Context, raw string, dohURL string, maxExpandPerCIDR int) ([]netip.Addr, []string) {
 	if maxExpandPerCIDR <= 0 {
 		maxExpandPerCIDR = 512
 	}
@@ -131,8 +148,15 @@ func ParseTargets(raw string, dohURL string, maxExpandPerCIDR int) ([]netip.Addr
 			}
 		}
 
+		if ctx.Err() != nil {
+			break
+		}
+		if !isValidTargetHostname(token) {
+			warnings = append(warnings, fmt.Sprintf("skipped invalid target %q", token))
+			continue
+		}
 		// Domain name -> resolve via DoH or system DNS
-		resolved, err := LookupDomainIPs(token, dohURL)
+		resolved, err := LookupDomainIPsContext(ctx, token, dohURL)
 		if err != nil || len(resolved) == 0 {
 			warnings = append(warnings, fmt.Sprintf("skipped target %q", token))
 			continue
@@ -233,25 +257,31 @@ func NeighborIPs(ip netip.Addr, radius int) []netip.Addr {
 // LookupDomainIPs resolves A and AAAA records for domain via DoH JSON API (if dohURL given)
 // or falls back to system net.LookupIP.
 func LookupDomainIPs(domain string, dohURL string) ([]string, error) {
+	return LookupDomainIPsContext(context.Background(), domain, dohURL)
+}
+
+func LookupDomainIPsContext(ctx context.Context, domain string, dohURL string) ([]string, error) {
 	domain = strings.TrimSpace(domain)
 	if domain == "" {
 		return nil, errors.New("empty domain")
 	}
 
 	if strings.TrimSpace(dohURL) != "" {
-		if ips, err := lookupViaDoH(domain, dohURL); err == nil && len(ips) > 0 {
+		if ips, err := lookupViaDoH(ctx, domain, dohURL); err == nil && len(ips) > 0 {
 			return ips, nil
 		}
 	}
 
-	rawIPs, err := net.LookupIP(domain)
+	dnsCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	rawIPs, err := net.DefaultResolver.LookupIPAddr(dnsCtx, domain)
 	if err != nil {
 		return nil, err
 	}
 	seen := make(map[string]struct{})
 	out := make([]string, 0, len(rawIPs))
 	for _, ip := range rawIPs {
-		s := ip.String()
+		s := ip.IP.String()
 		if _, ok := seen[s]; !ok {
 			seen[s] = struct{}{}
 			out = append(out, s)
@@ -260,14 +290,24 @@ func LookupDomainIPs(domain string, dohURL string) ([]string, error) {
 	return out, nil
 }
 
-func lookupViaDoH(domain string, dohURL string) ([]string, error) {
+func lookupViaDoH(ctx context.Context, domain string, dohURL string) ([]string, error) {
 	client := &http.Client{Timeout: 5 * time.Second}
 	var out []string
 	seen := make(map[string]struct{})
 
 	for _, rrType := range []string{"A", "AAAA"} {
-		u := fmt.Sprintf("%s?name=%s&type=%s", strings.TrimRight(dohURL, "?"), url.QueryEscape(domain), rrType)
-		req, err := http.NewRequest(http.MethodGet, u, nil)
+		if ctx.Err() != nil {
+			break
+		}
+		parsedURL, err := url.Parse(dohURL)
+		if err != nil {
+			continue
+		}
+		q := parsedURL.Query()
+		q.Set("name", domain)
+		q.Set("type", rrType)
+		parsedURL.RawQuery = q.Encode()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsedURL.String(), nil)
 		if err != nil {
 			continue
 		}
@@ -278,6 +318,9 @@ func lookupViaDoH(domain string, dohURL string) ([]string, error) {
 		}
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 65536))
 		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			continue
+		}
 
 		var parsed struct {
 			Answer []struct {
@@ -337,8 +380,8 @@ func samplePrefix(pfx netip.Prefix, limit int) []netip.Addr {
 
 func expandRangeV4(a1, a2 netip.Addr, limit int) []netip.Addr {
 	b1, b2 := a1.As4(), a2.As4()
-	u1 := uint32(b1[0])<<24 | uint32(b1[1])<<16 | uint32(b1[2])<<8 | uint32(b1[3])
-	u2 := uint32(b2[0])<<24 | uint32(b2[1])<<16 | uint32(b2[2])<<8 | uint32(b2[3])
+	u1 := uint64(b1[0])<<24 | uint64(b1[1])<<16 | uint64(b1[2])<<8 | uint64(b1[3])
+	u2 := uint64(b2[0])<<24 | uint64(b2[1])<<16 | uint64(b2[2])<<8 | uint64(b2[3])
 	if u2 < u1 {
 		u1, u2 = u2, u1
 	}

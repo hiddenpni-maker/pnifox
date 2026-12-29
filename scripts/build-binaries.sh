@@ -46,9 +46,11 @@ for arch in aarch64 armv7 x86_64; do
   file="tor-expert-bundle-android-$arch-$TOR_VER.tar.gz"
   curl -fsSL -o "$TMP/$file" "$BASE/$file"
   expected_sha=$(grep "  $file\$" "$TMP/tor_sha256sums.txt" | awk '{print $1}')
-  if [ -n "$expected_sha" ]; then
-    echo "$expected_sha  $TMP/$file" | sha256sum -c --quiet -
+  if [ -z "$expected_sha" ]; then
+    echo "ERROR: Missing SHA-256 entry for $file in tor_sha256sums.txt" >&2
+    exit 1
   fi
+  echo "$expected_sha  $TMP/$file" | sha256sum -c --quiet -
   mkdir -p "$TMP/tor-$arch"
   tar -xzf "$TMP/$file" -C "$TMP/tor-$arch"
   cp "$TMP/tor-$arch/tor/libTor.so" "$JNI_OUT/${TOR_ABI[$arch]}/libtor.so"
@@ -67,16 +69,18 @@ AETHER_TAG=$(gh_api https://api.github.com/repos/CluvexStudio/Aether/releases/la
 AETHER_TAG="${AETHER_TAG:-v2.5.0}"
 AETHER_BASE="https://github.com/CluvexStudio/Aether/releases/download/$AETHER_TAG"
 echo "Using Aether release: $AETHER_TAG"
-curl -fsSL -o "$TMP/aether_sha256sums.txt" "$AETHER_BASE/SHA256SUMS.txt" || true
+curl -fsSL -o "$TMP/aether_sha256sums.txt" "$AETHER_BASE/SHA256SUMS.txt"
 
 declare -A AETHER_ABI=([arm64]=arm64-v8a [armv7]=armeabi-v7a [x86_64]=x86_64)
 for arch in arm64 armv7 x86_64; do
   tarball="aether-android-$arch.tar.gz"
   if curl -fsSL -o "$TMP/$tarball" "$AETHER_BASE/$tarball"; then
     expected_sha=$(grep "  $tarball\$" "$TMP/aether_sha256sums.txt" | awk '{print $1}' || true)
-    if [ -n "$expected_sha" ]; then
-      echo "$expected_sha  $TMP/$tarball" | sha256sum -c --quiet -
+    if [ -z "$expected_sha" ]; then
+      echo "ERROR: Missing SHA-256 entry for $tarball in aether_sha256sums.txt" >&2
+      exit 1
     fi
+    echo "$expected_sha  $TMP/$tarball" | sha256sum -c --quiet -
     mkdir -p "$TMP/aether-$arch"
     tar -xzf "$TMP/$tarball" -C "$TMP/aether-$arch"
     cp "$TMP/aether-$arch/aether" "$JNI_OUT/${AETHER_ABI[$arch]}/libaether.so"

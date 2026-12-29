@@ -49,8 +49,8 @@ enum class DnsRangePresetId(
     CLOUDFLARE_SUBNET(
         labelEn = "CF /24 Sweep",
         labelFa = "رنج کلودفلر /24",
-        hintEn = "Sweeps 1.1.1.0/25 & 1.0.0.0/25 SlipNet-style for responsive Anycast edges",
-        hintFa = "اسکن رنج 1.1.1.0/25 و 1.0.0.0/25 مشابه SlipNet برای یافتن IP پاسخ‌گو",
+        hintEn = "Sweeps 1.1.1.0/26 & 1.0.0.0/26 SlipNet-style for responsive Anycast edges",
+        hintFa = "اسکن رنج 1.1.1.0/26 و 1.0.0.0/26 مشابه SlipNet برای یافتن IP پاسخ‌گو",
     ),
     CUSTOM_ONLY(
         labelEn = "Custom CIDR",
@@ -81,6 +81,7 @@ enum class DnsScanGoal(
 
 enum class DnsLeakStatus {
     EXTERNAL_LEAK_OPEN,
+    NOT_CHECKED,
     DOMESTIC_ONLY_OR_BLOCKED,
     POISONED,
     TIMEOUT,
@@ -269,12 +270,19 @@ object DnsE2EScanner {
         val firstUsable = if (prefix <= 30) netStart + 1L else netStart
         val lastUsable = if (prefix <= 30) netEnd - 1L else netEnd
         val count = (lastUsable - firstUsable + 1L).coerceAtLeast(1L)
-        val step = if (count <= limit) 1L else (count / limit).coerceAtLeast(1L)
-        val res = ArrayList<String>(minOf(count.toInt(), limit))
-        var cur = firstUsable
-        while (cur <= lastUsable && res.size < limit) {
-            res += longToIpv4(cur)
-            cur += step
+        val target = minOf(count, limit.toLong()).toInt()
+        val res = ArrayList<String>(target)
+        if (count <= limit.toLong()) {
+            var cur = firstUsable
+            while (cur <= lastUsable) {
+                res += longToIpv4(cur)
+                cur++
+            }
+        } else {
+            for (i in 0 until target) {
+                val addr = if (target == 1) firstUsable else firstUsable + (i.toLong() * (count - 1L)) / (target - 1L)
+                res += longToIpv4(addr)
+            }
         }
         return res
     }
@@ -295,12 +303,19 @@ object DnsE2EScanner {
         val lo = minOf(startLong, endLong)
         val hi = maxOf(startLong, endLong)
         val count = (hi - lo + 1L).coerceAtLeast(1L)
-        val step = if (count <= limit) 1L else (count / limit).coerceAtLeast(1L)
-        val res = ArrayList<String>(minOf(count.toInt(), limit))
-        var cur = lo
-        while (cur <= hi && res.size < limit) {
-            res += longToIpv4(cur)
-            cur += step
+        val target = minOf(count, limit.toLong()).toInt()
+        val res = ArrayList<String>(target)
+        if (count <= limit.toLong()) {
+            var cur = lo
+            while (cur <= hi) {
+                res += longToIpv4(cur)
+                cur++
+            }
+        } else {
+            for (i in 0 until target) {
+                val addr = if (target == 1) lo else lo + (i.toLong() * (count - 1L)) / (target - 1L)
+                res += longToIpv4(addr)
+            }
         }
         return res
     }
@@ -314,7 +329,7 @@ object DnsE2EScanner {
             DnsResolverCandidate("Custom ($ip)", ip, "Custom")
         }
         if (protocol == DnsScanProtocol.DOH_HTTPS) {
-            val urls = extraInput.split(',', '\n', ' ')
+            val urls = extraInput.split(',', ';', '\n', '\t', ' ')
                 .map { it.trim() }
                 .filter { it.startsWith("https://", ignoreCase = true) }
                 .map { DnsResolverCandidate("Custom DoH", it, "DoH") }
@@ -524,8 +539,7 @@ object DnsE2EScanner {
         tunnelNameserver: String = "",
         port: Int = 53,
     ): DnsE2EResult {
-        val cleanIp = candidate.ip.substringBefore(':').trim()
-        val effectivePort = candidate.ip.substringAfter(':', "").toIntOrNull()?.coerceIn(1, 65535) ?: port
+        val (cleanIp, effectivePort) = parseHostPort(candidate.ip, port)
         val aOutcome = DnsWireCodec.sendUdpDnsQuery(
             resolverIp = cleanIp,
             domain = probeDomain,
@@ -570,16 +584,46 @@ object DnsE2EScanner {
             tunnelNameserver = tunnelNameserver,
         )
         DnsScanProtocol.DOH_HTTPS -> {
+            if (candidate.ip.startsWith("tls://", ignoreCase = true) || candidate.ip.startsWith("quic://", ignoreCase = true)) {
+                return DnsE2EResult(
+                    label = candidate.label,
+                    ip = candidate.ip,
+                    category = candidate.category,
+                    latencyMs = null,
+                    isReachable = false,
+                    isPoisoned = false,
+                    resolvedSampleIp = "",
+                    statusNoteEn = "Invalid DoH URL scheme (expected https://)",
+                    statusNoteFa = "آدرس DoH نامعتبر (باید با https:// شروع شود)",
+                )
+            }
             val url = if (candidate.ip.startsWith("http", ignoreCase = true)) candidate.ip else "https://${candidate.ip}/dns-query"
             val outcome = DnsWireCodec.probeDohWire(url, probeDomain, DnsWireCodec.QTYPE_A, timeoutMs = timeoutMs.coerceAtLeast(2500))
             buildResultFromOutcome(candidate, "DoH", outcome, leakProbe = null, tunnelNameserver = tunnelNameserver)
         }
         DnsScanProtocol.DOT_853 -> {
-            val cleanHost = candidate.ip.removePrefix("tls://").substringBefore(':')
-            val dotPort = candidate.ip.removePrefix("tls://").substringAfter(':', "").toIntOrNull()?.coerceIn(1, 65535) ?: 853
+            val (cleanHost, dotPort) = parseHostPort(candidate.ip.removePrefix("tls://"), 853)
             val outcome = DnsWireCodec.probeDotWire(cleanHost, probeDomain, DnsWireCodec.QTYPE_A, port = dotPort, timeoutMs = timeoutMs.coerceAtLeast(2500))
             buildResultFromOutcome(candidate, "DoT", outcome, leakProbe = null, tunnelNameserver = tunnelNameserver)
         }
+    }
+
+    private fun parseHostPort(raw: String, defaultPort: Int): Pair<String, Int> {
+        val trimmed = raw.trim()
+        if (trimmed.startsWith("[")) {
+            val closeIdx = trimmed.indexOf(']')
+            if (closeIdx > 1) {
+                val host = trimmed.substring(1, closeIdx).trim()
+                val rest = trimmed.substring(closeIdx + 1)
+                val p = if (rest.startsWith(":")) rest.substring(1).toIntOrNull()?.coerceIn(1, 65535) else null
+                return host to (p ?: defaultPort)
+            }
+        }
+        val colonCount = trimmed.count { it == ':' }
+        if (colonCount > 1) return trimmed to defaultPort
+        val host = trimmed.substringBefore(':').trim()
+        val p = trimmed.substringAfter(':', "").toIntOrNull()?.coerceIn(1, 65535) ?: defaultPort
+        return host to p
     }
 
     private fun buildResultFromOutcome(
@@ -664,7 +708,7 @@ object DnsE2EScanner {
             val leakDecoded = leakOutcome.decoded
             val forwarded = leakDecoded != null &&
                 leakDecoded.isSuccessNoError &&
-                (leakDecoded.anCount > 0 || leakDecoded.nsCount > 0 || leakDecoded.hasAuthorityOrTxtRecord)
+                (leakDecoded.hasAuthorityOrTxtRecord || leakDecoded.nsCount > 0)
             if (forwarded) {
                 val totalRtt = (leakOutcome.latencyMs?.toLong() ?: rtt).coerceAtLeast(1L)
                 return DnsE2EResult(
@@ -712,7 +756,7 @@ object DnsE2EScanner {
             statusNoteEn = "Clean $protoTag ($answerIp)",
             statusNoteFa = "پاسخ سالم $protoTag ($answerIp)",
             nsLeakVerified = false,
-            leakStatus = DnsLeakStatus.EXTERNAL_LEAK_OPEN,
+            leakStatus = DnsLeakStatus.NOT_CHECKED,
         )
     }
 

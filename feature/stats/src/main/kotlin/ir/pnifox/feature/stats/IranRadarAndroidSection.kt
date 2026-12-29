@@ -26,8 +26,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -85,8 +87,9 @@ internal fun IranRadarAndroidContent(
     onCopyReport: (String) -> Unit,
 ) {
     val accent = statusColor(snap.overallStatus)
+    val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
     val timeLabel = if (snap.lastUpdatedEpochMs > 0L) {
-        SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(snap.lastUpdatedEpochMs))
+        timeFmt.format(Date(snap.lastUpdatedEpochMs))
     } else {
         "--"
     }
@@ -123,7 +126,7 @@ internal fun IranRadarAndroidContent(
             if (snap.lastUpdatedEpochMs > 0L) {
                 IconButton(
                     onClick = { onCopyReport(IranInternetRadarEngine.formatReport(snap, isFa)) },
-                    modifier = Modifier.size(36.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         Icons.Rounded.ContentCopy,
@@ -624,19 +627,22 @@ private fun IodaSparklineChart(
     lineColor: Color,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier = modifier) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            if (points.size < 2) return@Canvas
-            val maxV = (points.maxOrNull() ?: 100.0).coerceAtLeast(100.0)
-            val minV = 0.0
-            val span = (maxV - minV).coerceAtLeast(1.0)
+    val cleanPoints = remember(points) { points.filter { it.isFinite() } }
+    Box(
+        modifier = modifier.drawWithCache {
             val w = size.width
             val h = size.height
-            val stepX = w / (points.size - 1).coerceAtLeast(1)
+            if (cleanPoints.size < 2 || w <= 0f || h <= 0f) {
+                return@drawWithCache onDrawBehind {}
+            }
+            val maxV = (cleanPoints.maxOrNull() ?: 100.0).coerceAtLeast(100.0)
+            val minV = 0.0
+            val span = (maxV - minV).coerceAtLeast(1.0)
+            val stepX = w / (cleanPoints.size - 1).coerceAtLeast(1)
 
             val strokePath = Path()
             val fillPath = Path()
-            points.forEachIndexed { idx, value ->
+            cleanPoints.forEachIndexed { idx, value ->
                 val x = idx * stepX
                 val y = h - (((value - minV) / span).toFloat().coerceIn(0f, 1f) * (h - 8f) + 4f)
                 if (idx == 0) {
@@ -651,19 +657,17 @@ private fun IodaSparklineChart(
             fillPath.lineTo(w, h)
             fillPath.close()
 
-            drawPath(
-                path = fillPath,
-                brush = Brush.verticalGradient(
-                    colors = listOf(lineColor.copy(alpha = 0.28f), Color.Transparent),
-                ),
+            val fillBrush = Brush.verticalGradient(
+                colors = listOf(lineColor.copy(alpha = 0.28f), Color.Transparent),
             )
-            drawPath(
-                path = strokePath,
-                color = lineColor,
-                style = Stroke(width = 3f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-            )
-            val lastY = h - (((points.last() - minV) / span).toFloat().coerceIn(0f, 1f) * (h - 8f) + 4f)
-            drawCircle(color = lineColor, radius = 5f, center = Offset(w, lastY))
-        }
-    }
+            val strokeStyle = Stroke(width = 3f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val lastY = h - (((cleanPoints.last() - minV) / span).toFloat().coerceIn(0f, 1f) * (h - 8f) + 4f)
+
+            onDrawBehind {
+                drawPath(path = fillPath, brush = fillBrush)
+                drawPath(path = strokePath, color = lineColor, style = strokeStyle)
+                drawCircle(color = lineColor, radius = 5f, center = Offset(w, lastY))
+            }
+        },
+    )
 }

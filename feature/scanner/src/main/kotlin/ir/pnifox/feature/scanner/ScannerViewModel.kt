@@ -21,6 +21,7 @@ import ir.pnifox.core.vpn.JvmCdnScanner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -193,8 +194,8 @@ class ScannerViewModel @Inject constructor(
         }
 
         val snapshot = cfg.value
+        cfg.update { it.copy(isScanning = true, progressLabel = "Sampling diverse subnets...", statusNote = null) }
         scanJob = viewModelScope.launch {
-            cfg.value = snapshot.copy(isScanning = true, progressLabel = "Sampling diverse subnets...", statusNote = null)
             try {
                 val candidates = loadCandidateIps(snapshot.provider, snapshot.candidateCount)
                 val effectivePort = if (snapshot.provider == ScanProvider.AKAMAI) 443 else (snapshot.portText.toIntOrNull()?.coerceIn(1, 65535) ?: 443)
@@ -216,7 +217,7 @@ class ScannerViewModel @Inject constructor(
                     measureColoAndSpeed = snapshot.enableTlsAndSpeedTest,
                     gentleMode = snapshot.gentleMode,
                     onProgress = { p ->
-                        cfg.value = cfg.value.copy(progressLabel = "Probed ${p.tested}/${p.total} • Clean: ${p.healthy}")
+                        cfg.update { it.copy(progressLabel = "Probed ${p.tested}/${p.total} • Clean: ${p.healthy}") }
                     },
                 )
                 val discovered = rawResults.map { r ->
@@ -250,16 +251,20 @@ class ScannerViewModel @Inject constructor(
                 if (discovered.isNotEmpty()) {
                     dataRepo.replaceScanResults(snapshot.provider, discovered.sortedByDescending { it.stabilityScore })
                 }
-                cfg.value = cfg.value.copy(
-                    progressLabel = "Finished: ${discovered.size}/${candidates.size} diverse reachable IPs",
-                    statusNote = if (discovered.isEmpty()) {
-                        "No clean TCP/TLS responses on port ${snapshot.port}. Try Deep Multi-Port or different CDN provider."
-                    } else {
-                        "Found ${discovered.size} IPs across diverse subnets ranked by ping, loss, jitter, and download speed."
-                    },
-                )
+                cfg.update {
+                    it.copy(
+                        progressLabel = "Finished: ${discovered.size}/${candidates.size} diverse reachable IPs",
+                        statusNote = if (discovered.isEmpty()) {
+                            "No clean TCP/TLS responses on port $effectivePort. Try Deep Multi-Port or different CDN provider."
+                        } else {
+                            "Found ${discovered.size} IPs across diverse subnets ranked by ping, loss, jitter, and download speed."
+                        },
+                    )
+                }
             } finally {
-                cfg.value = cfg.value.copy(isScanning = false)
+                if (scanJob === coroutineContext[kotlinx.coroutines.Job]) {
+                    cfg.update { it.copy(isScanning = false) }
+                }
             }
         }
     }
@@ -353,8 +358,9 @@ class ScannerViewModel @Inject constructor(
     fun saveCleanIpsMultiline(multiline: String) {
         viewModelScope.launch {
             val cleaned = multiline.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("\n")
+            val count = if (cleaned.isEmpty()) 0 else cleaned.lines().size
             preferencesRepo.updateAppSettings { it.copy(cleanIpsMultiline = cleaned) }
-            cfg.value = cfg.value.copy(statusNote = "Saved ${cleaned.lines().size} clean IP entries.")
+            cfg.value = cfg.value.copy(statusNote = "Saved $count clean IP entries.")
         }
     }
 

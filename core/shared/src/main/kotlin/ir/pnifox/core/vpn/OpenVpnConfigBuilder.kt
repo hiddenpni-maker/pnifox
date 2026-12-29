@@ -89,6 +89,7 @@ object OpenVpnConfigBuilder {
                 }
                 val buf = java.io.ByteArrayOutputStream()
                 val chunk = ByteArray(8192)
+                var budgetExceeded = false
                 while (true) {
                     val n = zis.read(chunk)
                     if (n <= 0) break
@@ -98,12 +99,14 @@ object OpenVpnConfigBuilder {
                     }
                     totalRead += n
                     if (totalRead > MAX_TOTAL_BYTES) {
+                        budgetExceeded = true
                         buf.reset()
                         break
                     }
                     buf.write(chunk, 0, n)
                 }
                 zis.closeEntry()
+                if (budgetExceeded) break
                 if (buf.size() > 0 && (
                         baseName.endsWith(".ovpn", ignoreCase = true) ||
                             baseName.endsWith(".crt", ignoreCase = true) ||

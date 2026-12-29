@@ -139,11 +139,19 @@ fun main(args: Array<String>) {
     val instanceLock = remember {
         val defaultDir = ir.pnifox.desktop.storage.WindowsStore.defaultDataDir()
         var lock = WindowsSecurityHelper.acquireSingleInstanceLock(defaultDir)
-        if (lock == null && args.contains("--elevated-attempt")) {
-            repeat(15) {
+        val isElevatedHandoff = args.contains("--elevated-attempt") ||
+            !System.getenv("PNIFOX_ELEVATED_READY_FILE").isNullOrBlank()
+        if (lock == null && isElevatedHandoff) {
+            repeat(20) {
                 if (lock != null) return@repeat
                 Thread.sleep(120L)
                 lock = WindowsSecurityHelper.acquireSingleInstanceLock(defaultDir)
+            }
+        }
+        if (lock != null) {
+            // Signal parent only AFTER acquiring the single-instance lock so handoff never leaves zero instances.
+            System.getenv("PNIFOX_ELEVATED_READY_FILE")?.takeIf { it.isNotBlank() }?.let { markerPath ->
+                runCatching { java.io.File(markerPath).writeText("ready", Charsets.UTF_8) }
             }
         }
         lock
@@ -217,8 +225,11 @@ fun main(args: Array<String>) {
                 Item(
                     text = "Exit",
                     onClick = {
-                        holder.controller.disconnectSync()
-                        exitApplication()
+                        windowVisible = false
+                        Thread {
+                            runCatching { holder.controller.disconnect() }
+                            exitApplication()
+                        }.apply { isDaemon = true; start() }
                     },
                 )
             },
@@ -232,8 +243,11 @@ fun main(args: Array<String>) {
                 // Minimize cleanly so both Taskbar icon click and System Tray restore pnifox without a dead ghost window
                 mainWindowState.isMinimized = true
             } else {
-                holder.controller.disconnectSync()
-                exitApplication()
+                windowVisible = false
+                Thread {
+                    runCatching { holder.controller.disconnect() }
+                    exitApplication()
+                }.apply { isDaemon = true; start() }
             }
         },
         title = if (WindowsPrivilegeHelper.isWindows()) "pnifox — Windows VPN & Anti-Sanction Client" else "pnifox — Linux VPN & Anti-Sanction Client",

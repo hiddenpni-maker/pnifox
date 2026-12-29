@@ -15,7 +15,7 @@ rm -f "$ROOT_DIR/app/libs/pni-core.aar" "$ROOT_DIR/app/libs/pni-core-sources.jar
 
 echo "[1/5] Building libxray.so (Xray + SNI Spoof standalone binary)..."
 cd "$ROOT_DIR/core-go/xray-scanner"
-go mod tidy
+go mod verify
 go test -tags PSIPHON_DISABLE_QUIC ./...
 
 build_xray() {
@@ -33,7 +33,7 @@ build_xray x86_64 amd64 x86_64-linux-android
 
 echo "[2/5] Building libpnisingbox.so (Lantern sing-box-minimal + outline-sdk)..."
 cd "$ROOT_DIR/core-go/singbox-lantern"
-go mod tidy
+go mod verify
 
 build_sb() {
   local abi="$1" goarch="$2" clang_target="$3" goarm="${4:-}"

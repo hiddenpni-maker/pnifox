@@ -14,8 +14,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -52,7 +55,7 @@ fun PnifoxCountryFlag(
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.Rounded.Public,
-                    contentDescription = "Auto",
+                    contentDescription = tr("Auto", "خودکار"),
                     tint = PnifoxSpatialTokens.AccentCyan,
                     modifier = Modifier.size((height * 0.78f).coerceAtLeast(11.dp)),
                 )
@@ -75,16 +78,18 @@ fun PnifoxCountryFlag(
                 .border(0.6.dp, Color.White.copy(alpha = 0.25f), shape),
             contentAlignment = Alignment.Center,
         ) {
-            Text(text = code, color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+            Text(text = code, color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
         }
         return
     }
 
+    val flagPath = remember { Path() }
     Canvas(
         modifier = modifier
             .size(width = width, height = height)
             .clip(shape)
-            .border(0.6.dp, Color.White.copy(alpha = 0.22f), shape),
+            .border(0.6.dp, Color.White.copy(alpha = 0.22f), shape)
+            .semantics { contentDescription = code },
     ) {
         val w = size.width
         val h = size.height
@@ -94,7 +99,8 @@ fun PnifoxCountryFlag(
                 drawRect(Color.White, Offset(w * 0.25f, 0f), Size(w * 0.50f, h))
                 drawRect(Color(0xFFD80621), Offset(w * 0.75f, 0f), Size(w * 0.25f, h))
                 val cx = w / 2f; val cy = h / 2f
-                val leaf = Path().apply {
+                flagPath.reset()
+                val leaf = flagPath.apply {
                     moveTo(cx, cy - h * 0.34f); lineTo(cx + w * 0.06f, cy - h * 0.12f)
                     lineTo(cx + w * 0.14f, cy - h * 0.16f); lineTo(cx + w * 0.10f, cy + h * 0.04f)
                     lineTo(cx + w * 0.14f, cy + h * 0.12f); lineTo(cx + w * 0.03f, cy + h * 0.12f)
@@ -192,7 +198,8 @@ fun PnifoxCountryFlag(
             "CZ" -> {
                 drawRect(Color.White, Offset(0f, 0f), Size(w, h / 2f))
                 drawRect(Color(0xFFD7141A), Offset(0f, h / 2f), Size(w, h / 2f))
-                val tri = Path().apply { moveTo(0f, 0f); lineTo(w * 0.45f, h / 2f); lineTo(0f, h); close() }
+                flagPath.reset()
+                val tri = flagPath.apply { moveTo(0f, 0f); lineTo(w * 0.45f, h / 2f); lineTo(0f, h); close() }
                 drawPath(tri, Color(0xFF11457E))
             }
             "UA" -> {
@@ -282,7 +289,8 @@ fun PnifoxCountryFlag(
             }
             "BR" -> {
                 drawRect(Color(0xFF009C3B), Offset.Zero, size)
-                val diamond = Path().apply {
+                flagPath.reset()
+                val diamond = flagPath.apply {
                     moveTo(w / 2f, h * 0.14f); lineTo(w * 0.86f, h / 2f); lineTo(w / 2f, h * 0.86f); lineTo(w * 0.14f, h / 2f); close()
                 }
                 drawPath(diamond, Color(0xFFFFDF00))

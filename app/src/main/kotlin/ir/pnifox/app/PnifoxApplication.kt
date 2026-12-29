@@ -5,6 +5,7 @@ import dagger.hilt.android.HiltAndroidApp
 import ir.pnifox.app.widget.PnifoxSectionWidgetProvider
 import ir.pnifox.core.database.PreferencesRepository
 import ir.pnifox.core.vpn.AndroidInAppUpdater
+import ir.pnifox.core.vpn.DiagnosticReportBuilder
 import ir.pnifox.core.vpn.VpnController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -69,7 +70,9 @@ class PnifoxApplication : Application() {
                     pw.println("pnifox crash at ${Date()} on thread '${thread.name}':")
                     throwable.printStackTrace(pw)
                 }
-                File(filesDir, "last_crash.txt").writeText(sw.toString().take(12_000))
+                File(filesDir, "last_crash.txt").writeText(
+                    DiagnosticReportBuilder.sanitizeText(sw.toString()).take(12_000),
+                )
             }
             previous?.uncaughtException(thread, throwable)
         }

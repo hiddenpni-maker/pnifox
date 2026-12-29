@@ -164,9 +164,11 @@ data class DesktopUiState(
     val isFetchingEch: Boolean = false,
     val firefox: DesktopFirefoxState = DesktopFirefoxState(),
     val pnifoxCoreDiagBusy: Boolean = false,
+    val pnifoxCoreDiagKind: String = "",
     val pnifoxCoreDiagOutput: String = "",
     val pnifoxCoreStatus: ControlStatusSnapshot? = null,
     val pnifoxCoreStatusBusy: Boolean = false,
+    val pnifoxCoreStatusError: String = "",
     val pnifoxCoreOverrideFeedback: String = "",
     val openRungRelays: List<ir.pnifox.core.model.OpenRungRelayInfo> = emptyList(),
     val isProbingOpenRung: Boolean = false,
@@ -226,9 +228,11 @@ private data class RuntimeUiFlags(
     val isFetchingEch: Boolean = false,
     val firefox: DesktopFirefoxState = DesktopFirefoxState(),
     val pnifoxCoreDiagBusy: Boolean = false,
+    val pnifoxCoreDiagKind: String = "",
     val pnifoxCoreDiagOutput: String = "",
     val pnifoxCoreStatus: ControlStatusSnapshot? = null,
     val pnifoxCoreStatusBusy: Boolean = false,
+    val pnifoxCoreStatusError: String = "",
     val pnifoxCoreOverrideFeedback: String = "",
     val openRungRelays: List<ir.pnifox.core.model.OpenRungRelayInfo> = emptyList(),
     val isProbingOpenRung: Boolean = false,
@@ -345,9 +349,11 @@ class DesktopStateHolder {
             isFetchingEch = f.isFetchingEch,
             firefox = f.firefox,
             pnifoxCoreDiagBusy = f.pnifoxCoreDiagBusy,
+            pnifoxCoreDiagKind = f.pnifoxCoreDiagKind,
             pnifoxCoreDiagOutput = f.pnifoxCoreDiagOutput,
             pnifoxCoreStatus = f.pnifoxCoreStatus,
             pnifoxCoreStatusBusy = f.pnifoxCoreStatusBusy,
+            pnifoxCoreStatusError = f.pnifoxCoreStatusError,
             pnifoxCoreOverrideFeedback = f.pnifoxCoreOverrideFeedback,
             openRungRelays = f.openRungRelays,
             isProbingOpenRung = f.isProbingOpenRung,
@@ -463,6 +469,7 @@ class DesktopStateHolder {
             ir.pnifox.core.model.RecoveryAction.OPEN_CLOUDFLARE_SCANNER -> selectTab(DesktopTab.SCANNER)
             ir.pnifox.core.model.RecoveryAction.TRY_DNS_TUNNEL -> selectTab(DesktopTab.DNS)
             ir.pnifox.core.model.RecoveryAction.RENEW_WARP_KEYS -> {
+                controller.resetAetherIdentities()
                 store.updateAetherSettings { it.copy(endpointIp = "", lastScannedEndpointIp = "", scanForEndpoint = true) }
                 controller.startConnection(ActiveSectionEngine.AETHER)
             }
@@ -494,8 +501,7 @@ class DesktopStateHolder {
 
     fun switchWindowsTunnelModeQuick(mode: WindowsTunnelMode) {
         if (mode == WindowsTunnelMode.TUN_WINTUN && !controller.isAdmin.value) {
-            store.setWindowsTunnelMode(mode)
-            relaunchAsAdmin()
+            relaunchAsAdmin(onBeforeExit = { store.setWindowsTunnelMode(mode) })
             return
         }
         val wasConnected = controller.tunnelState.value is TunnelState.Connected
@@ -511,10 +517,10 @@ class DesktopStateHolder {
     }
 
     fun enableTunAndReconnect(section: ActiveSectionEngine) {
-        store.setWindowsTunnelMode(WindowsTunnelMode.TUN_WINTUN)
         if (!controller.isAdmin.value) {
-            relaunchAsAdmin()
+            relaunchAsAdmin(onBeforeExit = { store.setWindowsTunnelMode(WindowsTunnelMode.TUN_WINTUN) })
         } else {
+            store.setWindowsTunnelMode(WindowsTunnelMode.TUN_WINTUN)
             scope.launch { controller.reconnectActive() }
         }
     }
@@ -892,11 +898,12 @@ class DesktopStateHolder {
     fun runPnifoxCoreAutopilot() {
         if (flags.value.pnifoxCoreDiagBusy) return
         scope.launch {
-            flags.update { it.copy(pnifoxCoreDiagBusy = true, pnifoxCoreDiagOutput = "") }
+            flags.update { it.copy(pnifoxCoreDiagBusy = true, pnifoxCoreDiagKind = "autopilot", pnifoxCoreDiagOutput = "") }
             val res = controller.runPnifoxCoreOneShot(listOf("--mode", "autopilot"), timeoutMs = 12_000L)
             flags.update {
                 it.copy(
                     pnifoxCoreDiagBusy = false,
+                    pnifoxCoreDiagKind = "",
                     pnifoxCoreDiagOutput = res.getOrElse { err -> err.message ?: "Auto-Pilot failed" },
                 )
             }
@@ -906,11 +913,12 @@ class DesktopStateHolder {
     fun runPnifoxCoreScan() {
         if (flags.value.pnifoxCoreDiagBusy) return
         scope.launch {
-            flags.update { it.copy(pnifoxCoreDiagBusy = true, pnifoxCoreDiagOutput = "") }
+            flags.update { it.copy(pnifoxCoreDiagBusy = true, pnifoxCoreDiagKind = "scan", pnifoxCoreDiagOutput = "") }
             val res = controller.runPnifoxCoreScanOnce()
             flags.update {
                 it.copy(
                     pnifoxCoreDiagBusy = false,
+                    pnifoxCoreDiagKind = "",
                     pnifoxCoreDiagOutput = res.getOrElse { err -> err.message ?: "Scan failed" },
                 )
             }
@@ -920,12 +928,12 @@ class DesktopStateHolder {
     fun refreshPnifoxCoreStatus() {
         if (flags.value.pnifoxCoreStatusBusy) return
         scope.launch {
-            flags.update { it.copy(pnifoxCoreStatusBusy = true) }
+            flags.update { it.copy(pnifoxCoreStatusBusy = true, pnifoxCoreStatusError = "") }
             val res = PnifoxCoreControlClient.fetchStatus()
             flags.update { cur ->
                 res.fold(
-                    onSuccess = { snap -> cur.copy(pnifoxCoreStatusBusy = false, pnifoxCoreStatus = snap) },
-                    onFailure = { cur.copy(pnifoxCoreStatusBusy = false) },
+                    onSuccess = { snap -> cur.copy(pnifoxCoreStatusBusy = false, pnifoxCoreStatus = snap, pnifoxCoreStatusError = "") },
+                    onFailure = { err -> cur.copy(pnifoxCoreStatusBusy = false, pnifoxCoreStatusError = err.message ?: "Status refresh failed") },
                 )
             }
         }
@@ -1486,7 +1494,10 @@ class DesktopStateHolder {
                                 }
                                 if (ms != null) okCount.incrementAndGet()
                                 val done = doneCount.incrementAndGet()
-                                store.saveProfiles(listOf(p.copy(lastPingMs = ms ?: -1)))
+                                val latest = store.stateFlow.value.profiles.firstOrNull { it.id == p.id }
+                                if (latest != null) {
+                                    store.saveProfiles(listOf(latest.copy(lastPingMs = ms ?: -1)))
+                                }
                                 if (isActive) {
                                     flags.update {
                                         it.copy(statusBanner = "$modeLabel: $done/${list.size} (${okCount.get()} سالم)")
@@ -1496,16 +1507,22 @@ class DesktopStateHolder {
                         }
                     }.awaitAll()
                 }
-            } catch (_: kotlinx.coroutines.CancellationException) {
+            } catch (e: kotlinx.coroutines.CancellationException) {
                 cancelled.set(true)
+                throw e
             } finally {
+                val wasCancelled = cancelled.get()
                 cancelled.set(true)
                 pingAllJob = null
                 flags.update {
                     it.copy(
                         isTestingAllServers = false,
                         pingingProfileIds = emptySet(),
-                        statusBanner = "$modeLabel finished: ${okCount.get()}/${list.size} reachable.",
+                        statusBanner = if (wasCancelled) {
+                            "تست پینگ متوقف شد"
+                        } else {
+                            "$modeLabel finished: ${okCount.get()}/${list.size} reachable."
+                        },
                     )
                 }
             }
@@ -2113,7 +2130,9 @@ class DesktopStateHolder {
         updateDownloadJob?.cancel()
         updateDownloadJob = scope.launch {
             val tmpDir = File(store.dataDir, "updates").apply { mkdirs() }
-            val dest = File(tmpDir, "pnifox-update-${info.versionName}.$ext")
+            val safeVer = info.versionName.replace(Regex("[^0-9A-Za-z._-]"), "_").ifBlank { "latest" }
+            val dest = File(tmpDir, "pnifox-update-$safeVer.$ext")
+            require(dest.canonicalFile.parentFile == tmpDir.canonicalFile) { "Invalid update destination path" }
             val partFile = File(tmpDir, "${dest.name}.part")
             // Clean only older versions; keep current version's .part or completed file for resume
             tmpDir.listFiles()?.forEach { f ->
@@ -2174,15 +2193,36 @@ class DesktopStateHolder {
                             if (appDir != null && appDir.exists()) {
                                 val psScript = File(tmpDir, "apply-update.ps1")
                                 val escZip = file.absolutePath.replace("'", "''")
-                                val escDst = (appDir.parentFile?.absolutePath ?: appDir.absolutePath).replace("'", "''")
+                                val escAppDir = appDir.absolutePath.replace("'", "''")
+                                val escStage = File(tmpDir, "stage-$safeVer").absolutePath.replace("'", "''")
                                 val escExe = appExe.replace("'", "''")
+                                val launchVerb = if (WindowsPrivilegeHelper.isAdministrator()) " -Verb RunAs" else ""
                                 psScript.writeText(
-                                    "Start-Sleep -Seconds 2\n" +
-                                        "Expand-Archive -Path '$escZip' -DestinationPath '$escDst' -Force\n" +
-                                        "if (Test-Path '$escExe') { Start-Process -FilePath '$escExe' -Verb RunAs }\n",
+                                    "\$ErrorActionPreference = 'Stop'\n" +
+                                        "Start-Sleep -Seconds 2\n" +
+                                        "if (Test-Path '$escStage') { Remove-Item -Recurse -Force '$escStage' }\n" +
+                                        "Expand-Archive -Path '$escZip' -DestinationPath '$escStage' -Force\n" +
+                                        "\$inner = Get-ChildItem -Path '$escStage' -Directory | Select-Object -First 1\n" +
+                                        "\$src = if (\$inner -and (Test-Path (Join-Path \$inner.FullName 'pnifox.exe'))) { \$inner.FullName } else { '$escStage' }\n" +
+                                        "Copy-Item -Path (Join-Path \$src '*') -Destination '$escAppDir' -Recurse -Force -ErrorAction Stop\n" +
+                                        "Remove-Item -Recurse -Force '$escStage' -ErrorAction SilentlyContinue\n" +
+                                        "if (Test-Path '$escExe') { Start-Process -FilePath '$escExe'$launchVerb }\n",
                                     Charsets.UTF_8,
                                 )
-                                ProcessBuilder("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", psScript.absolutePath).start()
+                                val needsDirElevation = !WindowsPrivilegeHelper.isAdministrator() && !appDir.canWrite()
+                                if (needsDirElevation) {
+                                    val escScript = psScript.absolutePath.replace("'", "''")
+                                    ProcessBuilder(
+                                        "powershell.exe",
+                                        "-NoProfile",
+                                        "-WindowStyle",
+                                        "Hidden",
+                                        "-Command",
+                                        "Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File','$escScript') -Verb RunAs",
+                                    ).start()
+                                } else {
+                                    ProcessBuilder("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", psScript.absolutePath).start()
+                                }
                             } else {
                                 ProcessBuilder("explorer.exe", "/select,${file.absolutePath}").start()
                             }
@@ -2192,21 +2232,36 @@ class DesktopStateHolder {
                     } else {
                         if (isDeb && File("/usr/bin/pkexec").exists() && (File("/usr/bin/dpkg").exists() || File("/usr/bin/apt-get").exists())) {
                             controller.disconnectSync(updateState = true)
-                            val proc = ProcessBuilder("pkexec", "sh", "-c", "dpkg -i '${file.absolutePath.replace("'", "'\"'\"'")}' || apt-get install -f -y")
+                            val cmd = if (File("/usr/bin/apt-get").exists()) {
+                                listOf("pkexec", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", file.absolutePath)
+                            } else {
+                                listOf("pkexec", "env", "DEBIAN_FRONTEND=noninteractive", "dpkg", "-i", file.absolutePath)
+                            }
+                            val proc = ProcessBuilder(cmd)
                                 .redirectErrorStream(true)
                                 .start()
                             scope.launch(Dispatchers.IO) {
-                                val out = runCatching { proc.inputStream.bufferedReader().readText() }.getOrDefault("")
-                                val exitCode = runCatching { proc.waitFor() }.getOrDefault(-1)
+                                val outBuf = StringBuilder()
+                                val reader = Thread {
+                                    runCatching {
+                                        proc.inputStream.bufferedReader(Charsets.UTF_8).forEachLine { line ->
+                                            if (outBuf.length < 4096) outBuf.appendLine(line)
+                                        }
+                                    }
+                                }.apply { isDaemon = true; start() }
+                                val finished = runCatching { proc.waitFor(180, java.util.concurrent.TimeUnit.SECONDS) }.getOrDefault(false)
+                                if (!finished) runCatching { proc.destroyForcibly() }
+                                runCatching { reader.join(1_000L) }
+                                val exitCode = if (finished) runCatching { proc.exitValue() }.getOrDefault(-1) else -1
                                 if (exitCode == 0) {
                                     setBanner("بسته deb نصب شد — برای استفاده از نسخه جدید، برنامه را یک‌بار ببندید و باز کنید.")
                                 } else {
-                                    setBanner("نصب deb ناموفق بود (کد $exitCode). دستی نصب کنید: sudo dpkg -i ${file.absolutePath} ${out.take(120)}")
+                                    setBanner("نصب deb ناموفق بود (کد $exitCode). دستی نصب کنید: sudo dpkg -i ${file.absolutePath} ${outBuf.toString().take(120)}")
                                 }
                             }
                             setBanner("در حال نصب بسته deb...")
                         } else {
-                            runCatching { ProcessBuilder("xdg-open", file.parentFile.absolutePath).start() }
+                            WindowsSecurityHelper.openLocalPath(file.parentFile.absolutePath)
                             setBanner("فایل آپدیت ذخیره شد: ${file.absolutePath}")
                         }
                     }
@@ -2486,22 +2541,21 @@ class DesktopStateHolder {
                 )
                 val working = sorted.filter { it.pingMs > 0L && it.pingError.isBlank() }
                 val best = working.firstOrNull()
-                if (best != null) {
-                    firefoxClient.setLocation(best.code)
-                }
+                val setLocResult = if (best != null) firefoxClient.setLocation(best.code) else null
+                val appliedBest = best != null && setLocResult?.isSuccess == true
                 updateFirefox {
                     it.copy(
                         isPingingLocations = false,
                         locations = if (sorted.isNotEmpty()) sorted else it.locations,
-                        bannerMessage = if (best != null) {
-                            "سالم‌ترین کشور برای نت شما خودکار انتخاب شد: ${best.flagEmoji} ${best.name} (${best.pingMs} ms) • ${working.size} کشور سالم پیدا شد."
-                        } else {
-                            "تست پینگ انجام شد اما کشوری مستقیم جواب نداد. کلید «حالت ایرانسل (پل خودکار Aether)» را روشن کنید."
+                        bannerMessage = when {
+                            appliedBest -> "سالم‌ترین کشور برای نت شما خودکار انتخاب شد: ${best!!.flagEmoji} ${best.name} (${best.pingMs} ms) • ${working.size} کشور سالم پیدا شد."
+                            best != null -> "سالم‌ترین کشور (${best.flagEmoji} ${best.name}) پیدا شد اما تغییر لوکیشن ناموفق بود: ${setLocResult?.exceptionOrNull()?.message ?: "خطای نامشخص"}"
+                            else -> "تست پینگ انجام شد اما کشوری مستقیم جواب نداد. کلید «حالت ایرانسل (پل خودکار Aether)» را روشن کنید."
                         },
-                        bannerIsError = best == null,
+                        bannerIsError = !appliedBest,
                     )
                 }
-                if (best != null) {
+                if (appliedBest) {
                     kotlinx.coroutines.delay(350L)
                     refreshFirefoxInternal()
                 }
@@ -2717,7 +2771,7 @@ class DesktopStateHolder {
     }
 
     fun setOpenRungTransportMode(mode: String) {
-        store.updateAppSettings { it.copy(openRungTransportMode = mode.trim().lowercase().ifBlank { "auto" }) }
+        store.updateAppSettings { it.copy(openRungTransportMode = mode.trim().lowercase().ifBlank { "auto" }, openRungRelayId = "") }
     }
 
     fun refreshOpenRungRelays() {
@@ -2741,14 +2795,15 @@ class DesktopStateHolder {
         }
     }
 
-    fun relaunchAsAdmin() {
+    fun relaunchAsAdmin(onBeforeExit: (() -> Unit)? = null) {
         scope.launch(Dispatchers.IO) {
             WindowsPrivilegeHelper.relaunchAsAdministrator(
                 waitForUacDecision = true,
                 dataDirPath = store.dataDir.absolutePath,
             )
                 .onSuccess {
-                    controller.disconnectSync()
+                    onBeforeExit?.invoke()
+                    controller.disconnect()
                     System.exit(0)
                 }
                 .onFailure { setBanner("Elevation cancelled or failed: ${it.message}") }

@@ -422,6 +422,7 @@ object RealDelaySocketProber {
             ?: if (isTls || isQuic) 853 else 53
         if (isTls || isQuic) {
             val query = DnsWireCodec.buildDnsQuery("google.com", DnsWireCodec.QTYPE_A)
+            val expectedTxId = ((query[0].toInt() and 0xFF) shl 8) or (query[1].toInt() and 0xFF)
             val sock = Socket()
             val ssl = try {
                 sock.soTimeout = timeoutMs
@@ -434,6 +435,9 @@ object RealDelaySocketProber {
             }
             return@runCatching ssl.use { tlsSock ->
                 tlsSock.soTimeout = timeoutMs
+                tlsSock.sslParameters = tlsSock.sslParameters.apply {
+                    endpointIdentificationAlgorithm = "HTTPS"
+                }
                 tlsSock.startHandshake()
                 val frame = ByteArray(2 + query.size)
                 frame[0] = ((query.size shr 8) and 0xFF).toByte()
@@ -452,6 +456,9 @@ object RealDelaySocketProber {
                 val rttMs = ((System.nanoTime() - tStart) / 1_000_000L).toInt().coerceAtLeast(1)
                 val decoded = DnsWireCodec.decodeDnsResponse(body, respLen)
                     ?: error("Unparseable DoT DNS response")
+                check(decoded.id == expectedTxId) {
+                    "DoT DNS TX ID mismatch: expected=$expectedTxId got=${decoded.id}"
+                }
                 check(decoded.isSuccessNoError && decoded.anCount > 0) {
                     "DoT error ${DnsWireCodec.rcodeLabel(decoded.rcode)}"
                 }

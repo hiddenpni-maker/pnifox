@@ -43,7 +43,7 @@ class LocalSocksRoutingPolicy(
             blockRegexes.isNotEmpty() || blockCidrs.isNotEmpty()
 
     fun decide(rawHost: String): LocalSocksDecision {
-        val host = rawHost.trim().trimEnd('.').lowercase()
+        val host = normalizeHost(rawHost)
         if (host.isEmpty()) return LocalSocksDecision.PROXY
 
         val parsedIp = parseLiteralIp(host)
@@ -83,12 +83,7 @@ class LocalSocksRoutingPolicy(
         return host == clean || host.endsWith(".$clean")
     }
 
-    private fun parseLiteralIp(host: String): InetAddress? {
-        val stripped = host.removePrefix("[").removeSuffix("]")
-        val looksIp = stripped.all { it in '0'..'9' || it == '.' } || stripped.contains(':')
-        if (!looksIp) return null
-        return runCatching { InetAddress.getByName(stripped) }.getOrNull()
-    }
+    private fun parseLiteralIp(host: String): InetAddress? = parseStrictLiteralIp(host)
 
     private fun isPrivateOrLocal(ip: InetAddress): Boolean {
         if (ip.isLoopbackAddress || ip.isSiteLocalAddress || ip.isLinkLocalAddress || ip.isAnyLocalAddress) {
@@ -129,16 +124,67 @@ class LocalSocksRoutingPolicy(
         companion object {
             fun parse(raw: String): CidrRule? = runCatching {
                 val parts = raw.trim().split('/', limit = 2)
-                val ipStr = parts[0].removePrefix("[").removeSuffix("]")
-                val inet = InetAddress.getByName(ipStr)
+                val inet = parseStrictLiteralIp(parts[0]) ?: return null
                 val maxPrefix = if (inet is Inet6Address) 128 else if (inet is Inet4Address) 32 else return null
-                val prefix = if (parts.size == 2) parts[1].toInt().coerceIn(0, maxPrefix) else maxPrefix
+                val prefix = if (parts.size == 2) {
+                    val parsed = parts[1].trim().toIntOrNull() ?: return null
+                    if (parsed !in 0..maxPrefix) return null
+                    parsed
+                } else {
+                    maxPrefix
+                }
                 CidrRule(inet.address, prefix)
             }.getOrNull()
         }
     }
 
     companion object {
+        internal fun normalizeHost(rawHost: String): String {
+            var h = rawHost.trim()
+            if (h.startsWith("[")) {
+                val closeIdx = h.indexOf(']')
+                if (closeIdx > 1) {
+                    h = h.substring(1, closeIdx)
+                }
+            } else {
+                val firstColon = h.indexOf(':')
+                val lastColon = h.lastIndexOf(':')
+                if (firstColon > 0 && firstColon == lastColon) {
+                    val portPart = h.substring(lastColon + 1)
+                    if (portPart.isNotEmpty() && portPart.all { it in '0'..'9' }) {
+                        h = h.substring(0, lastColon)
+                    }
+                }
+            }
+            return h.trim().trimEnd('.').lowercase()
+        }
+
+        internal fun parseStrictLiteralIp(raw: String): InetAddress? {
+            val s = normalizeHost(raw)
+            if (s.isEmpty()) return null
+            // Strict IPv4 literal (zero OS DNS lookup)
+            if (s.indexOf(':') < 0) {
+                val octets = s.split('.')
+                if (octets.size != 4) return null
+                val bytes = ByteArray(4)
+                for (i in 0 until 4) {
+                    val part = octets[i]
+                    if (part.isEmpty() || part.length > 3 || !part.all { it in '0'..'9' }) return null
+                    val v = part.toIntOrNull() ?: return null
+                    if (v !in 0..255) return null
+                    bytes[i] = v.toByte()
+                }
+                return runCatching { InetAddress.getByAddress(bytes) }.getOrNull()
+            }
+            // Strict IPv6 literal (must contain at least 2 colons and only hex/colon/dot, never host:port)
+            val withoutZone = s.substringBefore('%')
+            if (withoutZone.count { it == ':' } < 2) return null
+            if (!withoutZone.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' }) {
+                return null
+            }
+            return runCatching { InetAddress.getByName(withoutZone) }.getOrNull() as? Inet6Address
+        }
+
         fun fromAppSettings(app: AppSettings): LocalSocksRoutingPolicy {
             val directExact = linkedSetOf<String>()
             val directSuffixes = mutableListOf<String>()

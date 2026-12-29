@@ -74,8 +74,10 @@ func ConnectH2(ctx context.Context, cfg Config) (*TunnelH2, error) {
 	if endpoint == "" {
 		endpoint = "162.159.198.2:443"
 	}
-	if host, _, splitErr := net.SplitHostPort(endpoint); splitErr == nil {
-		endpoint = net.JoinHostPort(host, "443")
+	if host, port, splitErr := net.SplitHostPort(endpoint); splitErr == nil {
+		if strings.TrimSpace(port) == "" {
+			endpoint = net.JoinHostPort(host, "443")
+		}
 	} else {
 		endpoint = net.JoinHostPort(endpoint, "443")
 	}
@@ -142,6 +144,10 @@ func ConnectH2(ctx context.Context, cfg Config) (*TunnelH2, error) {
 	}
 
 	_ = tlsConn.SetDeadline(time.Now().Add(timeout))
+	stopCancel := context.AfterFunc(dialCtx, func() {
+		_ = tlsConn.SetDeadline(time.Now())
+	})
+	defer stopCancel()
 	if _, err := io.WriteString(tlsConn, http2.ClientPreface); err != nil {
 		_ = tlsConn.Close()
 		return nil, fmt.Errorf("masque/h2: write client preface: %w", err)
@@ -245,6 +251,7 @@ func ConnectH2(ctx context.Context, cfg Config) (*TunnelH2, error) {
 			status = f.Value
 		}
 	})
+	defer hDec.Close()
 
 	for status == "" {
 		f, err := fr.ReadFrame()
@@ -276,7 +283,7 @@ func ConnectH2(ctx context.Context, cfg Config) (*TunnelH2, error) {
 						_ = tlsConn.Close()
 						return nil, fmt.Errorf("masque/h2: decode response headers: %w", err)
 					}
-					_ = hDec.Close()
+					hdrBlock.Reset()
 				}
 			}
 		case *http2.ContinuationFrame:
@@ -287,7 +294,7 @@ func ConnectH2(ctx context.Context, cfg Config) (*TunnelH2, error) {
 						_ = tlsConn.Close()
 						return nil, fmt.Errorf("masque/h2: decode continuation headers: %w", err)
 					}
-					_ = hDec.Close()
+					hdrBlock.Reset()
 				}
 			}
 		case *http2.RSTStreamFrame:
@@ -303,6 +310,7 @@ func ConnectH2(ctx context.Context, cfg Config) (*TunnelH2, error) {
 		_ = tlsConn.Close()
 		return nil, fmt.Errorf("masque/h2: connect-ip rejected with status: %s", status)
 	}
+	stopCancel()
 	_ = tlsConn.SetDeadline(time.Time{})
 
 	localAddrs, err := parseLocalAddresses(cfg.Identity.IPv4, cfg.Identity.IPv6)

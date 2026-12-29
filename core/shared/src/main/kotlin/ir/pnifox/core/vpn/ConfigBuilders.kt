@@ -30,7 +30,14 @@ object ConfigBuilders {
      * Kept separate from buildXrayConfig/buildSingBoxConfig so pure config builders remain permissive.
      */
     fun validateProfile(profile: ProxyProfile): String? {
-        if (profile.rawUri.trimStart().startsWith("{")) return null
+        if (profile.rawUri.trimStart().startsWith("{")) {
+            return runCatching {
+                val root = parserJson.parseToJsonElement(profile.rawUri.trim()) as? JsonObject
+                    ?: return "Raw JSON config root must be an object { ... }"
+                val outs = root["outbounds"] as? JsonArray
+                if (outs == null || outs.isEmpty()) "Raw JSON config has no outbounds" else null
+            }.getOrElse { "Invalid raw JSON syntax: ${it.message ?: "parse error"}" }
+        }
         if (profile.address.isBlank()) return "Server address is empty"
         if (profile.port !in 1..65535) return "Invalid server port (${profile.port})"
         if (profile.protocol != ProxyProtocol.WIREGUARD && (profile.realityPublicKey.isNotBlank() || profile.realityShortId.isNotBlank())) {
@@ -164,7 +171,7 @@ object ConfigBuilders {
             put("dns", buildXrayDnsObject(appSettings, hasGeoAssets))
             putJsonArray("inbounds") {
                 add(buildSocksInbound(appSettings, socksPort))
-                if (appSettings.allowLan || exposeLocalHttpProxy) {
+                if ((appSettings.allowLan || exposeLocalHttpProxy) && appSettings.httpProxyPort != socksPort) {
                     add(buildHttpInbound(appSettings))
                 }
             }
@@ -199,9 +206,11 @@ object ConfigBuilders {
                                     buildJsonObject {
                                         put("id", profile.secret)
                                         put("encryption", "none")
+                                        val uriParams = extractRawUriQueryParams(profile.rawUri)
+                                        val explicitFlow = uriParams["flow"]?.trim().orEmpty()
                                         val net = profile.transport.trim().lowercase()
-                                        if (profile.realityPublicKey.isNotBlank() && (net.isEmpty() || net == "tcp" || net == "raw")) {
-                                            put("flow", "xtls-rprx-vision")
+                                        if (explicitFlow.isNotEmpty() && (net.isEmpty() || net == "tcp" || net == "raw")) {
+                                            put("flow", explicitFlow)
                                         }
                                     },
                                 )
@@ -225,7 +234,10 @@ object ConfigBuilders {
                                 add(
                                     buildJsonObject {
                                         put("id", profile.secret)
-                                        put("security", "auto")
+                                        val vmessScy = parseVmessJsonField(profile.rawUri, "scy")?.ifBlank { null }
+                                            ?: extractRawUriQueryParams(profile.rawUri)["encryption"]?.trim()?.ifBlank { null }
+                                            ?: "auto"
+                                        put("security", vmessScy)
                                     },
                                 )
                             }
@@ -269,6 +281,9 @@ object ConfigBuilders {
                             },
                         )
                     }
+                }
+                if (useFragment) {
+                    put("streamSettings", buildStreamSettings(profile, useFragment = true))
                 }
             }
         }
@@ -324,7 +339,7 @@ object ConfigBuilders {
             }
             putJsonArray("inbounds") {
                 add(buildSocksInbound(appSettings, socksPort))
-                if (appSettings.allowLan || exposeLocalHttpProxy) {
+                if ((appSettings.allowLan || exposeLocalHttpProxy) && appSettings.httpProxyPort != socksPort) {
                     add(buildHttpInbound(appSettings))
                 }
             }
@@ -547,7 +562,26 @@ object ConfigBuilders {
     private fun rulesContainGeoOrIp(rules: List<JsonObject>): Boolean =
         rules.any { it.containsKey("ip") }
 
+    private fun parseVmessJsonField(rawUri: String, key: String): String? {
+        if (!rawUri.startsWith("vmess://", ignoreCase = true)) return null
+        return runCatching {
+            val b64 = rawUri.substringAfter("vmess://").substringBefore('#').trim()
+            val decodedBytes = decodeBase64PureKotlin(b64) ?: return null
+            val obj = parserJson.parseToJsonElement(decodedBytes.toString(Charsets.UTF_8)).jsonObject
+            obj[key]?.jsonPrimitive?.content?.trim()
+        }.getOrNull()
+    }
+
+    private fun parseVmessTlsField(rawUri: String): String? =
+        parseVmessJsonField(rawUri, "tls")?.lowercase()
+
     private fun isExplicitPlaintext(profile: ProxyProfile): Boolean {
+        if (profile.protocol == ProxyProtocol.VMESS) {
+            val vmessTls = parseVmessTlsField(profile.rawUri)
+            if (vmessTls != null) {
+                return vmessTls.isEmpty() || vmessTls == "none" || vmessTls == "false"
+            }
+        }
         val raw = profile.rawUri.lowercase()
         if (raw.contains("security=none") || raw.contains("security=raw")) return true
         val plainPorts = setOf(80, 8080, 8880, 2052, 2082, 2086, 2095)
@@ -558,6 +592,12 @@ object ConfigBuilders {
     }
 
     private fun isExplicitTls(profile: ProxyProfile): Boolean {
+        if (profile.protocol == ProxyProtocol.VMESS) {
+            val vmessTls = parseVmessTlsField(profile.rawUri)
+            if (vmessTls != null) {
+                return vmessTls == "tls" || vmessTls == "true"
+            }
+        }
         val raw = profile.rawUri.lowercase()
         if (isExplicitPlaintext(profile)) return false
         if (raw.contains("security=tls")) return true
@@ -568,6 +608,11 @@ object ConfigBuilders {
     private fun buildStreamSettings(profile: ProxyProfile, useFragment: Boolean): JsonObject = buildJsonObject {
         val rawNet = profile.transport.lowercase().ifBlank { "tcp" }
         val net = if (rawNet == "splithttp") "xhttp" else rawNet
+        val uriParams = extractRawUriQueryParams(profile.rawUri)
+        val explicitHost = uriParams["host"]?.trim()?.ifBlank { null }
+            ?: parseVmessJsonField(profile.rawUri, "host")?.ifBlank { null }
+            ?: profile.sni.ifBlank { null }
+        val uriAllowInsecure = isQueryFlagTrue(uriParams, "insecure", "allowinsecure", "allow_insecure")
         put("network", net)
         if (profile.realityPublicKey.isNotBlank()) {
             put("security", "reality")
@@ -585,7 +630,7 @@ object ConfigBuilders {
                     !profile.spoofFakeSni.equals(profile.sni, ignoreCase = true)
                 put("serverName", profile.sni.ifBlank { profile.address })
                 put("fingerprint", profile.tlsFingerprint.ifBlank { "chrome" })
-                put("allowInsecure", spoofRewritesSni)
+                put("allowInsecure", spoofRewritesSni || uriAllowInsecure)
                 if (net == "ws") {
                     putJsonArray("alpn") { add(JsonPrimitive("http/1.1")) }
                 }
@@ -594,8 +639,8 @@ object ConfigBuilders {
         when (net) {
             "ws" -> putJsonObject("wsSettings") {
                 put("path", profile.pathOrServiceName.ifBlank { "/" })
-                if (profile.sni.isNotBlank()) {
-                    put("host", profile.sni)
+                if (!explicitHost.isNullOrBlank()) {
+                    put("host", explicitHost)
                 }
             }
             "grpc" -> putJsonObject("grpcSettings") {
@@ -603,7 +648,7 @@ object ConfigBuilders {
             }
             "xhttp" -> putJsonObject("xhttpSettings") {
                 put("path", profile.pathOrServiceName.ifBlank { "/" })
-                if (profile.sni.isNotBlank()) put("host", profile.sni)
+                if (!explicitHost.isNullOrBlank()) put("host", explicitHost)
                 put("mode", "auto")
             }
         }
@@ -622,17 +667,33 @@ object ConfigBuilders {
         hasGeoAssets: Boolean = true,
         exposeLocalHttpProxy: Boolean = false,
     ): String {
+        fun extractHostOnly(input: String): String {
+            val s = input.trim()
+            if (s.startsWith("[")) {
+                return s.substringAfter("[").substringBefore("]")
+            }
+            val firstColon = s.indexOf(':')
+            val lastColon = s.lastIndexOf(':')
+            return if (firstColon != -1 && firstColon == lastColon) s.substring(0, firstColon) else s
+        }
+        fun formatHostForUrl(host: String): String =
+            if (host.contains(':') && !host.startsWith("[")) "[$host]" else host
         fun formatDnsServer(rawInput: String): String {
             val r = rawInput.trim()
+            val hostOnly = extractHostOnly(r)
+            val urlHost = formatHostForUrl(hostOnly)
             return when {
                 r.startsWith("http://", ignoreCase = true) ||
                     r.startsWith("https://", ignoreCase = true) ||
                     r.startsWith("quic://", ignoreCase = true) ||
                     r.startsWith("tls://", ignoreCase = true) -> r
-                dnsSettings.mode == DnsTunnelMode.DOH -> "https://$r/dns-query"
-                dnsSettings.mode == DnsTunnelMode.DOT -> "tls://${r.substringBefore(':')}"
-                dnsSettings.mode == DnsTunnelMode.PDOQ -> "quic://${r.substringBefore(':')}"
-                else -> r.substringBefore(':')
+                dnsSettings.mode == DnsTunnelMode.DOH -> {
+                    val hostPort = if (r.contains(':') && !r.startsWith("[") && r.indexOf(':') != r.lastIndexOf(':')) "[$r]" else r
+                    "https://$hostPort/dns-query"
+                }
+                dnsSettings.mode == DnsTunnelMode.DOT -> "tls://$urlHost"
+                dnsSettings.mode == DnsTunnelMode.PDOQ -> "quic://$urlHost"
+                else -> hostOnly
             }
         }
         val raw = dnsSettings.resolverAddress.trim().ifBlank { "1.1.1.1" }
@@ -668,7 +729,7 @@ object ConfigBuilders {
             }
             putJsonArray("inbounds") {
                 add(buildSocksInbound(appSettings, socksPort))
-                if (appSettings.allowLan || exposeLocalHttpProxy) {
+                if ((appSettings.allowLan || exposeLocalHttpProxy) && appSettings.httpProxyPort != socksPort) {
                     add(buildHttpInbound(appSettings))
                 }
             }
@@ -678,8 +739,9 @@ object ConfigBuilders {
                 add(buildJsonObject { put("tag", "dns-out"); put("protocol", "dns") })
                 add(buildJsonObject { put("tag", "block"); put("protocol", "blackhole") })
             }
+            val dnsRulesetRules = buildXrayRulesetRules(appSettings, hasGeoAssets)
             putJsonObject("routing") {
-                put("domainStrategy", "AsIs")
+                put("domainStrategy", if (rulesContainGeoOrIp(dnsRulesetRules)) "IPIfNonMatch" else "AsIs")
                 putJsonArray("rules") {
                     add(
                         buildJsonObject {
@@ -688,6 +750,7 @@ object ConfigBuilders {
                             put("outboundTag", "dns-out")
                         },
                     )
+                    dnsRulesetRules.forEach { add(it) }
                 }
             }
         }
@@ -706,12 +769,18 @@ object ConfigBuilders {
         hasGeoAssets: Boolean = true,
         exposeLocalHttpProxy: Boolean = false,
     ): String {
+        val hasReality = profile.realityPublicKey.isNotBlank()
+        val originalUsesTls = !hasReality && isExplicitTls(profile)
         val routedProfile = profile.copy(
             address = "127.0.0.1",
             port = innerDnsttPort,
-            sni = profile.sni.ifBlank { profile.address },
+            sni = if (hasReality || originalUsesTls) profile.sni.ifBlank { profile.address } else profile.sni,
             spoofLocalhost40443 = false,
-            rawUri = "",
+            rawUri = when {
+                hasReality -> ""
+                originalUsesTls -> "security=tls"
+                else -> "security=none"
+            },
         )
         return buildXrayConfig(
             profile = routedProfile,
@@ -744,7 +813,7 @@ object ConfigBuilders {
                 put("password", dnsSettings.sshPassword)
             }
         }
-        return assembleSingBoxJson(outbound, appSettings, socksPort, exposeLocalHttpProxy)
+        return assembleSingBoxJson(outbound, appSettings, socksPort, exposeLocalHttpProxy, remoteDnsType = "tcp")
     }
 
     private fun extractRawUriQueryParams(rawUri: String): Map<String, String> {
@@ -894,6 +963,7 @@ object ConfigBuilders {
         socksPort: Int,
         exposeLocalHttpProxy: Boolean = false,
         isEndpoint: Boolean = false,
+        remoteDnsType: String = "udp",
     ): String {
         val rules = buildSingBoxRouteRules(appSettings)
         val root = buildJsonObject {
@@ -935,7 +1005,7 @@ object ConfigBuilders {
                 putJsonArray("servers") {
                     add(
                         buildJsonObject {
-                            put("type", "udp")
+                            put("type", remoteDnsType)
                             put("tag", "dns-remote")
                             put("server", serverDnsIp)
                             put("detour", "proxy")

@@ -70,7 +70,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import okhttp3.OkHttpClient
@@ -100,6 +103,8 @@ class WindowsVpnController(
     private val argBuilder = AetherArgBuilder()
     private val spoofServer = SniSpoofServer()
     private val httpClient = OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).build()
+    private val trafficStreamClient = httpClient.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).build()
+    private val disconnectLock = Any()
     private val json = Json { ignoreUnknownKeys = true }
 
     private val _tunnelState = MutableStateFlow<TunnelState>(TunnelState.Disconnected)
@@ -216,7 +221,8 @@ class WindowsVpnController(
         val previousJob = connectJob.getAndSet(null)
         previousJob?.cancel()
         val newJob = scope.launch {
-            runCatching { previousJob?.join() }
+            previousJob?.join()
+            if (userRequestedDisconnect) return@launch
             executeConnection(section, fastScan = fastScan, forceFreshScan = forceFreshScan)
         }
         connectJob.set(newJob)
@@ -247,12 +253,6 @@ class WindowsVpnController(
         val profile = persisted.profiles.firstOrNull { it.id == app.activeProfileId }
 
         connectMutex.withLock {
-            disconnectSync(updateState = false)
-                _sessionRxBytes.value = 0L
-                _sessionTxBytes.value = 0L
-                _rxSpeedBps.value = 0L
-                _txSpeedBps.value = 0L
-
                 val isMhrProxyOnly = section == ActiveSectionEngine.MHR && mhr.proxyOnly
                 if (!isMhrProxyOnly && tunMode == WindowsTunnelMode.TUN_WINTUN && !WindowsPrivilegeHelper.isAdministrator()) {
                     val isWinOs = WindowsPrivilegeHelper.isWindows()
@@ -276,6 +276,12 @@ class WindowsVpnController(
                     logs.append("TUN", LogLevel.ERROR, "TUN (Wintun) requires Administrator. Use 'Connect via System Proxy' or 'Restart as Admin'.")
                     return@withLock
                 }
+
+                disconnectSync(updateState = false)
+                _sessionRxBytes.value = 0L
+                _sessionTxBytes.value = 0L
+                _rxSpeedBps.value = 0L
+                _txSpeedBps.value = 0L
 
                 if (section == ActiveSectionEngine.SERVER && profile == null) {
                     _tunnelState.value = TunnelState.Error(
@@ -357,7 +363,7 @@ class WindowsVpnController(
                                             endpointPort = if (keepPinned) cur.aetherSettings.endpointPort else safePort,
                                             lastScannedEndpointIp = ip,
                                             lastScannedEndpointPort = safePort,
-                                            scanForEndpoint = if (keepPinned) false else false,
+                                            scanForEndpoint = false,
                                         ),
                                     )
                                 }
@@ -635,7 +641,7 @@ class WindowsVpnController(
                 }
 
                 val clashSecret = WindowsSecurityHelper.generateSessionToken()
-                val clashPort = 19090
+                val clashPort = pickFreeLocalPort(19090)
 
                 if (isMhrProxyOnly) {
                     // Proxy-only mode: expose MHR's own HTTP + SOCKS5 listeners directly without changing Windows proxy
@@ -1455,9 +1461,10 @@ class WindowsVpnController(
                 profile.protocol == ProxyProtocol.TUIC ||
                 profile.protocol == ProxyProtocol.ANYTLS
             )
+        val fetchHint = if (WindowsPrivilegeHelper.isWindows()) "Run scripts/fetch-windows-cores.ps1" else "Run scripts/fetch-linux-cores.sh"
         if (useSingBox) {
             val sbExe = coreLocator.binaryFile("sing-box.exe")
-            if (!sbExe.exists()) return ConnectionError.MissingBinary("sing-box.exe", sbExe.absolutePath, "Run scripts/fetch-windows-cores.ps1")
+            if (!sbExe.exists()) return ConnectionError.MissingBinary(sbExe.name, sbExe.absolutePath, fetchHint)
             val cfg = File(store.runtimeDir, "singbox-server.json")
             cfg.writeText(ConfigBuilders.buildSingBoxConfig(profile, innerApp, coreSocksPort, exposeLocalHttpProxy = false), Charsets.UTF_8)
             val proc = ProcessBuilder(sbExe.absolutePath, "run", "-c", cfg.absolutePath)
@@ -1470,7 +1477,7 @@ class WindowsVpnController(
         }
 
         val xrayExe = coreLocator.binaryFile("xray.exe")
-        if (!xrayExe.exists()) return ConnectionError.MissingBinary("xray.exe", xrayExe.absolutePath, "Run scripts/fetch-windows-cores.ps1")
+        if (!xrayExe.exists()) return ConnectionError.MissingBinary(xrayExe.name, xrayExe.absolutePath, fetchHint)
         val hasGeo = coreLocator.ensureGeoAssets(store.geoDir)
         val cfg = File(store.runtimeDir, "xray-server.json")
         cfg.writeText(
@@ -1502,7 +1509,8 @@ class WindowsVpnController(
         onLastLine: (String) -> Unit,
     ): ConnectionError? {
         val mhrExe = coreLocator.binaryFile("mhrv-rs.exe")
-        if (!mhrExe.exists()) return ConnectionError.MissingBinary("mhrv-rs.exe", mhrExe.absolutePath, "Run scripts/fetch-windows-cores.ps1")
+        val mhrHint = if (WindowsPrivilegeHelper.isWindows()) "Run scripts/fetch-windows-cores.ps1" else "Run scripts/fetch-linux-cores.sh"
+        if (!mhrExe.exists()) return ConnectionError.MissingBinary(mhrExe.name, mhrExe.absolutePath, mhrHint)
         val cleanIds = mhr.scriptIds.map { MhrDefaultSniPool.extractDeploymentId(it) }.filter { it.isNotBlank() }
         if ((mhr.mode == MhrMode.APPS_SCRIPT || mhr.mode == MhrMode.FULL) && cleanIds.isEmpty()) {
             return ConnectionError.ProcessExited(
@@ -1562,7 +1570,8 @@ class WindowsVpnController(
             }
             DnsEngineType.DNS_CHANGER -> {
                 val xrayExe = coreLocator.binaryFile("xray.exe")
-                if (!xrayExe.exists()) return ConnectionError.MissingBinary("xray.exe", xrayExe.absolutePath, "Run scripts/fetch-windows-cores.ps1")
+                val fetchHint = if (WindowsPrivilegeHelper.isWindows()) "Run scripts/fetch-windows-cores.ps1" else "Run scripts/fetch-linux-cores.sh"
+                if (!xrayExe.exists()) return ConnectionError.MissingBinary(xrayExe.name, xrayExe.absolutePath, fetchHint)
                 val hasGeo = coreLocator.ensureGeoAssets(store.geoDir)
                 val cfg = File(store.runtimeDir, "xray-dnschanger.json")
                 cfg.writeText(
@@ -1580,7 +1589,7 @@ class WindowsVpnController(
             }
             DnsEngineType.CUSTOM_DNSTT -> {
                 val dnsttExe = coreLocator.binaryFile("dnstt-client.exe")
-                if (!dnsttExe.exists()) return ConnectionError.MissingBinary("dnstt-client.exe", dnsttExe.absolutePath, "Run scripts/fetch-windows-cores.ps1")
+                if (!dnsttExe.exists()) return ConnectionError.MissingBinary(dnsttExe.name, dnsttExe.absolutePath, "Optional external binary not bundled; place ${dnsttExe.name} in cores/ or use Auto DNS Firewall Tunnel.")
                 val cleanPub = dns.publicKeyHex.trim()
                 if (dns.nameserver.isBlank() || cleanPub.isBlank() || cleanPub == "-") {
                     return ConnectionError.DnsBlocked(
@@ -1859,7 +1868,7 @@ class WindowsVpnController(
                 .build()
             while (isActive) {
                 runCatching {
-                    httpClient.newCall(req).execute().use { resp ->
+                    trafficStreamClient.newCall(req).execute().use { resp ->
                         val source = resp.body?.source() ?: return@use
                         while (isActive && !source.exhausted()) {
                             val line = source.readUtf8Line() ?: break
@@ -1937,10 +1946,10 @@ class WindowsVpnController(
                     .directory(bin.parentFile)
                     .redirectErrorStream(true)
                     .start()
-                proc.inputStream.bufferedReader().forEachLine { l ->
+                val (finished, _) = runProcessWithTimeout(proc, 45_000L) { l ->
                     if (l.isNotBlank()) logs.append("AETHER-Reg", LogLevel.INFO, WindowsSecurityHelper.sanitizeLogLine(l.trim()))
                 }
-                proc.waitFor(45, TimeUnit.SECONDS)
+                if (!finished) error("Registration timed out after 45s")
                 if (proc.exitValue() != 0) error("Registration exited with code ${proc.exitValue()}")
                 store.updateAetherSettings { it.copy(masqueAccountRegistered = true) }
                 Unit
@@ -1949,6 +1958,9 @@ class WindowsVpnController(
     }
 
     fun clearAetherCache(): Result<Unit> = runCatching {
+        check(_tunnelState.value is TunnelState.Disconnected) {
+            "Disconnect the active tunnel before clearing cache directories."
+        }
         File(store.aetherDir, "psiphon-cache").deleteRecursively()
         File(store.aetherDir, "tor-cache").deleteRecursively()
         logs.append("AETHER", LogLevel.INFO, "Cleared Psiphon & Tor cache directories.")
@@ -1997,8 +2009,8 @@ class WindowsVpnController(
                     .directory(store.mhrDir)
                     .redirectErrorStream(true)
                     .start()
-                val output = proc.inputStream.bufferedReader().readText()
-                proc.waitFor(30, TimeUnit.SECONDS)
+                val (finished, output) = runProcessWithTimeout(proc, 30_000L)
+                if (!finished) error("CA cert installer timed out after 30s")
                 logs.append("MHR-CA", LogLevel.INFO, output.ifBlank { "CA cert installer finished (code ${proc.exitValue()})" })
                 if (proc.exitValue() != 0) error("CA install exited with code ${proc.exitValue()}")
                 _isMhrCaInstalled.value = queryMhrCaInstalled()
@@ -2015,21 +2027,20 @@ class WindowsVpnController(
                     .directory(store.mhrDir)
                     .redirectErrorStream(true)
                     .start()
-                val output = proc.inputStream.bufferedReader().readText()
-                proc.waitFor(30, TimeUnit.SECONDS)
+                val (_, output) = runProcessWithTimeout(proc, 30_000L)
                 if (output.isNotBlank()) logs.append("MHR-CA", LogLevel.INFO, output.trim())
             }
             // Extra PowerShell sweep on CurrentUser\Root & LocalMachine\Root in case CA name remained in store
             val psRemove = """
-                Get-ChildItem -Path Cert:\CurrentUser\Root -ErrorAction SilentlyContinue |
+                Get-ChildItem -Path Cert:\CurrentUser\Root, Cert:\LocalMachine\Root -ErrorAction SilentlyContinue |
                   Where-Object { ${'$'}_.Subject -match 'MasterHttpRelay|mhrv' -or ${'$'}_.FriendlyName -match 'MasterHttpRelay|mhrv' } |
                   ForEach-Object { Remove-Item -Path ${'$'}_.PSPath -Force -ErrorAction SilentlyContinue }
             """.trimIndent()
             if (WindowsPrivilegeHelper.isWindows()) {
-                ProcessBuilder("powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", psRemove)
+                val rmProc = ProcessBuilder("powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", psRemove)
                     .redirectErrorStream(true)
                     .start()
-                    .waitFor(8, TimeUnit.SECONDS)
+                runProcessWithTimeout(rmProc, 8_000L)
             }
 
             // Clean any leftover CA folders
@@ -2052,7 +2063,20 @@ class WindowsVpnController(
     }
 
     private fun queryMhrCaInstalled(): Boolean = runCatching {
-        if (!WindowsPrivilegeHelper.isWindows()) return@runCatching File(store.mhrDir, "ca").exists()
+        if (!WindowsPrivilegeHelper.isWindows()) {
+            val systemDirs = listOf(
+                File("/usr/local/share/ca-certificates"),
+                File("/etc/ca-certificates/trust-source/anchors"),
+                File("/etc/pki/ca-trust/source/anchors"),
+            )
+            val installedInSystem = systemDirs.any { d ->
+                d.isDirectory && (d.listFiles()?.any { f ->
+                    val n = f.name.lowercase()
+                    n.contains("mhrv") || n.contains("masterhttprelay")
+                } == true)
+            }
+            return@runCatching installedInSystem
+        }
         val psCheck = """
             ${'$'}found = Get-ChildItem -Path Cert:\CurrentUser\Root, Cert:\LocalMachine\Root -ErrorAction SilentlyContinue |
               Where-Object { ${'$'}_.Subject -match 'MasterHttpRelay|mhrv' -or ${'$'}_.FriendlyName -match 'MasterHttpRelay|mhrv' } |
@@ -2062,8 +2086,7 @@ class WindowsVpnController(
         val proc = ProcessBuilder("powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", psCheck)
             .redirectErrorStream(true)
             .start()
-        val out = proc.inputStream.bufferedReader(Charsets.UTF_8).readText()
-        proc.waitFor(5, TimeUnit.SECONDS)
+        val (_, out) = runProcessWithTimeout(proc, 5_000L)
         out.contains("INSTALLED")
     }.getOrDefault(false)
 
@@ -2191,7 +2214,7 @@ class WindowsVpnController(
                 iface.inetAddresses.asSequence()
                     .filterIsInstance<Inet4Address>()
                     .map { "${iface.name}:${it.hostAddress}" }
-                    .filterNot { it.contains("172.19.") || it.contains("169.254.") }
+                    .filterNot { it.contains("198.18.") || it.contains("172.19.") || it.contains("169.254.") }
             }
             .sorted()
             .joinToString("|")
@@ -2236,14 +2259,19 @@ class WindowsVpnController(
                     if (section == ActiveSectionEngine.AETHER) {
                         resetAutoCachedEndpointIfUnpinned()
                     }
-                    connectJob.getAndSet(null)?.cancel()
-                    connectJob.set(scope.launch { executeConnection(section, forceFreshScan = true) })
+                    val prev = connectJob.getAndSet(null)
+                    prev?.cancel()
+                    connectJob.set(scope.launch {
+                        prev?.join()
+                        if (userRequestedDisconnect) return@launch
+                        executeConnection(section, forceFreshScan = true)
+                    })
                     return@launch
                 }
                 lastSig = curSig
 
                 val expectedGateway = (section != ActiveSectionEngine.MHR || !store.stateFlow.value.mhrSettings.proxyOnly)
-                val expectedBridge = (section == ActiveSectionEngine.FIREFOX_VPN && store.stateFlow.value.appSettings.effectiveFirefoxBridgeMode() == "warp")
+                val expectedBridge = (section == ActiveSectionEngine.FIREFOX_VPN && store.stateFlow.value.appSettings.effectiveFirefoxBridgeMode() in setOf("warp", "openrung"))
                 val coreDead = coreProcess?.let { !it.isAlive } ?: false
                 val gwDead = expectedGateway && (gatewayProcess?.let { !it.isAlive } ?: false)
                 val bridgeDead = expectedBridge && (firefoxBridgeProcess?.let { !it.isAlive } ?: false)
@@ -2254,8 +2282,13 @@ class WindowsVpnController(
                     if (section == ActiveSectionEngine.AETHER) {
                         resetAutoCachedEndpointIfUnpinned()
                     }
-                    connectJob.getAndSet(null)?.cancel()
-                    connectJob.set(scope.launch { executeConnection(section, forceFreshScan = true) })
+                    val prev = connectJob.getAndSet(null)
+                    prev?.cancel()
+                    connectJob.set(scope.launch {
+                        prev?.join()
+                        if (userRequestedDisconnect) return@launch
+                        executeConnection(section, forceFreshScan = true)
+                    })
                     return@launch
                 }
 
@@ -2279,7 +2312,8 @@ class WindowsVpnController(
                             prev?.cancel()
                             connectJob.set(
                                 scope.launch {
-                                    runCatching { prev?.join() }
+                                    prev?.join()
+                                    if (userRequestedDisconnect) return@launch
                                     executeConnection(section, forceFreshScan = true, fromAutoRecovery = true)
                                 },
                             )
@@ -2332,7 +2366,14 @@ class WindowsVpnController(
                 if (section == ActiveSectionEngine.AETHER) {
                     resetAutoCachedEndpointIfUnpinned()
                 }
-                executeConnection(section, forceFreshScan = true, fromAutoRecovery = true)
+                val retryJob = scope.launch {
+                    if (userRequestedDisconnect) return@launch
+                    executeConnection(section, forceFreshScan = true, fromAutoRecovery = true)
+                }
+                val prev = connectJob.getAndSet(retryJob)
+                prev?.cancel()
+                retryJob.join()
+                if (userRequestedDisconnect) return@launch
                 if (_tunnelState.value is TunnelState.Connected) return@launch
                 if (attempt >= 5) {
                     logs.append("Watchdog", LogLevel.WARN, "Paused auto-retries after 5 attempts; will auto-retry when network changes.")
@@ -2342,8 +2383,13 @@ class WindowsVpnController(
                         val nowSig = activeNetworkSignature()
                         if (nowSig.isNotEmpty() && nowSig != baseline) {
                             logs.append("Watchdog", LogLevel.INFO, "Network changed ($nowSig) — resuming auto-reconnect...")
-                            connectJob.getAndSet(null)?.cancel()
-                            connectJob.set(scope.launch { executeConnection(section, forceFreshScan = true) })
+                            val prev = connectJob.getAndSet(null)
+                            prev?.cancel()
+                            connectJob.set(scope.launch {
+                                prev?.join()
+                                if (userRequestedDisconnect) return@launch
+                                executeConnection(section, forceFreshScan = true)
+                            })
                             return@launch
                         }
                         if (nowSig.isEmpty()) baseline = ""
@@ -2354,42 +2400,42 @@ class WindowsVpnController(
         }
     }
 
-    fun disconnectSync(updateState: Boolean = true) {
-        trafficJob?.cancel()
-        trafficJob = null
-        activeHttpGatewayPort = null
-        activeSocksGatewayPort = null
-        killProcessTree(gatewayProcess)
-        gatewayProcess = null
-        if (systemProxy.isApplied || systemProxy.hasPendingBackup()) {
-            systemProxy.restore()
-            val osLabel = if (WindowsPrivilegeHelper.isWindows()) "Windows" else "Desktop"
-            logs.append("SystemProxy", LogLevel.INFO, "Restored $osLabel System Proxy settings.")
-        }
-        killProcessTree(coreProcess)
-        coreProcess = null
-        killOrphanedAetherDesktop()
-        killOrphanedFirefoxWindows()
-        killOrphanedPsiphonWindows()
-        killProcessTree(secondaryProcess)
-        secondaryProcess = null
-        killProcessTree(firefoxBridgeProcess)
-        firefoxBridgeProcess = null
-        dnsttLoadBalancer?.stop()
-        dnsttLoadBalancer = null
-        extraDnsttProcesses.forEach { killProcessTree(it) }
-        extraDnsttProcesses.clear()
-        localDesyncServer?.stop()
-        localDesyncServer = null
-        spoofServer.stop()
-        LocalSocksSessionAuth.clear()
-        WindowsSecurityHelper.cleanupTempConfigs(store.runtimeDir, store.mhrDir)
-        store.flushState()
-        _rxSpeedBps.value = 0L
-        _txSpeedBps.value = 0L
-        if (updateState) {
-            _tunnelState.value = TunnelState.Disconnected
-        }
+    fun disconnectSync(updateState: Boolean = true) = synchronized(disconnectLock) {
+            trafficJob?.cancel()
+            trafficJob = null
+            activeHttpGatewayPort = null
+            activeSocksGatewayPort = null
+            killProcessTree(gatewayProcess)
+            gatewayProcess = null
+            if (systemProxy.isApplied || systemProxy.hasPendingBackup()) {
+                systemProxy.restore()
+                val osLabel = if (WindowsPrivilegeHelper.isWindows()) "Windows" else "Desktop"
+                logs.append("SystemProxy", LogLevel.INFO, "Restored $osLabel System Proxy settings.")
+            }
+            killProcessTree(coreProcess)
+            coreProcess = null
+            killOrphanedAetherDesktop()
+            killOrphanedFirefoxWindows()
+            killOrphanedPsiphonWindows()
+            killProcessTree(secondaryProcess)
+            secondaryProcess = null
+            killProcessTree(firefoxBridgeProcess)
+            firefoxBridgeProcess = null
+            dnsttLoadBalancer?.stop()
+            dnsttLoadBalancer = null
+            extraDnsttProcesses.forEach { killProcessTree(it) }
+            extraDnsttProcesses.clear()
+            localDesyncServer?.stop()
+            localDesyncServer = null
+            spoofServer.stop()
+            LocalSocksSessionAuth.clear()
+            WindowsSecurityHelper.cleanupTempConfigs(store.runtimeDir, store.mhrDir)
+            store.flushState()
+            _rxSpeedBps.value = 0L
+            _txSpeedBps.value = 0L
+            if (updateState) {
+                _tunnelState.value = TunnelState.Disconnected
+            }
     }
 
     @Volatile
@@ -2458,10 +2504,13 @@ class WindowsVpnController(
     private fun killOrphanedFirefoxWindows() {
         killProcessTree(firefoxPanelProcess)
         firefoxPanelProcess = null
+        val myBinDir = runCatching { coreLocator.binaryFile("firefox-vpn-core.exe").parentFile?.absolutePath?.lowercase() }.getOrNull().orEmpty()
+        val myBinPrefix = if (myBinDir.isBlank()) "" else myBinDir.trimEnd('/', '\\') + File.separator
         runCatching {
             ProcessHandle.allProcesses().forEach { ph ->
                 val cmd = ph.info().command().orElse("").lowercase()
-                if (cmd.endsWith("firefox-vpn-core.exe") || cmd.endsWith("/firefox-vpn-core")) {
+                val isFf = cmd.endsWith("firefox-vpn-core.exe") || cmd.endsWith("/firefox-vpn-core") || cmd.endsWith("\\firefox-vpn-core")
+                if (isFf && (myBinPrefix.isBlank() || cmd.startsWith(myBinPrefix))) {
                     runCatching { ph.destroyForcibly() }
                 }
             }
@@ -2493,7 +2542,7 @@ class WindowsVpnController(
         killProcessTree(firefoxBridgeProcess)
         firefoxBridgeProcess = null
         val dataDir = File(store.dataDir, "firefox-vpn").apply { mkdirs() }
-        val bridgePort = 10815
+        val bridgePort = pickFreeLocalPort(10815)
         val bridgeMode = app.effectiveFirefoxBridgeMode()
         val bridgeEnabled = bridgeMode != "direct"
 
@@ -2504,7 +2553,7 @@ class WindowsVpnController(
             val warpCmd = ChainBridgeArgBuilder.buildWarpBridgeArgs(
                 binPath = warpBin.absolutePath,
                 bindPort = bridgePort,
-                controlPort = 19815,
+                controlPort = pickFreeLocalPort(19815),
                 identityPath = warpId.absolutePath,
                 settings = app.chainBridgeSettings,
             )
@@ -2599,16 +2648,18 @@ class WindowsVpnController(
                 if (orProc.isAlive) killProcessTree(orProc)
             }
             try {
-                while (System.currentTimeMillis() < orDeadline) {
+                while (!userRequestedDisconnect && System.currentTimeMillis() < orDeadline) {
                     val ln = runCatching { orReader.readLine() }.getOrNull() ?: break
                     val t = ln.trim()
                     if (t.isEmpty()) continue
                     logs.append("Firefox-OpenRung", LogLevel.INFO, t)
                     if (t.startsWith("{") && t.endsWith("}")) {
-                        if (t.contains("\"status\":\"ready\"") || t.contains("\"status\": \"ready\"")) {
+                        val obj = runCatching { json.parseToJsonElement(t) as? JsonObject }.getOrNull()
+                        val st = obj?.get("status")?.jsonPrimitive?.contentOrNull?.lowercase()
+                        if (st == "ready") {
                             orReadyLine = t
                             break
-                        } else if (t.contains("\"status\":\"error\"") || t.contains("\"status\": \"error\"")) {
+                        } else if (st == "error") {
                             break
                         }
                     }
@@ -2616,20 +2667,11 @@ class WindowsVpnController(
             } finally {
                 orReadWatchdog.cancel()
             }
-            if (orReadyLine == null || !orCfgFile.exists()) {
+            if (userRequestedDisconnect || orReadyLine == null || !orCfgFile.exists()) {
                 killProcessTree(orProc)
                 return ConnectionError.HandshakeTimeout("OpenRung chain bridge failed for Firefox VPN")
             }
-            val orIps = linkedSetOf<String>()
-            Regex(""""address"\s*:\s*"([^"]+)"""").find(orReadyLine)?.groupValues?.getOrNull(1)?.trim()?.let {
-                if (it.isNotBlank() && !it.startsWith("127.")) orIps += it
-            }
-            Regex(""""pool_addresses"\s*:\s*\[([^\]]*)\]""").find(orReadyLine)?.groupValues?.getOrNull(1)?.let { body ->
-                Regex(""""([^"]+)"""").findAll(body).forEach { m ->
-                    val ip = m.groupValues[1].trim()
-                    if (ip.isNotBlank() && !ip.startsWith("127.")) orIps += ip
-                }
-            }
+            val orIps = extractOpenRungRelayIps(orReadyLine)
             if (orIps.isNotEmpty()) onBypassIps(orIps.toList())
             if (orReadyLine.contains("\"transport\":\"wss\"", ignoreCase = true)) {
                 extraDnsttProcesses.add(orProc)
@@ -2711,9 +2753,9 @@ class WindowsVpnController(
         val cfgFile = File(store.runtimeDir, "proton-singbox.json")
         runCatching { if (cfgFile.exists()) cfgFile.delete() }
 
-        val warpPort = 10850
-        val warpCtrlPort = 19850
-        val openRungPort = 10852
+        val warpPort = pickFreeLocalPort(10850)
+        val warpCtrlPort = pickFreeLocalPort(19850)
+        val openRungPort = pickFreeLocalPort(10852)
         var upstreamSocksPort = 0
         var dialProxyUrl = ""
 
@@ -2787,16 +2829,18 @@ class WindowsVpnController(
                 if (orProc.isAlive) killProcessTree(orProc)
             }
             try {
-                while (System.currentTimeMillis() < orDeadline) {
+                while (!userRequestedDisconnect && System.currentTimeMillis() < orDeadline) {
                     val ln = runCatching { orReader.readLine() }.getOrNull() ?: break
                     val t = ln.trim()
                     if (t.isEmpty()) continue
                     logs.append("Proton-OpenRung", LogLevel.INFO, t)
                     if (t.startsWith("{") && t.endsWith("}")) {
-                        if (t.contains("\"status\":\"ready\"") || t.contains("\"status\": \"ready\"")) {
+                        val obj = runCatching { json.parseToJsonElement(t) as? JsonObject }.getOrNull()
+                        val st = obj?.get("status")?.jsonPrimitive?.contentOrNull?.lowercase()
+                        if (st == "ready") {
                             orReadyLine = t
                             break
-                        } else if (t.contains("\"status\":\"error\"") || t.contains("\"status\": \"error\"")) {
+                        } else if (st == "error") {
                             break
                         }
                     }
@@ -2804,20 +2848,11 @@ class WindowsVpnController(
             } finally {
                 orReadWatchdog.cancel()
             }
-            if (orReadyLine == null || !orCfgFile.exists()) {
+            if (userRequestedDisconnect || orReadyLine == null || !orCfgFile.exists()) {
                 killProcessTree(orProc)
                 return ConnectionError.HandshakeTimeout("OpenRung Hop 1 failed for Proton Stealth")
             }
-            val orIps = linkedSetOf<String>()
-            Regex(""""address"\s*:\s*"([^"]+)"""").find(orReadyLine)?.groupValues?.getOrNull(1)?.trim()?.let {
-                if (it.isNotBlank() && !it.startsWith("127.")) orIps += it
-            }
-            Regex(""""pool_addresses"\s*:\s*\[([^\]]*)\]""").find(orReadyLine)?.groupValues?.getOrNull(1)?.let { body ->
-                Regex(""""([^"]+)"""").findAll(body).forEach { m ->
-                    val ip = m.groupValues[1].trim()
-                    if (ip.isNotBlank() && !ip.startsWith("127.")) orIps += ip
-                }
-            }
+            val orIps = extractOpenRungRelayIps(orReadyLine)
             if (orIps.isNotEmpty()) onBypassIps(orIps.toList())
             if (orReadyLine.contains("\"transport\":\"wss\"", ignoreCase = true)) {
                 extraDnsttProcesses.add(orProc)
@@ -2998,8 +3033,7 @@ class WindowsVpnController(
                 .directory(stateDir)
                 .redirectErrorStream(true)
                 .start()
-            val text = proc.inputStream.bufferedReader().readText()
-            proc.waitFor(8_000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+            val (_, text) = runProcessWithTimeout(proc, 8_000L)
             val jsonLine = text.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("{") && it.endsWith("}") }
                 ?: return@runCatching ir.pnifox.core.model.ProtonAccountStatus()
             val o = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.parseToJsonElement(jsonLine) as kotlinx.serialization.json.JsonObject
@@ -3034,8 +3068,9 @@ class WindowsVpnController(
         var tempOrBridge: Process? = null
         var tempOrXray: Process? = null
         var tempWarp: Process? = null
-        val tempOrPort = 10859
-        val tempWarpPort = 10858
+        val tempOrPort = pickFreeLocalPort(10859)
+        val tempWarpPort = pickFreeLocalPort(10858)
+        val tempWarpCtrlPort = pickFreeLocalPort(19858)
         try {
             var apiProxyArg = ""
 
@@ -3144,7 +3179,7 @@ class WindowsVpnController(
                     "--masque-transport", "auto",
                     "--stun-preamble=true",
                     "--identity", warpId.absolutePath,
-                    "--control-bind", "127.0.0.1:19858",
+                    "--control-bind", "127.0.0.1:$tempWarpCtrlPort",
                 ).directory(stateDir).redirectErrorStream(true).start()
                 tempWarp?.let { pumpProcessOutput("Proton-Login-WARP", it) {} }
                 val err = awaitSocksReady("Proton-Login-WARP", tempWarp, tempWarpPort, timeoutMs = 18_000L)
@@ -3161,7 +3196,7 @@ class WindowsVpnController(
                 add("--username"); add(username.trim())
                 add("--password-env"); add("PROTON_PASS")
                 if (totp.isNotBlank()) {
-                    add("--totp"); add(totp.trim())
+                    add("--totp-env"); add("PROTON_TOTP")
                 }
                 if (apiProxyArg.isNotBlank()) {
                     add("--api-proxy"); add(apiProxyArg)
@@ -3169,13 +3204,16 @@ class WindowsVpnController(
             }
             val pb = ProcessBuilder(cmd).directory(stateDir).redirectErrorStream(true)
             pb.environment()["PROTON_PASS"] = password
+            if (totp.isNotBlank()) {
+                pb.environment()["PROTON_TOTP"] = totp.trim()
+            }
             val proc = pb.start()
             val loginWatchdog = scope.launch {
                 delay(50_000L)
                 if (proc.isAlive) killProcessTree(proc)
             }
             val text = try {
-                proc.inputStream.bufferedReader().readText()
+                readStreamBounded(proc.inputStream, maxBytes = 2 * 1024 * 1024)
             } finally {
                 loginWatchdog.cancel()
                 runCatching { proc.waitFor(2_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
@@ -3214,8 +3252,7 @@ class WindowsVpnController(
                 }
             }
             val proc = ProcessBuilder(cmd).directory(stateDir).redirectErrorStream(true).start()
-            val text = proc.inputStream.bufferedReader().readText()
-            proc.waitFor(10_000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+            val (_, text) = runProcessWithTimeout(proc, 10_000L)
             val jsonLine = text.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("{") && it.endsWith("}") }
                 ?: error("No JSON output from ${bridgeBin.name}")
             val o = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.parseToJsonElement(jsonLine) as kotlinx.serialization.json.JsonObject
@@ -3250,7 +3287,7 @@ class WindowsVpnController(
                     .directory(stateDir)
                     .redirectErrorStream(true)
                     .start()
-                proc.waitFor(5_000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+                runProcessWithTimeout(proc, 5_000L)
             } else {
                 File(stateDir, "session.json").delete()
                 File(stateDir, "wg_cert.json").delete()
@@ -3295,13 +3332,12 @@ class WindowsVpnController(
             add("--state-dir"); add(stateDir.absolutePath)
             add("--xray-config"); add(cfgFile.absolutePath)
             add("--socks-port"); add(socksPort.toString())
-            val c = app.openRungCountry.trim().uppercase()
-            if (c.isNotBlank() && c != "AUTO") {
-                add("--country"); add(c)
-            }
             val rid = app.openRungRelayId.trim()
+            val c = app.openRungCountry.trim().uppercase()
             if (rid.isNotBlank()) {
                 add("--relay-id"); add(rid)
+            } else if (c.isNotBlank() && c != "AUTO") {
+                add("--country"); add(c)
             }
             val tr = when (app.openRungTransportMode.trim().lowercase()) { "reality", "direct" -> "direct"; "wss" -> "wss"; else -> "auto" }
             add("--mode"); add(tr)
@@ -3326,16 +3362,18 @@ class WindowsVpnController(
             if (bridgeProc.isAlive) killProcessTree(bridgeProc)
         }
         try {
-            while (System.currentTimeMillis() < deadline) {
+            while (!userRequestedDisconnect && System.currentTimeMillis() < deadline) {
                 val line = runCatching { reader.readLine() }.getOrNull() ?: break
                 val trimmed = line.trim()
                 if (trimmed.isEmpty()) continue
                 logs.append("OpenRung", LogLevel.INFO, trimmed)
                 if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
-                    if (trimmed.contains("\"status\":\"ready\"") || trimmed.contains("\"status\": \"ready\"")) {
+                    val obj = runCatching { json.parseToJsonElement(trimmed) as? JsonObject }.getOrNull()
+                    val st = obj?.get("status")?.jsonPrimitive?.contentOrNull?.lowercase()
+                    if (st == "ready") {
                         readyLine = trimmed
                         break
-                    } else if (trimmed.contains("\"status\":\"error\"") || trimmed.contains("\"status\": \"error\"")) {
+                    } else if (st == "error") {
                         errorMsg = trimmed
                         break
                     }
@@ -3354,7 +3392,7 @@ class WindowsVpnController(
         val hitCloudfrontReset = (errorMsg.orEmpty().contains("cloudfront", ignoreCase = true) ||
             errorMsg.orEmpty().contains("connection reset", ignoreCase = true) ||
             errorMsg.orEmpty().contains("wss ticket", ignoreCase = true))
-        if (readyLine == null && requestedMode == "auto" && hitCloudfrontReset) {
+        if (!userRequestedDisconnect && readyLine == null && requestedMode == "auto" && hitCloudfrontReset) {
             killProcessTree(activeBridgeProc)
             logs.append("OpenRung", LogLevel.WARN, "Auto mode hit CloudFront/WSS ticket reset — retrying directly with --mode wss...")
             onStage("Auto mode reset by ISP — retrying OpenRung WSS...", "حالت خودکار ریست شد — تلاش مجدد با OpenRung WSS...")
@@ -3371,16 +3409,18 @@ class WindowsVpnController(
                     if (wssProc.isAlive) killProcessTree(wssProc)
                 }
                 try {
-                    while (System.currentTimeMillis() < wssDeadline) {
+                    while (!userRequestedDisconnect && System.currentTimeMillis() < wssDeadline) {
                         val line = runCatching { wssReader.readLine() }.getOrNull() ?: break
                         val trimmed = line.trim()
                         if (trimmed.isEmpty()) continue
                         logs.append("OpenRung", LogLevel.INFO, trimmed)
                         if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
-                            if (trimmed.contains("\"status\":\"ready\"") || trimmed.contains("\"status\": \"ready\"")) {
+                            val obj = runCatching { json.parseToJsonElement(trimmed) as? JsonObject }.getOrNull()
+                            val st = obj?.get("status")?.jsonPrimitive?.contentOrNull?.lowercase()
+                            if (st == "ready") {
                                 readyLine = trimmed
                                 break
-                            } else if (trimmed.contains("\"status\":\"error\"") || trimmed.contains("\"status\": \"error\"")) {
+                            } else if (st == "error") {
                                 errorMsg = trimmed
                                 break
                             }
@@ -3392,21 +3432,22 @@ class WindowsVpnController(
             }
         }
 
-        if (readyLine == null) {
+        if (userRequestedDisconnect || readyLine == null) {
             killProcessTree(activeBridgeProc)
             val msg = errorMsg ?: "OpenRung broker discovery failed or timed out"
             logs.append("OpenRung", LogLevel.ERROR, msg)
             return ConnectionError.HandshakeTimeout(msg)
         }
 
-        fun extractJsonStr(json: String, key: String): String =
-            Regex(""""$key"\s*:\s*"([^"]*)"""").find(json)?.groupValues?.getOrNull(1).orEmpty()
-        fun extractJsonInt(json: String, key: String): Int =
-            Regex(""""$key"\s*:\s*(-?\d+)""").find(json)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: -1
-        fun extractJsonStrArray(json: String, key: String): List<String> {
-            val body = Regex(""""$key"\s*:\s*\[([^\]]*)\]""").find(json)?.groupValues?.getOrNull(1).orEmpty()
-            return Regex(""""([^"]+)"""").findAll(body).map { it.groupValues[1].trim() }.filter { it.isNotBlank() }.toList()
-        }
+        val readyObj = runCatching { json.parseToJsonElement(readyLine) as? JsonObject }.getOrNull()
+        fun extractJsonStr(@Suppress("UNUSED_PARAMETER") raw: String, key: String): String =
+            readyObj?.get(key)?.jsonPrimitive?.contentOrNull.orEmpty()
+        fun extractJsonInt(@Suppress("UNUSED_PARAMETER") raw: String, key: String): Int =
+            readyObj?.get(key)?.jsonPrimitive?.intOrNull ?: -1
+        fun extractJsonStrArray(@Suppress("UNUSED_PARAMETER") raw: String, key: String): List<String> =
+            (readyObj?.get(key) as? JsonArray)
+                ?.mapNotNull { it.jsonPrimitive.contentOrNull?.trim()?.takeIf { s -> s.isNotBlank() } }
+                .orEmpty()
 
         val relayIps = linkedSetOf<String>()
         val primaryAddr = extractJsonStr(readyLine, "address").trim()
@@ -3487,13 +3528,18 @@ class WindowsVpnController(
                     if (proc.isAlive) killProcessTree(proc)
                 }
                 val text = try {
-                    proc.inputStream.bufferedReader().readText()
+                    readStreamBounded(proc.inputStream, maxBytes = 2 * 1024 * 1024)
                 } finally {
                     listWatchdog.cancel()
                     runCatching { proc.waitFor(2_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
                     if (proc.isAlive) killProcessTree(proc)
                 }
-                val startIdx = text.indexOf('{'); val endIdx = text.lastIndexOf('}'); val jsonLine = if (startIdx >= 0 && endIdx > startIdx) text.substring(startIdx, endIdx + 1) else null
+                val jsonLine = text.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("{") && it.endsWith("}") }
+                    ?: run {
+                        val startIdx = text.indexOf('{')
+                        val endIdx = text.lastIndexOf('}')
+                        if (startIdx >= 0 && endIdx > startIdx) text.substring(startIdx, endIdx + 1) else null
+                    }
                     ?: error("No JSON output from ${bridgeBin.name}")
                 val parsed = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
                     .parseToJsonElement(jsonLine) as kotlinx.serialization.json.JsonObject
@@ -3676,7 +3722,7 @@ class WindowsVpnController(
             add("--control-bind"); add("127.0.0.1:${PnifoxCoreControlClient.DEFAULT_PORT}")
         }
         val controlToken = LocalSocksSessionAuth.generateControlToken()
-        logs.append("PNIFOX-Core", LogLevel.INFO, "Launching: ${cmd.joinToString(" ")}")
+        logs.append("PNIFOX-Core", LogLevel.INFO, "Launching: ${WindowsSecurityHelper.sanitizeLogLine(cmd.joinToString(" "))}")
         val proc = ProcessBuilder(cmd)
             .directory(store.dataDir)
             .redirectErrorStream(true)
@@ -3794,23 +3840,75 @@ class WindowsVpnController(
             val reader = Thread {
                 runCatching {
                     proc.inputStream.bufferedReader().forEachLine { line ->
-                        sb.appendLine(line)
-                        logs.append("PNIFOX-Core", LogLevel.INFO, line)
+                        val clean = WindowsSecurityHelper.sanitizeLogLine(line)
+                        sb.appendLine(clean)
+                        logs.append("PNIFOX-Core", LogLevel.INFO, clean)
                     }
                 }
             }.apply { isDaemon = true; start() }
             val finished = proc.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
-            if (!finished) proc.destroyForcibly()
+            if (!finished) killProcessTree(proc)
             reader.join(1_000L)
             sb.toString().trim().ifBlank { "Completed (exit=${if (finished) proc.exitValue() else -1})" }
         }
     }
 
+    private fun runProcessWithTimeout(
+        proc: Process,
+        timeoutMs: Long,
+        onLine: ((String) -> Unit)? = null,
+    ): Pair<Boolean, String> {
+        val sb = StringBuilder()
+        val reader = Thread {
+            runCatching {
+                proc.inputStream.bufferedReader(Charsets.UTF_8).forEachLine { line ->
+                    sb.appendLine(line)
+                    onLine?.invoke(line)
+                }
+            }
+        }.apply { isDaemon = true; start() }
+        val finished = runCatching { proc.waitFor(timeoutMs, TimeUnit.MILLISECONDS) }.getOrDefault(false)
+        if (!finished) {
+            killProcessTree(proc)
+        }
+        runCatching { reader.join(1_000L) }
+        return finished to sb.toString()
+    }
+
+    private fun extractOpenRungRelayIps(readyJson: String): Set<String> {
+        val out = linkedSetOf<String>()
+        val obj = runCatching { json.parseToJsonElement(readyJson) as? JsonObject }.getOrNull() ?: return out
+        obj["address"]?.jsonPrimitive?.contentOrNull?.trim()?.let {
+            if (it.isNotBlank() && !it.startsWith("127.")) out += it
+        }
+        (obj["pool_addresses"] as? JsonArray)?.forEach { elem ->
+            val ip = elem.jsonPrimitive.contentOrNull?.trim().orEmpty()
+            if (ip.isNotBlank() && !ip.startsWith("127.")) out += ip
+        }
+        return out
+    }
+
+    private fun pickFreeLocalPort(preferred: Int): Int {
+        runCatching {
+            java.net.ServerSocket().use { ss ->
+                ss.reuseAddress = false
+                ss.bind(java.net.InetSocketAddress("127.0.0.1", preferred))
+                return preferred
+            }
+        }
+        return runCatching {
+            java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { it.localPort }
+        }.getOrDefault(preferred)
+    }
+
     private fun killOrphanedPsiphonWindows() {
+        val myBinDir = runCatching { coreLocator.binaryFile("aether.exe").parentFile?.absolutePath?.lowercase() }.getOrNull().orEmpty()
+        val myBinPrefix = if (myBinDir.isBlank()) "" else myBinDir.trimEnd('/', '\\') + File.separator
         runCatching {
             ProcessHandle.allProcesses().forEach { ph ->
                 val cmd = ph.info().command().orElse("").lowercase()
-                if (cmd.endsWith("psiphon-tunnel-core.exe") || cmd.endsWith("/psiphon-tunnel-core")) {
+                val isPsiphon = cmd.endsWith("psiphon-tunnel-core.exe") || cmd.endsWith("/psiphon-tunnel-core") || cmd.endsWith("\\psiphon-tunnel-core")
+                if (isPsiphon && (myBinPrefix.isBlank() || cmd.startsWith(myBinPrefix))) {
                     runCatching { ph.destroyForcibly() }
                 }
             }
@@ -3824,39 +3922,69 @@ class WindowsVpnController(
 
     private fun resolveGatewaySocksPort(configured: Int, mhr: MhrSettings, reserveFirefoxPanel: Boolean = false): Int {
         var port = configured.coerceIn(1024, 65535)
-        while (port == 19090 || port == mhr.listenPort || port == mhr.socks5Port || (reserveFirefoxPanel && port == 10820)) {
-            port++
+        var tries = 0
+        while (tries++ < 64 && (port == 19090 || port == mhr.listenPort || port == mhr.socks5Port || (reserveFirefoxPanel && port == 10820))) {
+            port = if (port >= 65535) 1024 else port + 1
         }
         return port
     }
 
     private fun resolveGatewayHttpPort(configuredHttp: Int, socksPort: Int, mhr: MhrSettings, reserveFirefoxPanel: Boolean = false): Int {
         var port = configuredHttp.coerceIn(1024, 65535)
-        while (port == socksPort || port == 19090 || port == mhr.listenPort || port == mhr.socks5Port || (reserveFirefoxPanel && port == 10820)) {
-            port++
+        var tries = 0
+        while (tries++ < 64 && (port == socksPort || port == 19090 || port == mhr.listenPort || port == mhr.socks5Port || (reserveFirefoxPanel && port == 10820))) {
+            port = if (port >= 65535) 1024 else port + 1
         }
         return port
     }
 
     private fun pickInternalCoreSocksPort(gatewaySocksPort: Int, gatewayHttpPort: Int): Int {
         var candidate = 10818
-        while (candidate == gatewaySocksPort || candidate == gatewayHttpPort || candidate == 19090 || candidate == 40443) {
+        var attempts = 0
+        while (attempts++ < 64) {
+            if (candidate != gatewaySocksPort && candidate != gatewayHttpPort && candidate != 19090 && candidate != 40443) {
+                val free = runCatching {
+                    java.net.ServerSocket().use { ss ->
+                        ss.reuseAddress = false
+                        ss.bind(java.net.InetSocketAddress("127.0.0.1", candidate))
+                    }
+                    true
+                }.getOrDefault(false)
+                if (free) return candidate
+            }
             candidate++
         }
-        return candidate
+        return pickFreeLocalPort(candidate)
     }
 
     private fun killOrphanedAetherDesktop() {
         val myBinDir = runCatching { coreLocator.binaryFile("aether.exe").parentFile?.absolutePath?.lowercase() }.getOrNull().orEmpty()
+        val myBinPrefix = if (myBinDir.isBlank()) "" else myBinDir.trimEnd('/', '\\') + File.separator
         runCatching {
             ProcessHandle.allProcesses().forEach { ph ->
                 val cmd = ph.info().command().orElse("").lowercase()
                 val isAether = cmd.endsWith("aether.exe") || cmd.endsWith("/aether") || cmd.endsWith("\\aether")
-                if (isAether && (myBinDir.isBlank() || cmd.startsWith(myBinDir))) {
+                if (isAether && (myBinPrefix.isBlank() || cmd.startsWith(myBinPrefix))) {
                     runCatching { ph.destroyForcibly() }
                 }
             }
         }
+    }
+
+    private fun readStreamBounded(input: java.io.InputStream, maxBytes: Int): String {
+        val buf = java.io.ByteArrayOutputStream()
+        val chunk = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val n = input.read(chunk)
+            if (n <= 0) break
+            if (total < maxBytes) {
+                val toWrite = minOf(n, maxBytes - total)
+                buf.write(chunk, 0, toWrite)
+                total += toWrite
+            }
+        }
+        return buf.toString(Charsets.UTF_8.name())
     }
 
     private fun ensureDesktopPortFree(port: Int, timeoutMs: Long = 2_500L) {
@@ -3931,7 +4059,8 @@ class WindowsVpnController(
         onLastLine: (String) -> Unit,
     ): ConnectionError? {
         val xrayExe = coreLocator.binaryFile("xray.exe")
-        if (!xrayExe.exists()) return ConnectionError.MissingBinary("xray.exe", xrayExe.absolutePath, "Run scripts/fetch-windows-cores.ps1")
+        val fetchHint = if (WindowsPrivilegeHelper.isWindows()) "Run scripts/fetch-windows-cores.ps1" else "Run scripts/fetch-linux-cores.sh"
+        if (!xrayExe.exists()) return ConnectionError.MissingBinary(xrayExe.name, xrayExe.absolutePath, fetchHint)
         val hasGeo = coreLocator.ensureGeoAssets(store.geoDir)
         val innerApp = app.copy(
             allowLan = false,

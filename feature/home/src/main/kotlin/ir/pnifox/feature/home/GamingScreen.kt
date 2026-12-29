@@ -199,8 +199,14 @@ fun GamingRoute(
                             )
                             if (state.gaming.mode == GamingMode.CUSTOM_SERVER) {
                                 Text(
-                                    text = state.activeProfile?.let { "${it.name} (${it.address}:${it.port})" }
-                                        ?: tr("Pick a server in Servers tab", "یک سرور در تب سرورها انتخاب کنید"),
+                                    text = state.activeProfile?.let { prof ->
+                                        val formattedHost = if (prof.address.contains(':') && !prof.address.startsWith("[")) {
+                                            "[${prof.address}]"
+                                        } else {
+                                            prof.address
+                                        }
+                                        "${prof.name} ($formattedHost:${prof.port})"
+                                    } ?: tr("Pick a server in Servers tab", "یک سرور در تب سرورها انتخاب کنید"),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.primary,
                                     maxLines = 2,
@@ -396,7 +402,12 @@ fun GamingRoute(
                         }
                     }
                     Spacer(Modifier.height(8.dp))
-                    var customGameDnsInput by remember(state.gaming.selectedDnsIp) { mutableStateOf(cleanSelectedDns) }
+                    var customGameDnsInput by remember { mutableStateOf(cleanSelectedDns) }
+                    androidx.compose.runtime.LaunchedEffect(cleanSelectedDns) {
+                        if (IranPresetsCatalog.extractDnsHostOrIp(customGameDnsInput) != cleanSelectedDns) {
+                            customGameDnsInput = cleanSelectedDns
+                        }
+                    }
                     OutlinedTextField(
                         value = customGameDnsInput,
                         onValueChange = { raw ->
@@ -687,13 +698,26 @@ fun GamingRoute(
                         }
                     }
                     Spacer(Modifier.height(6.dp))
+                    val batteryFallbackMsg = tr(
+                        "Open Battery settings manually to disable restrictions for pnifox.",
+                        "تنظیمات باتری را به‌صورت دستی باز کنید و محدودیت pnifox را بردارید.",
+                    )
                     OutlinedButton(
                         onClick = {
-                            runCatching {
+                            val opened = runCatching {
                                 val intent = android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
                                     data = android.net.Uri.parse("package:${ctx.packageName}")
                                 }
                                 ctx.startActivity(intent)
+                                true
+                            }.getOrElse {
+                                runCatching {
+                                    ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                    true
+                                }.getOrDefault(false)
+                            }
+                            if (!opened) {
+                                android.widget.Toast.makeText(ctx, batteryFallbackMsg, android.widget.Toast.LENGTH_SHORT).show()
                             }
                         },
                         shape = RoundedCornerShape(10.dp),

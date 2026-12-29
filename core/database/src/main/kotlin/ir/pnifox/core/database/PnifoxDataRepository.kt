@@ -19,6 +19,8 @@ import ir.pnifox.core.model.TrafficSummary
 import ir.pnifox.core.model.WarpKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -34,6 +36,7 @@ class PnifoxDataRepository @Inject constructor(
     private val trafficStatsDao: TrafficStatsDao,
     private val warpKeyDao: WarpKeyDao,
 ) {
+    private val trafficMutex = Mutex()
     fun observeProfiles(): Flow<List<ProxyProfile>> =
         profileDao.observeAll().map { rows -> rows.map { it.toModel() } }
 
@@ -72,8 +75,7 @@ class PnifoxDataRepository @Inject constructor(
         scanResultDao.observeBestResults().map { rows -> rows.map { it.toModel() } }
 
     suspend fun replaceScanResults(provider: ScanProvider, results: List<ScanResultItem>) {
-        scanResultDao.clearByProvider(provider.name)
-        scanResultDao.insertAll(results.map { ScanResultEntity.fromModel(it) })
+        scanResultDao.replaceByProvider(provider.name, results.map { ScanResultEntity.fromModel(it) })
     }
 
     suspend fun clearScanResults() {
@@ -89,44 +91,47 @@ class PnifoxDataRepository @Inject constructor(
 
     suspend fun recordTrafficDelta(rxDelta: Long, txDelta: Long) {
         if (rxDelta <= 0L && txDelta <= 0L) return
-        val now = System.currentTimeMillis()
-        val cal = Calendar.getInstance().apply { timeInMillis = now }
-        val epochDay = startOfDayEpochMs(now)
-        val hour = cal.get(Calendar.HOUR_OF_DAY)
-        val dayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(now))
-        val key = "$dayKey-${hour.toString().padStart(2, '0')}"
-        val existing = trafficStatsDao.getBucket(key)
-        val updated = TrafficBucketEntity(
-            dayHourKey = key,
-            epochDay = epochDay,
-            hourOfDay = hour,
-            rxBytes = (existing?.rxBytes ?: 0L) + rxDelta.coerceAtLeast(0L),
-            txBytes = (existing?.txBytes ?: 0L) + txDelta.coerceAtLeast(0L),
-        )
-        trafficStatsDao.upsertBucket(updated)
+        trafficMutex.withLock {
+            val now = System.currentTimeMillis()
+            val cal = Calendar.getInstance().apply { timeInMillis = now }
+            val epochDay = startOfDayEpochMs(now)
+            val hour = cal.get(Calendar.HOUR_OF_DAY)
+            val dayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(now))
+            val key = "$dayKey-${hour.toString().padStart(2, '0')}"
+            val existing = trafficStatsDao.getBucket(key)
+            val updated = TrafficBucketEntity(
+                dayHourKey = key,
+                epochDay = epochDay,
+                hourOfDay = hour,
+                rxBytes = (existing?.rxBytes ?: 0L) + rxDelta.coerceAtLeast(0L),
+                txBytes = (existing?.txBytes ?: 0L) + txDelta.coerceAtLeast(0L),
+            )
+            trafficStatsDao.upsertBucket(updated)
+        }
     }
 
     fun observeTrafficBuckets30Days(): Flow<TrafficSummary> {
-        val now = System.currentTimeMillis()
-        val todayStart = startOfDayEpochMs(now)
-        val weekStart = shiftDaysStart(todayStart, -6)
-        val monthStart = shiftDaysStart(todayStart, -29)
+        val initialMonthStart = shiftDaysStart(startOfDayEpochMs(System.currentTimeMillis()), -29)
 
-        return trafficStatsDao.observeSinceDay(monthStart).map { rows ->
-            val todayRows = rows.filter { it.epochDay >= todayStart }
-            val weekRows = rows.filter { it.epochDay >= weekStart }
+        return trafficStatsDao.observeSinceDay(initialMonthStart).map { rows ->
+            val todayStart = startOfDayEpochMs(System.currentTimeMillis())
+            val weekStart = shiftDaysStart(todayStart, -6)
+            val monthStart = shiftDaysStart(todayStart, -29)
+            val monthRows = rows.filter { it.epochDay >= monthStart }
+            val todayRows = monthRows.filter { it.epochDay >= todayStart }
+            val weekRows = monthRows.filter { it.epochDay >= weekStart }
 
             val todayRx = todayRows.sumOf { it.rxBytes }
             val todayTx = todayRows.sumOf { it.txBytes }
             val weekRx = weekRows.sumOf { it.rxBytes }
             val weekTx = weekRows.sumOf { it.txBytes }
-            val monthRx = rows.sumOf { it.rxBytes }
-            val monthTx = rows.sumOf { it.txBytes }
+            val monthRx = monthRows.sumOf { it.rxBytes }
+            val monthTx = monthRows.sumOf { it.txBytes }
 
             val labelFmt = SimpleDateFormat("MM/dd", Locale.US)
             val points = (0..6).map { offset ->
                 val dayEpoch = shiftDaysStart(todayStart, -(6 - offset))
-                val dayRows = rows.filter { it.epochDay == dayEpoch }
+                val dayRows = monthRows.filter { it.epochDay == dayEpoch }
                 val label = labelFmt.format(Date(dayEpoch))
                 TrafficChartPoint(
                     label = label,

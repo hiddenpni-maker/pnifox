@@ -111,7 +111,7 @@ fun DesktopYaldaSnowfallOverlay(
             withFrameNanos { frameNanos ->
                 if (lastNanos != 0L) {
                     val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    elapsedSec += dt
+                    elapsedSec = (elapsedSec + dt) % 3600f
                 }
                 lastNanos = frameNanos
             }

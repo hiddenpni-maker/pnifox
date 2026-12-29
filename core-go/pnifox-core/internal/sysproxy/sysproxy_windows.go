@@ -67,9 +67,11 @@ func Enable(httpProxyAddr string, bypassIran bool) (*Snapshot, error) {
 		return nil, fmt.Errorf("sysproxy: set ProxyServer: %w", err)
 	}
 	if err := k.SetStringValue("ProxyOverride", bypass); err != nil {
+		_ = snap.Restore()
 		return nil, fmt.Errorf("sysproxy: set ProxyOverride: %w", err)
 	}
 	if err := k.SetDWordValue("ProxyEnable", 1); err != nil {
+		_ = snap.Restore()
 		return nil, fmt.Errorf("sysproxy: set ProxyEnable: %w", err)
 	}
 	notifyWinINet()

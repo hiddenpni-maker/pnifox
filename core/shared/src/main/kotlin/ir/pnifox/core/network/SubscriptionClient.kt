@@ -105,10 +105,11 @@ class SubscriptionClient @Inject constructor(
             if (validSys.isNotEmpty()) return validSys
 
             // Fallback DoH JSON lookup via Cloudflare & Google public resolvers
+            val encHost = java.net.URLEncoder.encode(hostname, "UTF-8")
             for (dohUrl in listOf(
-                "https://1.1.1.1/dns-query?name=$hostname&type=A",
-                "https://1.0.0.1/dns-query?name=$hostname&type=A",
-                "https://8.8.8.8/resolve?name=$hostname&type=A",
+                "https://1.1.1.1/dns-query?name=$encHost&type=A",
+                "https://1.0.0.1/dns-query?name=$encHost&type=A",
+                "https://8.8.8.8/resolve?name=$encHost&type=A",
             )) {
                 val resolved = runCatching {
                     val dohClient = okHttpClient.newBuilder()

@@ -71,7 +71,10 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
         if (isConnected) {
             holder.refreshPnifoxCoreStatus()
             kotlinx.coroutines.delay(7_000L)
-            holder.refreshPnifoxCoreStatus()
+            while (true) {
+                holder.refreshPnifoxCoreStatus()
+                kotlinx.coroutines.delay(45_000L)
+            }
         }
     }
 
@@ -92,6 +95,7 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                             showTunSuggestion = showTunHint,
                             onEnableTunMode = { holder.enableTunAndReconnect(ActiveSectionEngine.PNIFOX_CORE) },
                             onDismissTunSuggestion = { holder.dismissTunSuggestion() },
+                            onRecoveryAction = holder::applyRecoveryAction,
                         )
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -249,12 +253,28 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                     } else {
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = dtr(
-                                "Click Refresh to inspect active service exits.",
-                                "برای مشاهده وضعیت خروجی سرویس‌ها دکمه بروزرسانی را بزنید.",
-                            ),
+                            text = if (state.pnifoxCoreStatusError.isNotBlank()) {
+                                state.pnifoxCoreStatusError
+                            } else {
+                                dtr(
+                                    "Click Refresh to inspect active service exits.",
+                                    "برای مشاهده وضعیت خروجی سرویس‌ها دکمه بروزرسانی را بزنید.",
+                                )
+                            },
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (state.pnifoxCoreStatusError.isNotBlank()) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                    if (snap != null && state.pnifoxCoreStatusError.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = state.pnifoxCoreStatusError,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
                         )
                     }
                 }
@@ -274,13 +294,15 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val autopilotBusy = state.pnifoxCoreDiagBusy && state.pnifoxCoreDiagKind != "scan"
+                    val scanBusy = state.pnifoxCoreDiagBusy && state.pnifoxCoreDiagKind == "scan"
                     Button(
                         onClick = { holder.runPnifoxCoreAutopilot() },
                         enabled = !state.pnifoxCoreDiagBusy && coreReady,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp),
                     ) {
-                        if (state.pnifoxCoreDiagBusy) {
+                        if (autopilotBusy) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(6.dp))
                         } else {
@@ -295,8 +317,13 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp),
                     ) {
-                        Icon(Icons.Rounded.Radar, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
+                        if (scanBusy) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(6.dp))
+                        } else {
+                            Icon(Icons.Rounded.Radar, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                        }
                         Text(dtr("ALPN h2 Edge Scan", "اسکن سریع کلودفلر (ALPN h2)"))
                     }
                 }
@@ -443,10 +470,16 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     regionItems.forEach { (flagCode, code, label) ->
-                        val isSelected = if (isOperaOnly && code == "EU") {
-                            app.pnifoxCoreExitCountry.uppercase() in setOf("", "AUTO", "EU", "SE", "DE", "NL", "FR", "GB", "FI")
+                        val currentCc = app.pnifoxCoreExitCountry.uppercase()
+                        val isSelected = if (isOperaOnly) {
+                            when (code) {
+                                "EU" -> currentCc in setOf("", "AUTO", "EU", "SE", "DE", "NL", "FR", "GB", "FI")
+                                "US" -> currentCc in setOf("US", "CA")
+                                "SG" -> currentCc in setOf("SG", "JP")
+                                else -> currentCc == code
+                            }
                         } else {
-                            app.pnifoxCoreExitCountry.equals(code, ignoreCase = true)
+                            currentCc == code
                         }
                         FilterChip(
                             selected = isSelected,

@@ -15,6 +15,13 @@ import ir.pnifox.core.network.ShareLinkParser
  */
 object ChainBridgeArgBuilder {
 
+    private fun sanitizeCliValue(raw: String): String {
+        val v = raw.trim()
+        if (v.isEmpty() || v.startsWith('-')) return ""
+        if (v.any { it.isWhitespace() || it.code < 0x20 || it.code == 0x7F }) return ""
+        return v
+    }
+
     /**
      * Returns true ONLY for pure WARP/MASQUE AETHER configs that can safely act as a Hop-1
      * bridge for Proton / TunnelBear / Firefox VPN. Explicitly rejects Psiphon, Akamai CDN,
@@ -91,19 +98,21 @@ object ChainBridgeArgBuilder {
         identityPath: String,
         settings: ChainBridgeSettings,
     ): List<String> {
+        val safeBindPort = bindPort.coerceIn(1, 65535)
+        val safeControlPort = controlPort.coerceIn(1, 65535)
         if (!settings.warpManualMode) {
             return listOf(
                 binPath,
                 "--mode", "proxy",
-                "--bind", "127.0.0.1:$bindPort",
+                "--bind", "127.0.0.1:$safeBindPort",
                 "--autopilot=true",
                 "--tls-record-split=true",
                 "--bypass-iran=false",
                 "--native-masque=true",
                 "--masque-transport", "auto",
                 "--stun-preamble=true",
-                "--identity", identityPath,
-                "--control-bind", "127.0.0.1:$controlPort",
+                "--identity=$identityPath",
+                "--control-bind", "127.0.0.1:$safeControlPort",
             )
         }
 
@@ -119,7 +128,7 @@ object ChainBridgeArgBuilder {
         return buildList {
             add(binPath)
             add("--mode"); add("proxy")
-            add("--bind"); add("127.0.0.1:$bindPort")
+            add("--bind"); add("127.0.0.1:$safeBindPort")
             add("--bypass-iran=false")
             add("--native-masque=true")
             add("--masque-transport"); add(transport)
@@ -133,23 +142,23 @@ object ChainBridgeArgBuilder {
                 add("--frag-delay-ms"); add(fragDelay.toString())
             }
             add("--psiphon-fallback=${settings.warpPsiphonFallback}")
-            val ep = settings.warpEndpoint.trim()
+            val ep = sanitizeCliValue(settings.warpEndpoint)
             if (ep.isNotEmpty()) {
-                add("--masque-endpoint"); add(ep)
+                add("--masque-endpoint=$ep")
             }
-            val sni = settings.warpSni.trim()
+            val sni = sanitizeCliValue(settings.warpSni)
             if (sni.isNotEmpty()) {
-                add("--masque-sni"); add(sni)
+                add("--masque-sni=$sni")
             }
             if (settings.warpMimEnabled) {
                 add("--mim=true")
-                val mimEp = settings.warpMimEndpoint.trim()
+                val mimEp = sanitizeCliValue(settings.warpMimEndpoint)
                 if (mimEp.isNotEmpty()) {
-                    add("--mim-endpoint"); add(mimEp)
+                    add("--mim-endpoint=$mimEp")
                 }
             }
-            add("--identity"); add(identityPath)
-            add("--control-bind"); add("127.0.0.1:$controlPort")
+            add("--identity=$identityPath")
+            add("--control-bind"); add("127.0.0.1:$safeControlPort")
         }
     }
 
@@ -160,12 +169,13 @@ object ChainBridgeArgBuilder {
         socksPort: Int,
         settings: ChainBridgeSettings,
     ): List<String> {
+        val safeSocksPort = socksPort.coerceIn(1, 65535)
         if (!settings.openRungManualMode) {
             return listOf(
                 binPath, "connect",
-                "--state-dir", stateDir,
-                "--xray-config", xrayConfigPath,
-                "--socks-port", socksPort.toString(),
+                "--state-dir=$stateDir",
+                "--xray-config=$xrayConfigPath",
+                "--socks-port", safeSocksPort.toString(),
                 "--mode", "auto",
             )
         }
@@ -178,21 +188,21 @@ object ChainBridgeArgBuilder {
         return buildList {
             add(binPath)
             add("connect")
-            add("--state-dir"); add(stateDir)
-            add("--xray-config"); add(xrayConfigPath)
-            add("--socks-port"); add(socksPort.toString())
+            add("--state-dir=$stateDir")
+            add("--xray-config=$xrayConfigPath")
+            add("--socks-port"); add(safeSocksPort.toString())
             add("--mode"); add(mode)
-            val cc = settings.openRungCountry.trim().uppercase()
+            val cc = sanitizeCliValue(settings.openRungCountry).uppercase()
             if (cc.isNotEmpty() && cc != "AUTO") {
-                add("--country"); add(cc)
+                add("--country=$cc")
             }
-            val rid = settings.openRungRelayId.trim()
+            val rid = sanitizeCliValue(settings.openRungRelayId)
             if (rid.isNotEmpty()) {
-                add("--relay-id"); add(rid)
+                add("--relay-id=$rid")
             }
-            val broker = settings.openRungBrokerUrl.trim()
+            val broker = sanitizeCliValue(settings.openRungBrokerUrl)
             if (broker.isNotEmpty()) {
-                add("--broker"); add(broker)
+                add("--broker=$broker")
             }
         }
     }

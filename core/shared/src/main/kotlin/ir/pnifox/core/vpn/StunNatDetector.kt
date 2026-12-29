@@ -144,16 +144,35 @@ object StunNatDetector {
 
         val buf = ByteArray(512)
         val respPacket = DatagramPacket(buf, buf.size)
-        socket.receive(respPacket)
-        val rttMs = ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
-
-        val len = respPacket.length
-        if (len < 20) return@runCatching null
-        val msgType = ((buf[0].toInt() and 0xFF) shl 8) or (buf[1].toInt() and 0xFF)
-        if (msgType != STUN_BINDING_RESPONSE) return@runCatching null
-        for (i in 0 until 12) {
-            if (buf[8 + i] != txId[i]) return@runCatching null
+        val origTimeout = runCatching { socket.soTimeout }.getOrDefault(1500).coerceAtLeast(200)
+        val deadlineMs = System.currentTimeMillis() + origTimeout.toLong()
+        var len = 0
+        var matched = false
+        try {
+            while (!matched) {
+                val remaining = (deadlineMs - System.currentTimeMillis()).toInt()
+                if (remaining <= 0) break
+                socket.soTimeout = remaining
+                respPacket.length = buf.size
+                socket.receive(respPacket)
+                len = respPacket.length
+                if (len < 20) continue
+                val msgType = ((buf[0].toInt() and 0xFF) shl 8) or (buf[1].toInt() and 0xFF)
+                if (msgType != STUN_BINDING_RESPONSE) continue
+                var txMatch = true
+                for (i in 0 until 12) {
+                    if (buf[8 + i] != txId[i]) {
+                        txMatch = false
+                        break
+                    }
+                }
+                if (txMatch) matched = true
+            }
+        } finally {
+            runCatching { socket.soTimeout = origTimeout }
         }
+        if (!matched) return@runCatching null
+        val rttMs = ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
 
         val bodyLen = ((buf[2].toInt() and 0xFF) shl 8) or (buf[3].toInt() and 0xFF)
         val end = minOf(len, 20 + bodyLen)

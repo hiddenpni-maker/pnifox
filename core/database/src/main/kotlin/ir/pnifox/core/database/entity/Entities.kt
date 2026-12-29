@@ -1,7 +1,16 @@
 package ir.pnifox.core.database.entity
 
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import android.util.Log
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import ir.pnifox.core.model.ProxyProfile
 import ir.pnifox.core.model.ProxyProtocol
 import ir.pnifox.core.model.ScanProvider
@@ -27,6 +36,7 @@ data class ProfileEntity(
     val realityShortId: String,
     val fragmentEnabled: Boolean,
     val spoofLocalhost40443: Boolean,
+    val spoofFakeSni: String = "",
     val rawUri: String,
     val lastPingMs: Int?,
     val isPinned: Boolean,
@@ -36,7 +46,10 @@ data class ProfileEntity(
         id = id,
         groupId = groupId,
         name = name,
-        protocol = runCatching { ProxyProtocol.valueOf(protocolName) }.getOrDefault(ProxyProtocol.VLESS),
+        protocol = runCatching { ProxyProtocol.valueOf(protocolName) }.getOrElse {
+            runCatching { Log.w("ProfileEntity", "Unknown ProxyProtocol '$protocolName' for profile id=$id; defaulting to VLESS") }
+            ProxyProtocol.VLESS
+        },
         address = address,
         port = port,
         secret = secret,
@@ -48,6 +61,7 @@ data class ProfileEntity(
         realityShortId = realityShortId,
         fragmentEnabled = fragmentEnabled,
         spoofLocalhost40443 = spoofLocalhost40443,
+        spoofFakeSni = spoofFakeSni,
         rawUri = rawUri,
         lastPingMs = lastPingMs,
         isPinned = isPinned,
@@ -71,6 +85,7 @@ data class ProfileEntity(
             realityShortId = p.realityShortId,
             fragmentEnabled = p.fragmentEnabled,
             spoofLocalhost40443 = p.spoofLocalhost40443,
+            spoofFakeSni = p.spoofFakeSni,
             rawUri = p.rawUri,
             lastPingMs = p.lastPingMs,
             isPinned = p.isPinned,
@@ -192,8 +207,8 @@ data class WarpKeyEntity(
         id = id,
         protocolTag = protocolTag,
         deviceId = deviceId,
-        accessToken = accessToken,
-        privateKey = privateKey,
+        accessToken = WarpKeySecretBox.decrypt(accessToken),
+        privateKey = WarpKeySecretBox.decrypt(privateKey),
         publicKey = publicKey,
         peerPublicKey = peerPublicKey,
         endpointV4 = endpointV4,
@@ -209,8 +224,8 @@ data class WarpKeyEntity(
             id = key.id,
             protocolTag = key.protocolTag,
             deviceId = key.deviceId,
-            accessToken = key.accessToken,
-            privateKey = key.privateKey,
+            accessToken = WarpKeySecretBox.encrypt(key.accessToken),
+            privateKey = WarpKeySecretBox.encrypt(key.privateKey),
             publicKey = key.publicKey,
             peerPublicKey = key.peerPublicKey,
             endpointV4 = key.endpointV4,
@@ -220,5 +235,60 @@ data class WarpKeyEntity(
             reservedCsv = key.reservedCsv,
             createdAtEpochMs = key.createdAtEpochMs,
         )
+    }
+}
+
+internal object WarpKeySecretBox {
+    private const val PREFIX = "enc:v1:"
+    private const val KEY_ALIAS = "pnifox_warp_db_aes_key"
+    private const val GCM_IV_LEN = 12
+    private const val GCM_TAG_BITS = 128
+
+    @Synchronized
+    private fun getOrCreateKey(): SecretKey? = runCatching {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(KEY_ALIAS, null) as? SecretKey) ?: run {
+            val kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            kg.init(
+                KeyGenParameterSpec.Builder(
+                    KEY_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build(),
+            )
+            kg.generateKey()
+        }
+    }.getOrNull()
+
+    fun encrypt(plain: String): String {
+        if (plain.isEmpty() || plain.startsWith(PREFIX)) return plain
+        val key = getOrCreateKey() ?: return plain
+        return runCatching {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+            val iv = cipher.iv
+            val ct = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+            val combined = ByteArray(iv.size + ct.size)
+            System.arraycopy(iv, 0, combined, 0, iv.size)
+            System.arraycopy(ct, 0, combined, iv.size, ct.size)
+            PREFIX + Base64.encodeToString(combined, Base64.NO_WRAP)
+        }.getOrDefault(plain)
+    }
+
+    fun decrypt(stored: String): String {
+        if (!stored.startsWith(PREFIX)) return stored
+        val key = getOrCreateKey() ?: return ""
+        return runCatching {
+            val combined = Base64.decode(stored.removePrefix(PREFIX), Base64.NO_WRAP)
+            if (combined.size <= GCM_IV_LEN) return ""
+            val iv = combined.copyOfRange(0, GCM_IV_LEN)
+            val ct = combined.copyOfRange(GCM_IV_LEN, combined.size)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+            String(cipher.doFinal(ct), Charsets.UTF_8)
+        }.getOrDefault("")
     }
 }

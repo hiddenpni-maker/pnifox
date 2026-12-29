@@ -40,6 +40,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected as semanticsSelected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -214,16 +220,30 @@ fun PnifoxThemeStudioSection(
         ) {
             AccentColorPref.entries.forEach { accent ->
                 val selected = accentColor == accent
+                val swatchColor = Color(accent.colorHex)
+                val checkTint = if (swatchColor.luminance() > 0.45f) Color(0xFF0F172A) else Color.White
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
-                        .background(Color(accent.colorHex))
-                        .then(if (selected) Modifier.border(2.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
+                        .semantics {
+                            role = Role.RadioButton
+                            semanticsSelected = selected
+                            contentDescription = accent.name
+                        }
                         .clickable { onSelectAccent(accent) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (selected) Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(swatchColor)
+                            .then(if (selected) Modifier.border(2.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (selected) Icon(Icons.Rounded.Check, null, tint = checkTint, modifier = Modifier.size(16.dp))
+                    }
                 }
             }
         }
@@ -372,27 +392,39 @@ private fun SwatchRow(
             }
             swatches.forEach { hex ->
                 val selected = selectedHex == hex
+                val swatchColor = Color(hex)
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
-                        .background(Color(hex))
-                        .border(
-                            width = if (selected) 2.5.dp else 1.dp,
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
-                            shape = CircleShape,
-                        )
+                        .semantics {
+                            role = Role.RadioButton
+                            semanticsSelected = selected
+                            contentDescription = "#${(hex and 0xFFFFFFL).toString(16).uppercase().padStart(6, '0')}"
+                        }
                         .clickable { onPick(hex) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (selected) {
-                        val lum = (0.299f * ((hex shr 16) and 0xFF) + 0.587f * ((hex shr 8) and 0xFF) + 0.114f * (hex and 0xFF)) / 255f
-                        Icon(
-                            Icons.Rounded.Check,
-                            contentDescription = null,
-                            tint = if (lum > 0.55f) Color(0xFF0F172A) else Color.White,
-                            modifier = Modifier.size(14.dp),
-                        )
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(swatchColor)
+                            .border(
+                                width = if (selected) 2.5.dp else 1.dp,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
+                                shape = CircleShape,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (selected) {
+                            Icon(
+                                Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = if (swatchColor.luminance() > 0.45f) Color(0xFF0F172A) else Color.White,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
                     }
                 }
             }

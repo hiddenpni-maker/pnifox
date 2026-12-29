@@ -37,7 +37,9 @@ if (Test-Path $resolvedManifest) { Remove-Item $resolvedManifest -Force }
 $writeFallbackManifest = {
     $manifestTemplate = Get-Content (Join-Path $PSScriptRoot "pnifox-admin.manifest") -Raw
     $baseVer = ($appVersion -split '-', 2)[0]
-    $asmVer = ($baseVer -replace '[^0-9.]', '') + ".0"
+    $parts = @(($baseVer -replace '[^0-9.]', '').Split('.', [System.StringSplitOptions]::RemoveEmptyEntries))
+    while ($parts.Count -lt 4) { $parts += "0" }
+    $asmVer = ($parts[0..3] -join '.')
     $manifestContent = [Regex]::Replace($manifestTemplate, 'version="\d+\.\d+\.\d+\.\d+"', "version=`"$asmVer`"", 1)
     [System.IO.File]::WriteAllText($resolvedManifest, $manifestContent, [System.Text.UTF8Encoding]::new($false))
 }
@@ -64,6 +66,9 @@ if ($LASTEXITCODE -ne 0) {
 $verifyManifest = Join-Path $env:TEMP "pnifox-verify-admin.manifest"
 if (Test-Path $verifyManifest) { Remove-Item $verifyManifest -Force }
 & $mtExe -nologo -inputresource:"$appExe;#1" -out:"$verifyManifest"
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path $verifyManifest)) {
+    throw "mt.exe failed extracting verification manifest (exit code $LASTEXITCODE)"
+}
 $verifiedXml = [System.IO.File]::ReadAllText($verifyManifest, [System.Text.Encoding]::UTF8)
 if ($verifiedXml -notmatch 'level\s*=\s*"requireAdministrator"') {
     throw "Verification failed: requireAdministrator not present in pnifox.exe manifest!"

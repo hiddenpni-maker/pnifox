@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import ir.pnifox.core.database.entity.ProfileEntity
 import ir.pnifox.core.database.entity.ScanResultEntity
 import ir.pnifox.core.database.entity.SubscriptionEntity
@@ -54,6 +55,12 @@ interface ScanResultDao {
 
     @Query("DELETE FROM scan_results WHERE providerName = :providerName")
     suspend fun clearByProvider(providerName: String)
+
+    @Transaction
+    suspend fun replaceByProvider(providerName: String, results: List<ScanResultEntity>) {
+        clearByProvider(providerName)
+        if (results.isNotEmpty()) insertAll(results)
+    }
 
     @Query("DELETE FROM scan_results")
     suspend fun clearAll()

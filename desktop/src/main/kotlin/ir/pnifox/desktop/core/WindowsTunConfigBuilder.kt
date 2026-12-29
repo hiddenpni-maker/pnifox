@@ -42,9 +42,18 @@ object WindowsTunConfigBuilder {
                 "169.254.0.0/16",
             )
             if (appSettings.ipv6Enabled) {
+                // Exclude link-local and ULA ranges except fdfe::/16 (used by pnifox-tun IPv6 address)
                 excludeCidrs += listOf(
                     "fe80::/10",
-                    "fc00::/7",
+                    "fc00::/8",
+                    "fd00::/9",
+                    "fd80::/10",
+                    "fdc0::/11",
+                    "fde0::/12",
+                    "fdf0::/13",
+                    "fdf8::/14",
+                    "fdfc::/15",
+                    "fdff::/16",
                 )
             }
         }
@@ -73,7 +82,8 @@ object WindowsTunConfigBuilder {
                     put("tag", "tun-in")
                     put("interface_name", "pnifox-tun")
                     putJsonArray("address") {
-                        add(JsonPrimitive("172.19.0.1/30"))
+                        // Use RFC 2544 benchmarking /30 outside 172.16.0.0/12 so private LAN bypass never excludes TUN
+                        add(JsonPrimitive("198.18.0.1/30"))
                         if (appSettings.ipv6Enabled) {
                             add(JsonPrimitive("fdfe:dcba:9876::1/126"))
                         }
@@ -90,10 +100,9 @@ object WindowsTunConfigBuilder {
                     putJsonArray("route_address") {
                         add(JsonPrimitive("0.0.0.0/1"))
                         add(JsonPrimitive("128.0.0.0/1"))
-                        if (appSettings.ipv6Enabled) {
-                            add(JsonPrimitive("::/1"))
-                            add(JsonPrimitive("8000::/1"))
-                        }
+                        // Always capture public IPv6 into TUN so when ipv6Enabled=false the reject rule blocks direct ISP leaks.
+                        add(JsonPrimitive("::/1"))
+                        add(JsonPrimitive("8000::/1"))
                     }
                     if (excludeCidrs.isNotEmpty()) {
                         putJsonArray("route_exclude_address") {
@@ -543,8 +552,6 @@ object WindowsTunConfigBuilder {
             "opera-proxy.exe",
             "lyrebird.exe",
             "pnifox.exe",
-            "java.exe",
-            "javaw.exe",
             "aether",
             "xray",
             "sing-box",
@@ -559,12 +566,20 @@ object WindowsTunConfigBuilder {
             "opera-proxy",
             "lyrebird",
             "pnifox",
-            "java",
         )
         rules += buildJsonObject {
             putJsonArray("process_name") { processBypass.forEach { add(JsonPrimitive(it)) } }
             put("action", "route")
             put("outbound", "direct")
+        }
+        // Bypass only PNIFOX's own JVM executable path (not every unrelated Java IDE/game on the machine).
+        val selfExePath = runCatching { ProcessHandle.current().info().command().orElse("") }.getOrDefault("")
+        if (selfExePath.isNotBlank()) {
+            rules += buildJsonObject {
+                putJsonArray("process_path") { add(JsonPrimitive(selfExePath)) }
+                put("action", "route")
+                put("outbound", "direct")
+            }
         }
         rules += buildJsonObject { put("action", "sniff") }
 

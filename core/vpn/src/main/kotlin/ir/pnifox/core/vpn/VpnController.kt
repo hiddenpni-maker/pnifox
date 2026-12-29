@@ -249,8 +249,16 @@ class VpnController @Inject constructor(
         return rtt
     }
 
+    private val controllerScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO,
+    )
+    private val pendingStopJob = java.util.concurrent.atomic.AtomicReference<kotlinx.coroutines.Job?>(null)
+
     suspend fun startConnection(section: ActiveSectionEngine) {
         if (stateHolder.tunnelState.value is TunnelState.Connecting) return
+        pendingStopJob.getAndSet(null)?.let { job ->
+            job.join()
+        }
         preferencesRepo.updateAppSettings { it.copy(activeSection = section) }
 
         val appSettings = preferencesRepo.appSettingsFlow.first()
@@ -346,9 +354,12 @@ class VpnController @Inject constructor(
             }
             runCatching { context.startService(stopProxy) }
         }
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-            runCatching { processManager.stopAll() }
-        }
+        val prev = pendingStopJob.getAndSet(
+            controllerScope.launch {
+                runCatching { processManager.stopAll() }
+            },
+        )
+        prev?.cancel()
         stateHolder.updateState(TunnelState.Disconnected)
     }
 }

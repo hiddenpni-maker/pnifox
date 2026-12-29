@@ -10,6 +10,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -158,29 +159,48 @@ object WhiteGameOptimizer {
 
     private val sinkholePrefixes = listOf("10.10.34.", "10.10.35.", "10.10.36.", "127.0.0.")
 
+    private val schemePrefixRegex = Regex("^(?i)(?:https|http|quic|tls|udp|tcp)://")
+
+    private fun resolveHostWithTimeout(host: String, timeoutMs: Long): String {
+        val exec = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "pnifox-dns-resolve").apply { isDaemon = true }
+        }
+        return try {
+            val fut = exec.submit(java.util.concurrent.Callable {
+                runCatching { InetAddress.getByName(host).hostAddress.orEmpty() }.getOrDefault("")
+            })
+            runCatching { fut.get(timeoutMs.coerceIn(500L, 4_000L), java.util.concurrent.TimeUnit.MILLISECONDS) }
+                .getOrElse {
+                    fut.cancel(true)
+                    ""
+                }
+        } finally {
+            exec.shutdownNow()
+        }
+    }
+
     private fun parseHostAndPort(raw: String, defaultPort: Int): Pair<String, Int> {
-        val cleaned = raw.trim()
-            .removePrefix("https://")
-            .removePrefix("http://")
-            .removePrefix("quic://")
-            .removePrefix("tls://")
-            .removePrefix("udp://")
-            .removePrefix("tcp://")
-        if (cleaned.startsWith("[")) {
-            val end = cleaned.indexOf(']')
+        val authority = raw.trim()
+            .replaceFirst(schemePrefixRegex, "")
+            .substringBefore('/')
+            .substringBefore('?')
+            .substringBefore('#')
+            .trim()
+        if (authority.startsWith("[")) {
+            val end = authority.indexOf(']')
             if (end > 0) {
-                val host = cleaned.substring(1, end)
-                val port = cleaned.substring(end + 1).removePrefix(":").toIntOrNull()?.coerceIn(1, 65535) ?: defaultPort
+                val host = authority.substring(1, end)
+                val port = authority.substring(end + 1).removePrefix(":").toIntOrNull()?.coerceIn(1, 65535) ?: defaultPort
                 return host to port
             }
         }
-        val colonIdx = cleaned.lastIndexOf(':')
-        if (colonIdx > 0 && cleaned.indexOf(':') == colonIdx) {
-            val host = cleaned.substring(0, colonIdx).trim()
-            val port = cleaned.substring(colonIdx + 1).trim().toIntOrNull()?.coerceIn(1, 65535) ?: defaultPort
+        val colonIdx = authority.lastIndexOf(':')
+        if (colonIdx > 0 && authority.indexOf(':') == colonIdx) {
+            val host = authority.substring(0, colonIdx).trim()
+            val port = authority.substring(colonIdx + 1).trim().toIntOrNull()?.coerceIn(1, 65535) ?: defaultPort
             return host to port
         }
-        return cleaned.substringBefore('/') to defaultPort
+        return authority to defaultPort
     }
 
     private fun isLoopbackOrPrivateIpv4(ip: String): Boolean {
@@ -254,6 +274,16 @@ object WhiteGameOptimizer {
                     sem.withPermit {
                         if (!entry.dohUrl.isNullOrBlank()) {
                             probeDohResolver(entry, probeDomain, timeoutMs, activeSocksPort, verifySanctionTls)
+                        } else if (activeSocksPort != null && activeSocksPort > 0) {
+                            DnsSpyProbeResult(
+                                resolver = entry,
+                                latencyMs = null,
+                                hijacked = false,
+                                resolvedSampleIp = "",
+                                statusNoteEn = "Skipped direct UDP/53 while VPN active",
+                                statusNoteFa = "رد شدن از تست مستقیم UDP/53 هنگام فعال بودن VPN",
+                                transportLabel = "UDP/53 skipped (VPN)",
+                            )
                         } else {
                             probeSingleDnsSpy(entry, probeDomain, timeoutMs, verifySanctionTls)
                         }
@@ -291,6 +321,7 @@ object WhiteGameOptimizer {
                 transportLabel = if (activeSocksPort != null) "DoH via :$activeSocksPort" else "DoH RFC8484",
             )
         }
+        val label = if (activeSocksPort != null) "DoH via :$activeSocksPort" else "DoH RFC8484"
         if (!decoded.isSuccessNoError) {
             val rcodeName = DnsWireCodec.rcodeLabel(decoded.rcode)
             return DnsSpyProbeResult(
@@ -301,7 +332,7 @@ object WhiteGameOptimizer {
                 statusNoteEn = "DoH rejected ($rcodeName)",
                 statusNoteFa = "رد کوئری DoH ($rcodeName)",
                 rcode = decoded.rcode,
-                transportLabel = "DoH RFC8484",
+                transportLabel = label,
             )
         }
         val resolvedIp = r1.firstIpv4.orEmpty()
@@ -314,7 +345,7 @@ object WhiteGameOptimizer {
                 statusNoteEn = "DoH empty A record (NOERROR without IP)",
                 statusNoteFa = "پاسخ DoH خالی بدون آی‌پی",
                 rcode = decoded.rcode,
-                transportLabel = "DoH RFC8484",
+                transportLabel = label,
             )
         }
         val hijacked = isSinkholeIp(resolvedIp)
@@ -323,13 +354,17 @@ object WhiteGameOptimizer {
             DnsWireCodec.probeDohWire(url, "store.steampowered.com", timeoutMs = timeoutMs, socksProxyPort = activeSocksPort)
         } else null
         val samples = listOfNotNull(r1.latencyMs, r2?.takeIf { it.isCleanResolved }?.latencyMs)
-        val avgMs = samples.average().toInt().coerceAtLeast(1)
+        val avgMs = if (samples.isEmpty()) 1 else samples.average().toInt().coerceAtLeast(1)
         val jitterMs = computeJitterMs(samples)
-        val unlockedAuth = !hijacked && verifySanctionTls && if (activeSocksPort != null) {
-            RealDelaySocketProber.probeHttpsViaSocks5(socksPort = activeSocksPort, targetHost = probeDomain, targetPort = 443, method = "HEAD", timeoutMs = 1800).rttMs != null
-        } else {
-            false
-        }
+        // Verify TLS against the actual DoH-resolved IP (never via VPN remote DNS, which would falsely pass every DoH resolver).
+        val unlockedAuth = !hijacked && verifySanctionTls && activeSocksPort == null &&
+            RealDelaySocketProber.probeTlsSniReachability(
+                resolvedIp = resolvedIp,
+                sniHost = probeDomain,
+                port = 443,
+                timeoutMs = 1800,
+                checkHttpStatus = false,
+            ).tlsOk
         val jitterNote = if (jitterMs != null) " ±${jitterMs}ms" else ""
         return DnsSpyProbeResult(
             resolver = entry,
@@ -526,7 +561,11 @@ object WhiteGameOptimizer {
         sampleCount: Int,
     ): GameLivePingResult {
         val socksPort = activeSocksPort?.takeIf { it in 1..65535 }
-        val cleanSelectedDns = selectedDnsIp?.trim()?.takeIf { it.isNotBlank() && !it.startsWith("http", ignoreCase = true) }
+        val trimmedSelectedDns = selectedDnsIp?.trim().orEmpty()
+        val selectedDohUrl = trimmedSelectedDns.takeIf {
+            it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true)
+        }
+        val cleanSelectedDns = trimmedSelectedDns.takeIf { it.isNotBlank() && selectedDohUrl == null }
 
         if (socksPort != null) {
             val rtts = mutableListOf<Int>()
@@ -578,14 +617,36 @@ object WhiteGameOptimizer {
             )
         }
 
-        // Direct path: resolve through explicit Gaming DNS if configured (bypassing stale OS cache!), unless already IP literal
+        // Direct path: resolve through explicit Gaming DNS (DoH or UDP) if configured (bypassing stale OS cache!), unless already IP literal
         val (dnsHost, dnsPort) = cleanSelectedDns?.let { parseHostAndPort(it, 53) } ?: ("" to 53)
-        val routeLabel = if (dnsHost.isNotBlank()) "DNS $dnsHost" else "Direct OS DNS"
+        val routeLabel = when {
+            selectedDohUrl != null -> "DoH ${parseHostAndPort(selectedDohUrl, 443).first}"
+            dnsHost.isNotBlank() -> "DNS $dnsHost"
+            else -> "Direct OS DNS"
+        }
         val resolvedIp: String
         var dnsErrorNote: String? = null
 
         if (isIpv4Literal(game.probeHost)) {
             resolvedIp = game.probeHost
+        } else if (selectedDohUrl != null) {
+            val dohOut = DnsWireCodec.probeDohWire(selectedDohUrl, game.probeHost, timeoutMs = minOf(2200, timeoutMs))
+            val dec = dohOut.decoded
+            resolvedIp = when {
+                dec == null -> {
+                    dnsErrorNote = "DoH timed out"
+                    ""
+                }
+                !dec.isSuccessNoError -> {
+                    dnsErrorNote = "DoH ${DnsWireCodec.rcodeLabel(dec.rcode)}"
+                    ""
+                }
+                dohOut.firstIpv4.isNullOrBlank() -> {
+                    dnsErrorNote = "Empty DoH A record"
+                    ""
+                }
+                else -> dohOut.firstIpv4
+            }
         } else if (dnsHost.isNotBlank()) {
             val dnsOut = DnsWireCodec.sendUdpDnsQuery(dnsHost, game.probeHost, DnsWireCodec.QTYPE_A, port = dnsPort, timeoutMs = minOf(2000, timeoutMs))
             val dec = dnsOut.decoded
@@ -605,11 +666,10 @@ object WhiteGameOptimizer {
                 else -> dnsOut.firstIpv4
             }
         } else {
-            resolvedIp = runCatching { InetAddress.getByName(game.probeHost).hostAddress.orEmpty() }
-                .getOrElse {
-                    dnsErrorNote = "OS DNS resolve failed"
-                    ""
-                }
+            resolvedIp = resolveHostWithTimeout(game.probeHost, timeoutMs.toLong())
+            if (resolvedIp.isBlank()) {
+                dnsErrorNote = "OS DNS resolve failed"
+            }
         }
 
         if (resolvedIp.isBlank()) {
@@ -771,7 +831,11 @@ object WhiteGameOptimizer {
             "Supercell / Clash" to "id.supercell.com",
         )
         val socksPort = activeSocksPort?.takeIf { it in 1..65535 }
-        val cleanDns = selectedDnsIp?.trim()?.takeIf { it.isNotBlank() && !it.startsWith("http", ignoreCase = true) }
+        val trimmedDns = selectedDnsIp?.trim().orEmpty()
+        val selectedDohUrl = trimmedDns.takeIf {
+            it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true)
+        }
+        val cleanDns = trimmedDns.takeIf { it.isNotBlank() && selectedDohUrl == null }
         val (dnsHost, dnsPort) = cleanDns?.let { parseHostAndPort(it, 53) } ?: ("" to 53)
 
         val items = coroutineScope {
@@ -797,13 +861,22 @@ object WhiteGameOptimizer {
                             detailNote = if (res.rttMs != null) "HTTP 1x RTT ${res.rttMs}ms" else (res.errorDetail ?: "Timeout"),
                         )
                     } else {
-                        val resolvedIp = if (dnsHost.isNotBlank()) {
-                            DnsWireCodec.sendUdpDnsQuery(dnsHost, host, DnsWireCodec.QTYPE_A, port = dnsPort, timeoutMs = minOf(2200, timeoutMs))
-                                .takeIf { it.decoded?.isSuccessNoError == true }
-                                ?.firstIpv4
-                                .orEmpty()
-                        } else {
-                            runCatching { InetAddress.getByName(host).hostAddress.orEmpty() }.getOrDefault("")
+                        val resolvedIp = when {
+                            selectedDohUrl != null -> {
+                                DnsWireCodec.probeDohWire(selectedDohUrl, host, timeoutMs = minOf(2200, timeoutMs))
+                                    .takeIf { it.decoded?.isSuccessNoError == true }
+                                    ?.firstIpv4
+                                    .orEmpty()
+                            }
+                            dnsHost.isNotBlank() -> {
+                                DnsWireCodec.sendUdpDnsQuery(dnsHost, host, DnsWireCodec.QTYPE_A, port = dnsPort, timeoutMs = minOf(2200, timeoutMs))
+                                    .takeIf { it.decoded?.isSuccessNoError == true }
+                                    ?.firstIpv4
+                                    .orEmpty()
+                            }
+                            else -> {
+                                resolveHostWithTimeout(host, minOf(2200, timeoutMs).toLong())
+                            }
                         }
                         val hijacked = resolvedIp.isNotBlank() && isSinkholeIp(resolvedIp)
                         val tcpMs = if (!hijacked && resolvedIp.isNotBlank()) {
@@ -850,11 +923,13 @@ object WhiteGameOptimizer {
         val effective = cleanCount >= 3 && hijackedCount == 0
         val routeEn = when {
             socksPort != null -> "Verified through Active VPN Tunnel (SOCKS5 :$socksPort)"
+            selectedDohUrl != null -> "Verified Direct via Selected Gaming DoH (${parseHostAndPort(selectedDohUrl, 443).first})"
             dnsHost.isNotBlank() -> "Verified Direct via Selected Gaming DNS ($dnsHost:$dnsPort)"
             else -> "Verified Direct via OS System DNS"
         }
         val routeFa = when {
             socksPort != null -> "مسیر تست: از داخل تونل VPN فعال (پورت :$socksPort)"
+            selectedDohUrl != null -> "مسیر تست: مستقیم با DoH گیم انتخابی (${parseHostAndPort(selectedDohUrl, 443).first})"
             dnsHost.isNotBlank() -> "مسیر تست: مستقیم با DNS گیم انتخابی ($dnsHost)"
             else -> "مسیر تست: مستقیم با DNS سیستم (بدون تونل)"
         }
@@ -887,18 +962,18 @@ object WhiteGameOptimizer {
         val arr = Json.parseToJsonElement(jsonText).jsonArray
         arr.mapIndexedNotNull { idx, elem ->
             val obj = elem.jsonObject
-            val ip = obj["ip"]?.jsonPrimitive?.content?.trim().orEmpty()
-            val doh = obj["dohUrl"]?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotBlank() }
+            val ip = obj["ip"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            val doh = obj["dohUrl"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
             if (ip.isBlank() && doh == null) return@mapIndexedNotNull null
-            val name = obj["name"]?.jsonPrimitive?.content?.trim().orEmpty().ifBlank { ip }
+            val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifBlank { ip }
             DnsSpyResolverEntry(
-                id = obj["id"]?.jsonPrimitive?.content?.trim().orEmpty().ifBlank { "custom_$idx" },
-                nameEn = obj["nameEn"]?.jsonPrimitive?.content?.trim().orEmpty().ifBlank { name },
-                nameFa = obj["nameFa"]?.jsonPrimitive?.content?.trim().orEmpty().ifBlank { name },
+                id = obj["id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifBlank { "custom_$idx" },
+                nameEn = obj["nameEn"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifBlank { name },
+                nameFa = obj["nameFa"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifBlank { name },
                 ip = ip.ifBlank { "1.1.1.1" },
-                category = obj["category"]?.jsonPrimitive?.content?.trim().orEmpty().ifBlank { if (doh != null) "DoH" else "Gaming" },
+                category = obj["category"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifBlank { if (doh != null) "DoH" else "Gaming" },
                 dohUrl = doh,
-                secondaryIp = obj["secondaryIp"]?.jsonPrimitive?.content?.trim().orEmpty(),
+                secondaryIp = obj["secondaryIp"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
             )
         }
     }.getOrDefault(emptyList())

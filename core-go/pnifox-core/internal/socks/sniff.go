@@ -127,8 +127,10 @@ func extractHTTPHost(data []byte) string {
 	if !ok {
 		return ""
 	}
-	lines := strings.Split(string(data), "\r\n")
+	normalized := strings.ReplaceAll(string(data), "\r\n", "\n")
+	lines := strings.Split(normalized, "\n")
 	for _, line := range lines[1:] {
+		line = strings.TrimRight(line, "\r")
 		if line == "" {
 			break
 		}
@@ -138,7 +140,7 @@ func extractHTTPHost(data []byte) string {
 			if h, _, err := net.SplitHostPort(val); err == nil {
 				val = h
 			}
-			val = strings.Trim(val, "[]")
+			val = strings.TrimSuffix(strings.Trim(val, "[]"), ".")
 			if val != "" && isValidSniffedHost(val) {
 				return val
 			}
@@ -153,19 +155,26 @@ func ExtractHostFromPayload(data []byte) string {
 }
 
 func isValidSniffedHost(host string) bool {
+	host = strings.TrimSuffix(host, ".")
 	if len(host) == 0 || len(host) > 253 {
 		return false
 	}
-	if host[0] == '.' || host[len(host)-1] == '.' || host[0] == '-' || host[len(host)-1] == '-' {
+	if host[0] == '.' || host[len(host)-1] == '.' {
 		return false
 	}
-	if strings.Contains(host, "..") {
-		return false
-	}
-	for i := 0; i < len(host); i++ {
-		c := host[i]
-		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-') {
+	labels := strings.Split(host, ".")
+	for _, label := range labels {
+		if len(label) == 0 || len(label) > 63 {
 			return false
+		}
+		if label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for i := 0; i < len(label); i++ {
+			c := label[i]
+			if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-') {
+				return false
+			}
 		}
 	}
 	return net.ParseIP(host) == nil
