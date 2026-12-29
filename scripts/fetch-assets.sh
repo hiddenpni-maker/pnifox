@@ -14,6 +14,10 @@ download_asset() {
     return 0
   else
     rm -f "$tmp"
+    if [ -s "$dest" ]; then
+      echo "WARN: Failed to refresh $url; keeping existing bundled $dest." >&2
+      return 0
+    fi
     echo "ERROR: Failed to download $url" >&2
     return 1
   fi

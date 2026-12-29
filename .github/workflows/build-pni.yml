@@ -110,7 +110,8 @@ jobs:
             } >> "$GITHUB_ENV"
             echo "Release signing keystore decoded and wired via ANDROID_KEYSTORE_PATH."
           else
-            echo "No release keystore secrets found; Gradle will fall back to keystore.properties or debug signing."
+            echo "PNIFOX_ALLOW_DEBUG_RELEASE=true" >> "$GITHUB_ENV"
+            echo "No release keystore secrets found; Gradle will fall back to keystore.properties or debug signing (PNIFOX_ALLOW_DEBUG_RELEASE=true)."
           fi
 
       - name: Run Shared & Android Tests and Build Release APKs

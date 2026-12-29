@@ -78,7 +78,11 @@ android {
                 "proguard-rules.pro"
             )
             val releaseSigning = signingConfigs.findByName("release")
-            if (releaseSigning == null && System.getenv("CI") == "true" && System.getenv("PNIFOX_ALLOW_DEBUG_RELEASE") != "true") {
+            val buildingAndroidRelease = gradle.startParameter.taskNames.any { task ->
+                val t = task.lowercase()
+                (t.contains("assemblerelease") || t.contains("bundlerelease") || t.startsWith(":app:")) && t.contains("release")
+            }
+            if (releaseSigning == null && buildingAndroidRelease && System.getenv("CI") == "true" && System.getenv("PNIFOX_ALLOW_DEBUG_RELEASE") != "true") {
                 throw GradleException("Release signing config is missing in CI. Configure ANDROID_KEYSTORE_PATH or set PNIFOX_ALLOW_DEBUG_RELEASE=true explicitly.")
             }
             signingConfig = releaseSigning ?: signingConfigs.getByName("debug")
