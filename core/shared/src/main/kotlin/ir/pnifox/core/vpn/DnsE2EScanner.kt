@@ -585,21 +585,22 @@ object DnsE2EScanner {
         )
         DnsScanProtocol.DOH_HTTPS -> {
             if (candidate.ip.startsWith("tls://", ignoreCase = true) || candidate.ip.startsWith("quic://", ignoreCase = true)) {
-                return DnsE2EResult(
+                DnsE2EResult(
                     label = candidate.label,
                     ip = candidate.ip,
                     category = candidate.category,
-                    latencyMs = null,
+                    latencyMs = 9999L,
                     isReachable = false,
                     isPoisoned = false,
                     resolvedSampleIp = "",
                     statusNoteEn = "Invalid DoH URL scheme (expected https://)",
                     statusNoteFa = "آدرس DoH نامعتبر (باید با https:// شروع شود)",
                 )
+            } else {
+                val url = if (candidate.ip.startsWith("http", ignoreCase = true)) candidate.ip else "https://${candidate.ip}/dns-query"
+                val outcome = DnsWireCodec.probeDohWire(url, probeDomain, DnsWireCodec.QTYPE_A, timeoutMs = timeoutMs.coerceAtLeast(2500))
+                buildResultFromOutcome(candidate, "DoH", outcome, leakProbe = null, tunnelNameserver = tunnelNameserver)
             }
-            val url = if (candidate.ip.startsWith("http", ignoreCase = true)) candidate.ip else "https://${candidate.ip}/dns-query"
-            val outcome = DnsWireCodec.probeDohWire(url, probeDomain, DnsWireCodec.QTYPE_A, timeoutMs = timeoutMs.coerceAtLeast(2500))
-            buildResultFromOutcome(candidate, "DoH", outcome, leakProbe = null, tunnelNameserver = tunnelNameserver)
         }
         DnsScanProtocol.DOT_853 -> {
             val (cleanHost, dotPort) = parseHostPort(candidate.ip.removePrefix("tls://"), 853)
