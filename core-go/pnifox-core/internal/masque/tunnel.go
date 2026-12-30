@@ -33,8 +33,8 @@ const (
 	DefaultTunnelMTU = 1280
 	// DefaultQUICConnIDLen avoids Cloudflare edge PROTOCOL_VIOLATION seen with 4-byte CIDs.
 	DefaultQUICConnIDLen = 20
-	// DefaultQUICInitialPacketSize avoids fragmentation on Iran ISP PPPoE/mobile links.
-	DefaultQUICInitialPacketSize = 1350
+	// DefaultQUICInitialPacketSize fits IPv6 minimum MTU to avoid PPPoE/mobile fragmentation.
+	DefaultQUICInitialPacketSize = 1280
 )
 
 // Config configures a native Go Cloudflare WARP MASQUE HTTP/3 tunnel.
@@ -235,8 +235,8 @@ func Connect(ctx context.Context, cfg Config) (*Tunnel, error) {
 		EnableDatagrams:             true,
 		InitialPacketSize:           initPktSize,
 		DisablePathMTUDiscovery:     disablePMTUD,
-		KeepAlivePeriod:             8 * time.Second,
-		MaxIdleTimeout:              20 * time.Second,
+		KeepAlivePeriod:             25 * time.Second,
+		MaxIdleTimeout:              60 * time.Second,
 		HandshakeIdleTimeout:        timeout,
 		MaxIncomingStreams:          64,
 		MaxIncomingUniStreams:       64,

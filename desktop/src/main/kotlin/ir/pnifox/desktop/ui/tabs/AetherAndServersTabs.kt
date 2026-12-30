@@ -883,7 +883,7 @@ fun AetherDesktopTab(
                                             DesktopExitChainOption.CHAIN_PSIPHON, DesktopExitChainOption.REVERSE_PSIPHON -> ir.pnifox.desktop.ui.BrandLogoKind.PSIPHON
                                             DesktopExitChainOption.CHAIN_TOR -> ir.pnifox.desktop.ui.BrandLogoKind.TOR
                                         }
-                                        ir.pnifox.desktop.ui.AnimatedProtocolBrandLogo(kind, size = 18.dp)
+                                        ir.pnifox.desktop.ui.AnimatedProtocolBrandLogo(kind, size = 18.dp, animate = false)
                                     },
                                 )
                                 if (activeChain == DesktopExitChainOption.CHAIN_PSIPHON || activeChain == DesktopExitChainOption.REVERSE_PSIPHON) {

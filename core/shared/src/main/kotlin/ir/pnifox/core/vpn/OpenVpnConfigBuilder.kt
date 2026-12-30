@@ -381,7 +381,6 @@ object OpenVpnConfigBuilder {
                         put("tag", "upstream-socks")
                         put("server", "127.0.0.1")
                         put("server_port", upstreamSocksPort)
-                        put("udp_fragment", true)
                     },
                 )
             }
@@ -432,7 +431,7 @@ object OpenVpnConfigBuilder {
             put(
                 "log",
                 buildJsonObject {
-                    put("level", "debug")
+                    put("level", "warn")
                     put("timestamp", true)
                 },
             )

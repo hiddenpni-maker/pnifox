@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import ir.pnifox.core.database.PreferencesRepository
@@ -761,10 +762,14 @@ fun FirefoxVpnRoute(
     val isConnecting = state.tunnelState is TunnelState.Connecting &&
         (state.tunnelState as TunnelState.Connecting).section == ActiveSectionEngine.FIREFOX_VPN
 
-    LaunchedEffect(isConnected) {
-        while (isConnected) {
-            kotlinx.coroutines.delay(25_000L)
-            viewModel.refreshStatusAndQuota()
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(isConnected, lifecycleOwner) {
+        if (!isConnected) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                kotlinx.coroutines.delay(25_000L)
+                viewModel.refreshStatusAndQuota()
+            }
         }
     }
 
@@ -812,6 +817,7 @@ fun FirefoxVpnRoute(
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
                             PnifoxBadgePill(text = "50GB / Fastly")
                         }
@@ -994,12 +1000,18 @@ fun FirefoxVpnRoute(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.weight(1f).padding(end = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             Icon(Icons.Rounded.AccountCircle, null, tint = MaterialTheme.colorScheme.primary)
                             Text(
                                 text = tr("Mozilla Accounts", "حساب‌های فایرفاکس (موزیلا)"),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {

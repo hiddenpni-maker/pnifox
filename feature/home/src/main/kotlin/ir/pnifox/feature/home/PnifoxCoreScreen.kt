@@ -338,18 +338,24 @@ fun PnifoxCoreRoute(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             Icon(
                                 Icons.Rounded.AutoAwesome,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(22.dp),
                             )
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = tr("PNIFOX Proprietary Core", "هسته اختصاصی PNIFOX Core"),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = tr(
@@ -358,9 +364,12 @@ fun PnifoxCoreRoute(
                                     ),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
+                        Spacer(Modifier.width(8.dp))
                         PnifoxBadgePill(
                             text = if (state.coreBinaryReady) tr("Ready", "آماده") else tr("Missing", "نصب نشده"),
                             containerColor = if (state.coreBinaryReady) {
@@ -616,7 +625,7 @@ fun PnifoxCoreRoute(
                                 Icon(Icons.Rounded.Shield, null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                             }
-                            Text(tr("Auto-Pilot (3s)", "تست DPI (۳ث)"))
+                            Text(tr("Auto-Pilot (3s)", "تست DPI (۳ث)"), maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
                         OutlinedButton(
                             onClick = viewModel::runAlpnScan,

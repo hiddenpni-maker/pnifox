@@ -103,19 +103,28 @@ abstract class PnifoxSectionWidgetProvider(
             DnsSectionWidgetProvider::class.java to ActiveSectionEngine.DNS,
         )
 
+        internal fun widgetSectionKey(state: TunnelState): Any? = when (state) {
+            is TunnelState.Connected -> state.section
+            is TunnelState.Connecting -> state.section
+            is TunnelState.Error -> state.section
+            TunnelState.Disconnected -> null
+        }
+
         suspend fun refreshAllWidgets(context: Context, state: TunnelState) {
             val manager = runCatching { AppWidgetManager.getInstance(context) }.getOrNull() ?: return
+            val activeTargets = allProviders.mapNotNull { (cls, sec) ->
+                val ids = runCatching { manager.getAppWidgetIds(ComponentName(context, cls)) }.getOrNull()
+                if (ids != null && ids.isNotEmpty()) Triple(cls, sec, ids) else null
+            }
+            if (activeTargets.isEmpty()) return
             val isFa = runCatching {
                 val ep = EntryPointAccessors.fromApplication(context.applicationContext, PnifoxWidgetEntryPoint::class.java)
                 ep.preferencesRepository().appSettingsFlow.first().language == AppLanguage.PERSIAN
             }.getOrElse { isPersianLocale(context) }
 
-            allProviders.forEach { (cls, sec) ->
-                val ids = runCatching { manager.getAppWidgetIds(ComponentName(context, cls)) }.getOrNull()
-                if (ids != null && ids.isNotEmpty()) {
-                    val views = buildRemoteViews(context, sec, state, isFa, cls)
-                    ids.forEach { id -> runCatching { manager.updateAppWidget(id, views) } }
-                }
+            activeTargets.forEach { (cls, sec, ids) ->
+                val views = buildRemoteViews(context, sec, state, isFa, cls)
+                ids.forEach { id -> runCatching { manager.updateAppWidget(id, views) } }
             }
         }
 

@@ -931,6 +931,9 @@ private fun PnifoxRootScreen(
                             text = tr("Cloudflare IP Scanner", "اسکنر آی‌پی کلودفلر"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
                         )
                         IconButton(onClick = { showScanner = false }) {
                             Icon(Icons.Rounded.Close, contentDescription = tr("Close", "بستن"))
@@ -969,7 +972,7 @@ private fun TelegramGlassBottomBar(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
-            .height(62.dp)
+            .heightIn(min = 62.dp)
             .shadow(
                 elevation = 16.dp,
                 shape = RoundedCornerShape(32.dp),
@@ -1088,7 +1091,7 @@ private fun TelegramCompactUpdateDock(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(42.dp)
+            .heightIn(min = 42.dp)
             .background(bgBrush)
             .clickable(enabled = dlState !is UpdateDownloadState.Downloading) { onPrimaryClick() },
     ) {
@@ -1102,8 +1105,8 @@ private fun TelegramCompactUpdateDock(
         }
         Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 12.dp),
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -1138,6 +1141,7 @@ private fun TelegramCompactUpdateDock(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                     )
                     Spacer(Modifier.size(28.dp))
                 }
@@ -1150,6 +1154,7 @@ private fun TelegramCompactUpdateDock(
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                     )
                     Icon(
                         imageVector = Icons.Rounded.Close,
@@ -1192,7 +1197,7 @@ private fun TelegramCompactUpdateDock(
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 8.dp),
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                     )
                     Icon(
                         imageVector = Icons.Rounded.Close,

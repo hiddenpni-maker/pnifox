@@ -138,7 +138,7 @@ func (m *ManagedTunnel) connectH3Best(ctx context.Context) error {
 		return fmt.Errorf("all inner MiM H3 edges failed: %w", lastErr)
 	}
 
-	cands := ScanH3EndpointsWithControl(ctx, cfg.Identity, cfg.SNI, cfg.STUNPreamble, cfg.Control, 24, 3, 8, 3000*time.Millisecond)
+	cands := ScanH3EndpointsWithControl(ctx, cfg.Identity, cfg.SNI, cfg.STUNPreamble, cfg.Control, 12, 2, 6, 2500*time.Millisecond)
 	if len(cands) == 0 {
 		return fmt.Errorf("no reachable QUIC H3 endpoint across MASQUE ports")
 	}
@@ -320,8 +320,11 @@ func (m *ManagedTunnel) watchLoop(ctx context.Context) {
 				return
 			case <-time.After(backoff):
 			}
-			if backoff < 10*time.Second {
+			if backoff < 60*time.Second {
 				backoff *= 2
+				if backoff > 60*time.Second {
+					backoff = 60 * time.Second
+				}
 			}
 		}
 	}
@@ -425,7 +428,7 @@ func (m *ManagedTunnel) DialContext(ctx context.Context, network, addr string) (
 						// Tunnel itself is healthy (1.1.1.1/8.8.8.8 reachable); timeouts were unreachable target hosts.
 						return
 					}
-					m.h3DemoteUntilUnix.Store(time.Now().Add(2 * time.Minute).Unix())
+					m.h3DemoteUntilUnix.Store(time.Now().Add(30 * time.Minute).Unix())
 					m.cfg.Logf("[masque] H3 (UDP) data-plane verified dead after 3 timeouts; reconnecting...")
 					_ = cand.Close()
 				}(t)

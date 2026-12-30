@@ -16,3 +16,14 @@
 -dontwarn go.**
 -dontwarn ca.psiphon.**
 -dontwarn kotlinx.serialization.**
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-keep class okhttp3.** { *; }
+-keep class okio.** { *; }
+-keep class com.google.zxing.** { *; }
+-keep class com.journeyapps.** { *; }
+-keep class androidx.datastore.** { *; }
+-keep class kotlinx.coroutines.** { *; }
+-keep class kotlin.Metadata { *; }
+-keep class androidx.compose.runtime.** { *; }
+-keepclassmembers class * extends android.appwidget.AppWidgetProvider { *; }

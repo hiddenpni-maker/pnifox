@@ -1323,7 +1323,7 @@ class NativeProcessManager @Inject constructor(
         outputPumpJob = scope.launch {
             var readOffset = 0L
             while (isActive && xrayStarted) {
-                delay(1200L)
+                delay(3000L)
                 if (!logFile.exists()) continue
                 val len = logFile.length()
                 if (len < readOffset) readOffset = 0L
@@ -1678,10 +1678,15 @@ class NativeProcessManager @Inject constructor(
         )
     }
 
-    private fun isProcessAlive(proc: Process): Boolean = runCatching {
-        proc.exitValue()
-        false
-    }.getOrDefault(true)
+    private fun isProcessAlive(proc: Process): Boolean =
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            proc.isAlive
+        } else {
+            runCatching {
+                proc.exitValue()
+                false
+            }.getOrDefault(true)
+        }
 
     val firefoxVpnDir: File
         get() = File(context.filesDir, "firefox-vpn").apply { mkdirs() }

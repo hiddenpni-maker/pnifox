@@ -5,8 +5,8 @@ package ir.pnifox.core.vpn
  * emissions can be batched without losing traffic accounting or skewing speeds.
  */
 class TrafficTelemetryBatcher(
-    private val dbFlushTicks: Int = 10,
-    private val dbFlushByteThreshold: Long = 131_072L,
+    private val dbFlushTicks: Int = 20,
+    private val dbFlushByteThreshold: Long = 2L * 1024L * 1024L,
     private val uiPollIntervalMs: Long = 1500L,
 ) {
     private var pendingDbRx: Long = 0L

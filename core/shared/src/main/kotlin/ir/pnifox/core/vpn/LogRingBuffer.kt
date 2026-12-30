@@ -1,11 +1,17 @@
 package ir.pnifox.core.vpn
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -19,6 +25,8 @@ class LogRingBuffer @Inject constructor() {
     private val entries = ArrayDeque<LogEntry>(MAX_ENTRIES)
     private val _logsFlow = MutableStateFlow<List<LogEntry>>(emptyList())
     val logsFlow: StateFlow<List<LogEntry>> = _logsFlow.asStateFlow()
+    private val emitScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val flushScheduled = AtomicBoolean(false)
 
     fun append(tag: String, level: LogLevel, message: String) {
         synchronized(lock) {
@@ -32,7 +40,16 @@ class LogRingBuffer @Inject constructor() {
                 entries.removeFirst()
             }
             entries.addLast(item)
-            _logsFlow.value = entries.toList()
+        }
+        if (flushScheduled.compareAndSet(false, true)) {
+            emitScope.launch {
+                delay(200L)
+                val snapshot = synchronized(lock) {
+                    flushScheduled.set(false)
+                    entries.toList()
+                }
+                _logsFlow.value = snapshot
+            }
         }
     }
 

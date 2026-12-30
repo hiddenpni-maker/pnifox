@@ -308,7 +308,8 @@ fun FoxConnectionMascot(
                                     tr("Copy Full Error Report + Logs", "کپی گزارش کامل خطا به همراه لاگ اتصال")
                                 },
                                 style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -477,7 +478,7 @@ private fun FoxMascotAnimatedCanvas(
     val runPhaseState: State<Float>
     val breatheState: State<Float>
     val sparkleState: State<Float>
-    if (reduceMotion) {
+    if (reduceMotion || effectiveState is TunnelState.Disconnected) {
         runPhaseState = remember { mutableFloatStateOf(0.8f) }
         breatheState = remember { mutableFloatStateOf(0.5f) }
         sparkleState = remember { mutableFloatStateOf(45f) }

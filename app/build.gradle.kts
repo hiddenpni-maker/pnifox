@@ -72,7 +72,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -107,9 +108,14 @@ android {
         buildConfig = true
     }
 
+    androidResources {
+        localeFilters += listOf("en", "fa")
+    }
+
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            excludes += listOf("**/x86/**", "**/armeabi/**", "**/mips/**", "**/mips64/**")
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"

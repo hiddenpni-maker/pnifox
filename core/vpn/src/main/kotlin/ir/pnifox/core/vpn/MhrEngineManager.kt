@@ -122,11 +122,13 @@ class MhrEngineManager @Inject constructor(
         monitorJob = scope.launch {
             while (isActive && activeHandle == handle) {
                 drainIntoLogs()
-                val rawStats = runCatching { Native.statsJson(handle) }.getOrDefault("")
-                if (rawStats.isNotBlank()) {
-                    _statsFlow.value = MhrConfigBuilder.parseStatsJson(rawStats)
+                if (_statsFlow.subscriptionCount.value > 0) {
+                    val rawStats = runCatching { Native.statsJson(handle) }.getOrDefault("")
+                    if (rawStats.isNotBlank()) {
+                        _statsFlow.value = MhrConfigBuilder.parseStatsJson(rawStats)
+                    }
                 }
-                delay(700L)
+                delay(2500L)
             }
         }
         return null

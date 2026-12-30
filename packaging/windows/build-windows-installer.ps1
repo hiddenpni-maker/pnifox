@@ -80,7 +80,17 @@ $outReleaseDir = Join-Path $repoRoot "release-windows"
 New-Item -ItemType Directory -Force -Path $outReleaseDir | Out-Null
 $portableZip = Join-Path $outReleaseDir "pnifox-windows-x64-portable.zip"
 if (Test-Path $portableZip) { Remove-Item $portableZip -Force }
-Compress-Archive -Path $appDir -DestinationPath $portableZip -CompressionLevel Optimal -Force
+$sevenZip = Get-Command "7z.exe" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue
+if (-not $sevenZip -and (Test-Path "C:\Program Files\7-Zip\7z.exe")) { $sevenZip = "C:\Program Files\7-Zip\7z.exe" }
+if ($sevenZip) {
+    Write-Host "Compressing portable zip with 7-Zip (-mx=9)..."
+    & $sevenZip a -tzip -mx=9 -mmt=on "$portableZip" "$appDir" | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        throw "7-Zip failed creating portable zip (exit code $LASTEXITCODE)"
+    }
+} else {
+    Compress-Archive -Path $appDir -DestinationPath $portableZip -CompressionLevel Optimal -Force
+}
 
 # 3. Compile custom Cyber-Fox Inno Setup installer with Launch button alongside Finish
 $isccCandidates = @(

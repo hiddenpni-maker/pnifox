@@ -27,9 +27,9 @@ type STUNPreambleConfig struct {
 func DefaultSTUNPreambleConfig() STUNPreambleConfig {
 	return STUNPreambleConfig{
 		Enabled:     true,
-		PacketCount: 3,
+		PacketCount: 2,
 		Interval:    8 * time.Millisecond,
-		RewarmIdle:  45 * time.Second,
+		RewarmIdle:  120 * time.Second,
 	}
 }
 

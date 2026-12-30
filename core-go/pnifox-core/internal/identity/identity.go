@@ -179,11 +179,11 @@ func effectiveEnrollFragmentConfig(cfg antidpi.FragmentConfig) antidpi.FragmentC
 	out := cfg
 	out.Enabled = true
 	out.TLSRecordSplit = true
-	if out.MinBytes <= 0 || out.MinBytes > 12 {
-		out.MinBytes = 8
+	if out.MinBytes <= 0 || out.MinBytes > 32 {
+		out.MinBytes = 24
 	}
-	if out.MaxBytes < out.MinBytes || out.MaxBytes > 24 {
-		out.MaxBytes = 20
+	if out.MaxBytes < out.MinBytes || out.MaxBytes > 64 {
+		out.MaxBytes = 48
 	}
 	if out.DelayMin <= 0 || out.DelayMin > 5*time.Millisecond {
 		out.DelayMin = 2 * time.Millisecond
@@ -240,54 +240,71 @@ func dialCloudflareAPITLS(ctx context.Context, network, addr string, fragCfg ant
 		conn net.Conn
 		err  error
 	}
-	ch := make(chan res, len(attempts))
-	for _, a := range attempts {
-		att := a
-		go func() {
-			d := &net.Dialer{Timeout: 5 * time.Second}
-			rawConn, dialErr := d.DialContext(raceCtx, "tcp", att.target)
-			if dialErr != nil {
-				ch <- res{err: dialErr}
-				return
-			}
-			wrapped := rawConn
-			if att.fragment {
-				wrapped = antidpi.WrapFragmentConn(rawConn, effFrag)
-			}
-			tlsConn := tls.Client(wrapped, &tls.Config{
-				ServerName: cleanHost,
-				MinVersion: tls.VersionTLS12,
-				NextProtos: []string{"http/1.1"},
-			})
-			if hsErr := tlsConn.HandshakeContext(raceCtx); hsErr != nil {
-				_ = tlsConn.Close()
-				ch <- res{err: hsErr}
-				return
-			}
-			ch <- res{conn: tlsConn}
-		}()
+	batchSize := 4
+	if !isCloudflareAPI || batchSize > len(attempts) {
+		batchSize = len(attempts)
 	}
-
 	var lastErr error
-	for i := 0; i < len(attempts); i++ {
-		r := <-ch
-		if r.err == nil && r.conn != nil {
-			cancel()
-			remaining := len(attempts) - 1 - i
-			if remaining > 0 {
-				go func(rem int) {
-					for j := 0; j < rem; j++ {
-						if extra := <-ch; extra.conn != nil {
-							_ = extra.conn.Close()
+	for start := 0; start < len(attempts); start += batchSize {
+		if raceCtx.Err() != nil {
+			break
+		}
+		end := start + batchSize
+		if end > len(attempts) {
+			end = len(attempts)
+		}
+		batch := attempts[start:end]
+		ch := make(chan res, len(batch))
+		batchCtx, batchCancel := context.WithTimeout(raceCtx, 4*time.Second)
+		for _, a := range batch {
+			att := a
+			go func() {
+				d := &net.Dialer{Timeout: 4 * time.Second}
+				rawConn, dialErr := d.DialContext(batchCtx, "tcp", att.target)
+				if dialErr != nil {
+					ch <- res{err: dialErr}
+					return
+				}
+				wrapped := rawConn
+				if att.fragment {
+					wrapped = antidpi.WrapFragmentConn(rawConn, effFrag)
+				}
+				tlsConn := tls.Client(wrapped, &tls.Config{
+					ServerName:       cleanHost,
+					MinVersion:       tls.VersionTLS12,
+					NextProtos:       []string{"http/1.1"},
+					CurvePreferences: []tls.CurveID{tls.CurveP256, tls.X25519},
+				})
+				if hsErr := tlsConn.HandshakeContext(batchCtx); hsErr != nil {
+					_ = tlsConn.Close()
+					ch <- res{err: hsErr}
+					return
+				}
+				ch <- res{conn: tlsConn}
+			}()
+		}
+		for i := 0; i < len(batch); i++ {
+			r := <-ch
+			if r.err == nil && r.conn != nil {
+				batchCancel()
+				cancel()
+				remaining := len(batch) - 1 - i
+				if remaining > 0 {
+					go func(rem int) {
+						for j := 0; j < rem; j++ {
+							if extra := <-ch; extra.conn != nil {
+								_ = extra.conn.Close()
+							}
 						}
-					}
-				}(remaining)
+					}(remaining)
+				}
+				return r.conn, nil
 			}
-			return r.conn, nil
+			if r.err != nil {
+				lastErr = r.err
+			}
 		}
-		if r.err != nil {
-			lastErr = r.err
-		}
+		batchCancel()
 	}
 	if lastErr == nil {
 		lastErr = errors.New("all Cloudflare API TLS targets failed")

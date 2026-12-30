@@ -29,7 +29,7 @@ import (
 )
 
 const bridgeVersion = "1.0.4"
-const defaultDirectPoolSize = 5
+const defaultDirectPoolSize = 3
 
 type relaySummary struct {
 	ID          string `json:"id"`
@@ -932,8 +932,8 @@ func buildXrayConfigPool(targets []xrayTarget, socksPort, httpPort int) ([]byte,
 		cfg["observatory"] = map[string]any{
 			"subjectSelector":   []string{"openrung-out-"},
 			"probeURL":          "https://www.gstatic.com/generate_204",
-			"probeInterval":     "12s",
-			"enableConcurrency": true,
+			"probeInterval":     "90s",
+			"enableConcurrency": false,
 		}
 	}
 	return json.MarshalIndent(cfg, "", "  ")

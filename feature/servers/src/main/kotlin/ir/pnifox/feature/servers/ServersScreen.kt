@@ -338,7 +338,7 @@ fun ServersRoute(
                         ) {
                             Icon(Icons.Rounded.Link, null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr("Subscription", "اشتراک"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                            Text(tr("Subscription", "اشتراک"), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
                         OutlinedButton(
                             onClick = viewModel::refreshAllSubscriptions,
@@ -349,7 +349,7 @@ fun ServersRoute(
                         ) {
                             Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr("Sync Subs", "بروزرسانی"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                            Text(tr("Sync Subs", "بروزرسانی"), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
                         OutlinedButton(
                             onClick = {
@@ -366,7 +366,7 @@ fun ServersRoute(
                         ) {
                             Icon(Icons.Rounded.QrCode2, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr("Backup", "بکاپ"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                            Text(tr("Backup", "بکاپ"), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
                     }
                     Spacer(Modifier.height(8.dp))
@@ -404,7 +404,7 @@ fun ServersRoute(
                         ) {
                             Icon(Icons.Rounded.SwapVert, null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr("Sort Fastest", "مرتب‌سازی سریع"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                            Text(tr("Sort Fastest", "مرتب‌سازی سریع"), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
                         OutlinedButton(
                             onClick = viewModel::removeDeadProfiles,
@@ -415,7 +415,7 @@ fun ServersRoute(
                         ) {
                             Icon(Icons.Rounded.CleaningServices, null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr("Remove Dead", "حذف خراب‌ها"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                            Text(tr("Remove Dead", "حذف خراب‌ها"), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
                     }
                     Spacer(Modifier.height(8.dp))

@@ -1866,10 +1866,15 @@ class WindowsVpnController(
                 .url("http://127.0.0.1:$clashPort/traffic")
                 .header("Authorization", "Bearer $clashSecret")
                 .build()
-            while (isActive) {
+            var backoffMs = 1200L
+            while (isActive && (gatewayProcess?.isAlive != false)) {
+                var ok = false
                 runCatching {
                     trafficStreamClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@use
                         val source = resp.body?.source() ?: return@use
+                        ok = true
+                        backoffMs = 1200L
                         while (isActive && !source.exhausted()) {
                             val line = source.readUtf8Line() ?: break
                             val obj = json.parseToJsonElement(line) as? JsonObject ?: continue
@@ -1883,7 +1888,10 @@ class WindowsVpnController(
                         }
                     }
                 }
-                delay(1200L)
+                if (!ok) {
+                    backoffMs = (backoffMs * 2L).coerceAtMost(10_000L)
+                }
+                delay(backoffMs)
             }
         }
     }
@@ -2229,7 +2237,7 @@ class WindowsVpnController(
             var probeTickCounter = 0
 
             while (isActive && !userRequestedDisconnect) {
-                delay(4000L)
+                delay(8000L)
                 if (userRequestedDisconnect) break
                 val settings = store.stateFlow.value.appSettings
                 if (!settings.autoReconnectOnNetworkChange) continue
@@ -2292,9 +2300,9 @@ class WindowsVpnController(
                     return@launch
                 }
 
-                // Periodic light check (~60s) only when idle; never interrupt active downloads/streams
+                // Periodic light check (~180s) only when idle; never interrupt active downloads/streams
                 probeTickCounter++
-                if (probeTickCounter >= 15 && state is TunnelState.Connected) {
+                if (probeTickCounter >= 23 && state is TunnelState.Connected) {
                     probeTickCounter = 0
                     if (_rxSpeedBps.value > 512L || _txSpeedBps.value > 512L) {
                         consecutiveProbesFailed = 0

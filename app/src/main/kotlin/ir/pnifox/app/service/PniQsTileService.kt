@@ -19,6 +19,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -41,29 +42,41 @@ class PniQsTileService : TileService() {
             combine(
                 vpnController.tunnelState,
                 preferencesRepository.appSettingsFlow,
-            ) { state, settings -> state to settings }.collect { (state, settings) ->
-                val tile = qsTile ?: return@collect
+            ) { state, settings ->
                 val isFa = settings.language == AppLanguage.PERSIAN
-                when (state) {
-                    is TunnelState.Connected -> {
+                val activeSec = when (state) {
+                    is TunnelState.Connected -> state.section
+                    is TunnelState.Connecting -> state.section
+                    else -> settings.activeSection
+                }
+                val kind = when (state) {
+                    is TunnelState.Connected -> 2
+                    is TunnelState.Connecting -> 1
+                    else -> 0
+                }
+                Triple(kind, activeSec, isFa)
+            }.distinctUntilChanged().collect { (kind, sec, isFa) ->
+                val tile = qsTile ?: return@collect
+                when (kind) {
+                    2 -> {
                         tile.state = Tile.STATE_ACTIVE
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            val sec = PnifoxSectionWidgetProvider.sectionTitle(state.section, isFa)
-                            tile.subtitle = if (isFa) "متصل • $sec" else "Connected • $sec"
+                            val title = PnifoxSectionWidgetProvider.sectionTitle(sec, isFa)
+                            tile.subtitle = if (isFa) "متصل • $title" else "Connected • $title"
                         }
                     }
-                    is TunnelState.Connecting -> {
+                    1 -> {
                         tile.state = Tile.STATE_ACTIVE
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            val sec = PnifoxSectionWidgetProvider.sectionTitle(state.section, isFa)
-                            tile.subtitle = if (isFa) "اتصال • $sec" else "Connecting • $sec"
+                            val title = PnifoxSectionWidgetProvider.sectionTitle(sec, isFa)
+                            tile.subtitle = if (isFa) "اتصال • $title" else "Connecting • $title"
                         }
                     }
                     else -> {
                         tile.state = Tile.STATE_INACTIVE
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            val sec = PnifoxSectionWidgetProvider.sectionTitle(settings.activeSection, isFa)
-                            tile.subtitle = if (isFa) "خاموش • $sec" else "Off • $sec"
+                            val title = PnifoxSectionWidgetProvider.sectionTitle(sec, isFa)
+                            tile.subtitle = if (isFa) "خاموش • $title" else "Off • $title"
                         }
                     }
                 }

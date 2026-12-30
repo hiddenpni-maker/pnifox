@@ -113,6 +113,8 @@ class PniVpnService : VpnService() {
     @Volatile private var notifConnectedAtMs = 0L
     @Volatile private var notifIsFa = false
     @Volatile private var notifLatestPingMs: Int? = null
+    @Volatile private var lastNotifCompact = ""
+    @Volatile private var lastNotifBig = ""
     @Volatile private var reconnectAttemptCount = 0
     @Volatile private var deadDataPlaneRetryCount = 0
 
@@ -129,8 +131,6 @@ class PniVpnService : VpnService() {
             val isActiveOrWaiting = state is TunnelState.Connected || state is TunnelState.Error
             if ((hadPhysicalNetworkLoss || !prevOnline) && isActiveOrWaiting) {
                 hadPhysicalNetworkLoss = false
-                reconnectAttemptCount = 0
-                deadDataPlaneRetryCount = 0
                 if (::logs.isInitialized) {
                     logs.append("VpnService", LogLevel.INFO, "Underlying internet restored/switched — scheduling automatic tunnel refresh...")
                 }
@@ -847,9 +847,10 @@ class PniVpnService : VpnService() {
             return
         }
         reconnectAttemptCount++
+        val expDelayMs = (delayMs * (1L shl (reconnectAttemptCount - 1).coerceAtMost(4))).coerceAtMost(60_000L)
         reconnectJob?.cancel()
         reconnectJob = serviceScope.launch {
-            delay(delayMs)
+            delay(expDelayMs)
             if (userRequestedStop || !autoReconnectEnabled) return@launch
             if (!hasPhysicalInternet) {
                 logs.append("Watchdog", LogLevel.INFO, "Auto-reconnect paused until internet returns ($reason).")
@@ -1103,9 +1104,16 @@ class PniVpnService : VpnService() {
         val batcher = TrafficTelemetryBatcher()
         statsBatcher = batcher
         statsJob = serviceScope.launch {
+            var idleDaemonTick = 0
             try {
                 while (isActive && !userRequestedStop) {
                     delay(1500L)
+                    val screenOffPaused = pauseOnScreenOff && !isScreenInteractive
+                    if (screenOffPaused) {
+                        idleDaemonTick++
+                        if (idleDaemonTick < 4) continue
+                        idleDaemonTick = 0
+                    }
                     if (!processManager.isPrimaryDaemonAlive() && !userRequestedStop) {
                         val deadWho = processManager.describeDeadDaemon()
                         if (autoReconnectEnabled) {
@@ -1123,7 +1131,7 @@ class PniVpnService : VpnService() {
                         }
                         break
                     }
-                    if (pauseOnScreenOff && !isScreenInteractive) continue
+                    if (screenOffPaused) continue
                     val curUidRx = android.net.TrafficStats.getUidRxBytes(myUid).coerceAtLeast(0L)
                     val curUidTx = android.net.TrafficStats.getUidTxBytes(myUid).coerceAtLeast(0L)
                     val uidRxDelta = (curUidRx - lastUidRx).coerceAtLeast(0L)
@@ -1199,7 +1207,6 @@ class PniVpnService : VpnService() {
         val ulStr = TrafficFormatters.formatSpeedBps(txBps)
         val totalDown = TrafficFormatters.formatBytes(vpnStateHolder.sessionRxBytes.value)
         val totalUp = TrafficFormatters.formatBytes(vpnStateHolder.sessionTxBytes.value)
-        val duration = TrafficFormatters.formatElapsed(System.currentTimeMillis() - notifConnectedAtMs)
         val pingSuffix = notifLatestPingMs?.let { " • ${it}ms" }.orEmpty()
 
         val title = if (notifIsFa) {
@@ -1208,7 +1215,10 @@ class PniVpnService : VpnService() {
             "pnifox • Connected ($notifEngineLabel)$notifRegionBadge"
         }
         val compactText = "↓ $dlStr  ↑ $ulStr$pingSuffix"
-        val bigText = "$compactText\n↓ $totalDown  ↑ $totalUp • $duration • $notifEndpoint"
+        val bigText = "$compactText\n↓ $totalDown  ↑ $totalUp • $notifEndpoint"
+        if (!force && compactText == lastNotifCompact && bigText == lastNotifBig) return
+        lastNotifCompact = compactText
+        lastNotifBig = bigText
         updateForegroundNotification(
             title = title,
             contentText = compactText,
@@ -1253,6 +1263,8 @@ class PniVpnService : VpnService() {
                     .setOnlyAlertOnce(true)
                     .setSilent(true)
                     .setShowWhen(true)
+                    .setWhen(if (notifConnectedAtMs > 0L) notifConnectedAtMs else System.currentTimeMillis())
+                    .setUsesChronometer(notifConnectedAtMs > 0L)
                     .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                     .addAction(0, getString(R.string.pnifox_action_disconnect), stopPending)
 

@@ -31,9 +31,14 @@ class PnifoxApplication : Application() {
         installCrashRecorder()
         initGoSeqContext()
         appScope.launch {
-            vpnController.tunnelState.collect { state ->
-                PnifoxSectionWidgetProvider.refreshAllWidgets(this@PnifoxApplication, state)
-            }
+            vpnController.tunnelState
+                .distinctUntilChanged { old, new ->
+                    old::class == new::class &&
+                        PnifoxSectionWidgetProvider.widgetSectionKey(old) == PnifoxSectionWidgetProvider.widgetSectionKey(new)
+                }
+                .collect { state ->
+                    PnifoxSectionWidgetProvider.refreshAllWidgets(this@PnifoxApplication, state)
+                }
         }
         appScope.launch {
             preferencesRepository.appSettingsFlow

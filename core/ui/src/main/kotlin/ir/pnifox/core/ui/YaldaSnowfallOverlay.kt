@@ -61,7 +61,7 @@ fun YaldaSnowfallOverlay(
 
     LaunchedEffect(Unit) {
         while (true) {
-            delay(60_000L)
+            delay(15 * 60_000L)
             isActiveWindow = YaldaSeasonWindow.isYaldaActive()
         }
     }
@@ -112,6 +112,7 @@ fun YaldaSnowfallOverlay(
 
     var elapsedSec by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(shouldRender) {
+        if (!shouldRender) return@LaunchedEffect
         var lastNanos = 0L
         while (true) {
             withFrameNanos { frameNanos ->

@@ -85,6 +85,9 @@ fun RegionPickerSheet(
                     text = tr("Select Exit Region", "انتخاب کشور و ریجن اتصال"),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
                 )
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Rounded.Close, contentDescription = tr("Close", "بستن"))
@@ -150,7 +153,7 @@ fun RegionPickerSheet(
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     },
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
@@ -192,8 +195,8 @@ fun PnifoxUserGuideSheet(
                     text = tr("Simple Guide: Modes & Usage", "راهنمای ساده استفاده و انتخاب حالت"),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 IconButton(onClick = onDismiss) {

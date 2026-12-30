@@ -69,9 +69,10 @@ fun DesktopFoxEyePrivacyToggle(
 ) {
     var blinking by remember { mutableStateOf(false) }
 
-    LaunchedEffect(revealed) {
+    val isWindowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(revealed, isWindowFocused) {
         blinking = false
-        while (revealed) {
+        while (revealed && isWindowFocused) {
             delay(4_200L)
             blinking = true
             delay(130L)

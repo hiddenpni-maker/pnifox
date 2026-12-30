@@ -56,6 +56,7 @@ class LocalDpiDesyncServer(
     private val txBytes = AtomicLong(0L)
     private var serverSocket: ServerSocket? = null
     private var scope: CoroutineScope? = null
+    private val activeSockets = ConcurrentHashMap.newKeySet<Socket>()
 
     private data class CachedResolution(val address: InetAddress, val expiresAtMs: Long)
     private val dnsCache = ConcurrentHashMap<String, CachedResolution>()
@@ -135,6 +136,8 @@ class LocalDpiDesyncServer(
         if (!running.getAndSet(false)) return
         runCatching { serverSocket?.close() }
         serverSocket = null
+        activeSockets.forEach { sock -> runCatching { sock.close() } }
+        activeSockets.clear()
         runCatching { scope?.cancel() }
         scope = null
         runCatching {
@@ -212,6 +215,7 @@ class LocalDpiDesyncServer(
 
             val remote = Socket()
             upstream = remote
+            activeSockets.add(remote)
             protectTcpSocket?.invoke(remote)
             remote.tcpNoDelay = true
             remote.soTimeout = 30_000

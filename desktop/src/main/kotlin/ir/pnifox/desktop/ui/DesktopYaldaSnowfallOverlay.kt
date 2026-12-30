@@ -52,12 +52,13 @@ private data class DesktopYaldaParticle(
 fun DesktopYaldaSnowfallOverlay(
     modifier: Modifier = Modifier,
     particleCount: Int = 56,
+    animate: Boolean = true,
 ) {
     var isActiveWindow by remember { mutableStateOf(YaldaSeasonWindow.isYaldaActive()) }
 
     LaunchedEffect(Unit) {
         while (true) {
-            delay(60_000L)
+            delay(15 * 60_000L)
             isActiveWindow = YaldaSeasonWindow.isYaldaActive()
         }
     }
@@ -104,8 +105,10 @@ fun DesktopYaldaSnowfallOverlay(
         }
     }
 
+    val isWindowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
     var elapsedSec by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(isActiveWindow) {
+    LaunchedEffect(isActiveWindow, animate, isWindowFocused) {
+        if (!isActiveWindow || !animate || !isWindowFocused) return@LaunchedEffect
         var lastNanos = 0L
         while (true) {
             withFrameNanos { frameNanos ->

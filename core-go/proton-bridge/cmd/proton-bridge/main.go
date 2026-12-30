@@ -397,7 +397,7 @@ func buildSingBoxWireGuardConfigWithSchema(srv cachedServer, privKey, peerAddr s
 		}
 	}
 	cfg := map[string]any{
-		"log": map[string]any{"level": "debug"},
+		"log": map[string]any{"level": "warn"},
 		"dns": map[string]any{
 			"servers":  []map[string]any{dnsServer},
 			"strategy": "ipv4_only",
@@ -613,7 +613,7 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 					continue
 				}
 				stallFor := time.Since(time.Unix(0, lastRxNano.Load()))
-				if stallFor >= 10*time.Second {
+				if stallFor >= 20*time.Second {
 					fmt.Fprintf(os.Stderr, "[stealth-watchdog] %s rx stalled (%d tx with no rx for %v), reconnecting\n", target, pending, stallFor.Round(time.Millisecond))
 					txSinceRx.Store(0)
 					lastRxNano.Store(time.Now().UnixNano())
@@ -705,10 +705,10 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 					return
 				case <-time.After(rxBackoff):
 				}
-				if rxBackoff < 5*time.Second {
+				if rxBackoff < 30*time.Second {
 					rxBackoff *= 2
-					if rxBackoff > 5*time.Second {
-						rxBackoff = 5 * time.Second
+					if rxBackoff > 30*time.Second {
+						rxBackoff = 30 * time.Second
 					}
 				}
 				if rerr := reconnect(c); rerr == nil {
@@ -773,7 +773,7 @@ func buildSingBoxWarpWGConfig(srv cachedServer, privKeyB64 string, warpSocksPort
 		}
 	}
 	cfg := map[string]any{
-		"log": map[string]any{"level": "debug"},
+		"log": map[string]any{"level": "warn"},
 		"dns": map[string]any{
 			"servers":  []any{dnsServer},
 			"strategy": "ipv4_only",
@@ -1098,8 +1098,8 @@ func main() {
 			cancel    context.CancelFunc
 			err       error
 		}
-		// Avoid flooding an upstream SOCKS5 relay (OpenRung) with 25 simultaneous TLS dials.
-		if strings.TrimSpace(*dialProxy) != "" && len(candidates) > 6 {
+		// Cap parallel Stealth TLS handshake races to 6 in all modes to avoid flooding upstream/ISP DPI.
+		if len(candidates) > 6 {
 			candidates = candidates[:6]
 		}
 		resCh := make(chan raceRes, len(candidates))

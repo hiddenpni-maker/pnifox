@@ -32,11 +32,10 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:singleLine="true"
             android:text="PNIFOX"
             android:textColor="#FFFFFFFF"
-            android:textDirection="firstStrong"
-            android:textSize="12sp"
+            android:textDirection="locale"
+            android:textSize="11.5sp"
             android:textStyle="bold" />
 
         <TextView
@@ -45,12 +44,11 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="1dp"
             android:ellipsize="end"
-            android:maxLines="1"
-            android:singleLine="true"
+            android:maxLines="2"
             android:text="@string/widget_status_off_connect"
             android:textColor="#FFB8C4D9"
-            android:textDirection="firstStrong"
-            android:textSize="10.5sp" />
+            android:textDirection="locale"
+            android:textSize="10sp" />
     </LinearLayout>
 
     <ImageView

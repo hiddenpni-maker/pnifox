@@ -187,8 +187,8 @@ fun DnsRoute(
                         text = tr("DNS Tunnel & Resolver", "تونل و تغییر DNS"),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
+                        modifier = Modifier.weight(1f).padding(end = 6.dp),
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Surface(
@@ -826,41 +826,59 @@ fun DnsRoute(
                                     color = MaterialTheme.colorScheme.surfaceVariant,
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        Column(modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
-                                            Text("${res.label} (${res.ip})", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-                                            Text(
-                                                text = if (isFa) res.statusNoteFa else res.statusNoteEn,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = statusColor,
-                                                maxLines = 2,
-                                            )
-                                        }
-                                        if (res.isReachable) {
-                                            Text("${res.latencyMs}ms", style = MaterialTheme.typography.labelMedium, color = statusColor, fontWeight = FontWeight.Bold)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+                                                Text(
+                                                    "${res.label} (${res.ip})",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    text = if (isFa) res.statusNoteFa else res.statusNoteEn,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = statusColor,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                            if (res.isReachable) {
+                                                Spacer(Modifier.width(8.dp))
+                                                Text("${res.latencyMs}ms", style = MaterialTheme.typography.labelMedium, color = statusColor, fontWeight = FontWeight.Bold)
+                                            }
                                         }
                                         if (res.isReachable && !res.isPoisoned) {
-                                            Spacer(Modifier.width(6.dp))
                                             val rowProto = when {
                                                 res.ip.startsWith("https://", ignoreCase = true) -> DnsScanProtocol.DOH_HTTPS
                                                 res.ip.startsWith("tls://", ignoreCase = true) || res.ip.endsWith(":853") -> DnsScanProtocol.DOT_853
                                                 else -> DnsScanProtocol.UDP_53
                                             }
-                                            OutlinedButton(
-                                                onClick = { viewModel.applyScannedDnsIp(res.ip, protocol = rowProto, asSecondary = false) },
-                                                shape = RoundedCornerShape(8.dp),
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                             ) {
-                                                Text(tr("1st", "اول"), style = MaterialTheme.typography.labelSmall)
-                                            }
-                                            Spacer(Modifier.width(4.dp))
-                                            OutlinedButton(
-                                                onClick = { viewModel.applyScannedDnsIp(res.ip, protocol = rowProto, asSecondary = true) },
-                                                shape = RoundedCornerShape(8.dp),
-                                            ) {
-                                                Text(tr("2nd", "دوم"), style = MaterialTheme.typography.labelSmall)
+                                                OutlinedButton(
+                                                    onClick = { viewModel.applyScannedDnsIp(res.ip, protocol = rowProto, asSecondary = false) },
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    modifier = Modifier.weight(1f),
+                                                ) {
+                                                    Text(tr("Set 1st", "ثبت اول"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
+                                                OutlinedButton(
+                                                    onClick = { viewModel.applyScannedDnsIp(res.ip, protocol = rowProto, asSecondary = true) },
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    modifier = Modifier.weight(1f),
+                                                ) {
+                                                    Text(tr("Set 2nd", "ثبت دوم"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
                                             }
                                         }
                                     }

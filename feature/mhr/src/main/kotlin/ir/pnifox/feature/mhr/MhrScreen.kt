@@ -160,6 +160,7 @@ fun MhrRoute(
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
                             PnifoxBadgePill(text = "v${state.mhrVersion}")
                         }
@@ -477,7 +478,12 @@ fun MhrRoute(
                                 Icon(Icons.Rounded.AutoFixHigh, null, modifier = Modifier.size(16.dp))
                             }
                             Spacer(Modifier.width(6.dp))
-                            Text(tr("Auto-detect IP", "تشخیص خودکار IP"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                tr("Auto-detect IP", "تشخیص خودکار IP"),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            )
                         }
 
                         Button(
@@ -494,8 +500,9 @@ fun MhrRoute(
                             Text(
                                 if (state.caStatus.isTrustedInstalled) tr("CA Trusted ✓", "گواهی نصب است ✓")
                                 else tr("MITM CA Cert", "نصب گواهی CA"),
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             )
                         }
                     }
@@ -563,34 +570,45 @@ fun MhrRoute(
                                     color = MaterialTheme.colorScheme.surfaceVariant,
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
                                     ) {
-                                        Text(
-                                            text = sni,
-                                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                            modifier = Modifier.weight(1f),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        if (res != null) {
-                                            PnifoxBadgePill(
-                                                text = if (res.ok) "${res.latencyMs}ms" else "Fail",
-                                                containerColor = if (res.ok) Color(0xFF10B981).copy(alpha = 0.16f) else MaterialTheme.colorScheme.error.copy(alpha = 0.16f),
-                                                contentColor = if (res.ok) Color(0xFF10B981) else MaterialTheme.colorScheme.error,
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = sni,
+                                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                                modifier = Modifier.weight(1f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
-                                            Spacer(Modifier.width(4.dp))
+                                            if (res != null) {
+                                                Spacer(Modifier.width(6.dp))
+                                                PnifoxBadgePill(
+                                                    text = if (res.ok) "${res.latencyMs}ms" else "Fail",
+                                                    containerColor = if (res.ok) Color(0xFF10B981).copy(alpha = 0.16f) else MaterialTheme.colorScheme.error.copy(alpha = 0.16f),
+                                                    contentColor = if (res.ok) Color(0xFF10B981) else MaterialTheme.colorScheme.error,
+                                                )
+                                            }
                                         }
-                                        TextButton(onClick = { viewModel.setFrontDomain(sni) }) {
-                                            Text(tr("Use", "انتخاب"), style = MaterialTheme.typography.labelSmall)
-                                        }
-                                        IconButton(onClick = { viewModel.testSingleSni(sni) }, enabled = state.testingSniHost == null) {
-                                            if (testingThis) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                            else Icon(Icons.Rounded.Speed, null, modifier = Modifier.size(16.dp))
-                                        }
-                                        IconButton(onClick = { viewModel.removeSniHost(sni) }) {
-                                            Icon(Icons.Rounded.DeleteOutline, null, modifier = Modifier.size(16.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.End,
+                                        ) {
+                                            TextButton(onClick = { viewModel.setFrontDomain(sni) }) {
+                                                Text(tr("Use", "انتخاب"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                            }
+                                            IconButton(onClick = { viewModel.testSingleSni(sni) }, enabled = state.testingSniHost == null) {
+                                                if (testingThis) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                                else Icon(Icons.Rounded.Speed, null, modifier = Modifier.size(16.dp))
+                                            }
+                                            IconButton(onClick = { viewModel.removeSniHost(sni) }) {
+                                                Icon(Icons.Rounded.DeleteOutline, null, modifier = Modifier.size(16.dp))
+                                            }
                                         }
                                     }
                                 }
@@ -754,8 +772,9 @@ fun MhrRoute(
                                 ) {
                                     Text(
                                         tr("script.google.com", "باز کردن گوگل اسکریپت"),
-                                        maxLines = 1,
+                                        maxLines = 2,
                                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                     )
                                 }
                             }

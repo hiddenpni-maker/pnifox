@@ -88,7 +88,7 @@ fun PnifoxConnectButton(
             label = "ringSpin",
         )
         waveExpandState = remember { mutableFloatStateOf(0f) }
-    } else {
+    } else if (isConnected) {
         val transition = rememberInfiniteTransition(label = "spatialOrbWave")
         spinAngleState = remember { mutableFloatStateOf(0f) }
         waveExpandState = transition.animateFloat(
@@ -100,6 +100,9 @@ fun PnifoxConnectButton(
             ),
             label = "waveExpand",
         )
+    } else {
+        spinAngleState = remember { mutableFloatStateOf(0f) }
+        waveExpandState = remember { mutableFloatStateOf(0f) }
     }
 
     val stateLabel = when {

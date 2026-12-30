@@ -27,7 +27,7 @@ class WindowsStore(
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
-        prettyPrint = true
+        prettyPrint = false
         encodeDefaults = true
     }
 
@@ -135,11 +135,31 @@ class WindowsStore(
         }
     }
 
+    private val writeDirty = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val scheduledWrite = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun scheduleAsyncWrite() {
+        writeDirty.set(true)
+        if (scheduledWrite.compareAndSet(false, true)) {
+            DesktopWriteScheduler.executor.schedule(
+                {
+                    scheduledWrite.set(false)
+                    if (writeDirty.getAndSet(false)) {
+                        val snapshot = synchronized(lock) { _stateFlow.value }
+                        writeStateAtomically(snapshot)
+                    }
+                },
+                350L,
+                java.util.concurrent.TimeUnit.MILLISECONDS,
+            )
+        }
+    }
+
     fun update(transform: (DesktopPersistedState) -> DesktopPersistedState): DesktopPersistedState {
         synchronized(lock) {
             val updated = transform(_stateFlow.value)
             _stateFlow.value = updated
-            writeStateAtomically(updated)
+            scheduleAsyncWrite()
             return updated
         }
     }
@@ -224,6 +244,7 @@ class WindowsStore(
     }
 
     private var pendingTrafficBytes = 0L
+    private var lastTrafficFlushMs = System.currentTimeMillis()
 
     fun recordTrafficDelta(rxDelta: Long, txDelta: Long, flushNow: Boolean = false) {
         if (rxDelta <= 0L && txDelta <= 0L && !flushNow) return
@@ -235,8 +256,13 @@ class WindowsStore(
             )
             _stateFlow.value = updated
             pendingTrafficBytes += (rxDelta.coerceAtLeast(0L) + txDelta.coerceAtLeast(0L))
-            if (flushNow || pendingTrafficBytes >= 65_536L) {
+            val now = System.currentTimeMillis()
+            val shouldFlush = flushNow ||
+                pendingTrafficBytes >= 5L * 1024L * 1024L ||
+                (pendingTrafficBytes > 0L && (now - lastTrafficFlushMs) >= 60_000L)
+            if (shouldFlush) {
                 pendingTrafficBytes = 0L
+                lastTrafficFlushMs = now
                 writeStateAtomically(updated)
             }
         }
@@ -245,9 +271,19 @@ class WindowsStore(
     fun flushState() {
         synchronized(lock) {
             pendingTrafficBytes = 0L
+            writeDirty.set(false)
+            lastTrafficFlushMs = System.currentTimeMillis()
             writeStateAtomically(_stateFlow.value)
         }
     }
+}
+
+private object DesktopWriteScheduler {
+    val executor: java.util.concurrent.ScheduledExecutorService =
+        java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(r, "pnifox-desktop-store-writer").apply { isDaemon = true }
+        }
+}
 
     fun resetDefaults() = update { cur ->
         DesktopPersistedState(

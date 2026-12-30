@@ -199,19 +199,20 @@ private fun TelemetryMetricTile(
             Surface(
                 shape = CircleShape,
                 color = tint.copy(alpha = 0.16f),
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(20.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(icon, null, tint = tint, modifier = Modifier.size(13.dp))
+                    Icon(icon, null, tint = tint, modifier = Modifier.size(12.dp))
                 }
             }
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(5.dp))
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
         }
         Spacer(Modifier.height(8.dp))
@@ -419,6 +420,9 @@ fun CoreLogsModalSheet(
                     text = tr("Core & Execution Logs", "لاگ کامل هسته و عیب‌یابی"),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
                 )
                 Row {
                     TextButton(onClick = onCopy) { Text(tr("Copy", "کپی")) }

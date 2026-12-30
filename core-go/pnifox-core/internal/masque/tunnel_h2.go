@@ -574,7 +574,7 @@ func (t *TunnelH2) rxLoop(ctx context.Context) {
 }
 
 func (t *TunnelH2) keepaliveLoop(ctx context.Context) {
-	ticker := time.NewTicker(20 * time.Second)
+	ticker := time.NewTicker(45 * time.Second)
 	defer ticker.Stop()
 	var pingData [8]byte
 	for {

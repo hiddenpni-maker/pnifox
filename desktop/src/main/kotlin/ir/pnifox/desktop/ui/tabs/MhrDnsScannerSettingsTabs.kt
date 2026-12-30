@@ -2405,8 +2405,9 @@ fun FirefoxVpnDesktopTab(
     androidx.compose.runtime.LaunchedEffect(Unit) {
         holder.initFirefoxPanel()
     }
-    androidx.compose.runtime.LaunchedEffect(isConnected) {
-        while (isConnected) {
+    val isWindowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    androidx.compose.runtime.LaunchedEffect(isConnected, isWindowFocused) {
+        while (isConnected && isWindowFocused) {
             kotlinx.coroutines.delay(25_000L)
             holder.refreshFirefoxQuotaAndStatus()
         }

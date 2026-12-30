@@ -394,6 +394,9 @@ fun OpenRungRoute(viewModel: OpenRungViewModel = hiltViewModel()) {
                                 text = tr("Signed Relay Explorer", "لیست رله‌های امضاشده"),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp),
                             )
                             OutlinedButton(
                                 onClick = { viewModel.probeRelays() },
@@ -420,6 +423,9 @@ fun OpenRungRoute(viewModel: OpenRungViewModel = hiltViewModel()) {
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
                                 )
                                 OutlinedButton(onClick = { viewModel.updateApp { it.copy(openRungRelayId = "") } }) {
                                     Text(tr("Reset Auto", "بازگشت به خودکار"))

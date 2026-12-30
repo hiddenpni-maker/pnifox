@@ -420,6 +420,7 @@ fun ProtonRoute(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Row(
+                                modifier = Modifier.weight(1f).padding(end = 8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -428,6 +429,8 @@ fun ProtonRoute(
                                     text = tr("Step-by-Step Setup Guide", "راهنمای مرحله‌به‌مرحله راه‌اندازی"),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             OutlinedButton(onClick = { showGuide = !showGuide }) {
@@ -484,6 +487,7 @@ fun ProtonRoute(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Row(
+                                modifier = Modifier.weight(1f).padding(end = 8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -492,6 +496,8 @@ fun ProtonRoute(
                                     text = tr("Proton Free Account", "اکانت رایگان Proton"),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             if (state.accountStatus.loggedIn) {
@@ -535,24 +541,25 @@ fun ProtonRoute(
                                 }
                             }
                         } else {
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                 OutlinedTextField(
                                     value = username,
                                     onValueChange = { username = it },
-                                    label = { Text(tr("Proton Username or Email", "نام کاربری یا ایمیل پروتون"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    label = { Text(tr("Proton Username or Email", "نام کاربری یا ایمیل پروتون"), maxLines = 2, overflow = TextOverflow.Ellipsis) },
                                     placeholder = { Text("username@proton.me") },
                                     leadingIcon = { Icon(Icons.Rounded.Person, null, modifier = Modifier.size(18.dp)) },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                                 OutlinedTextField(
                                     value = password,
                                     onValueChange = { password = it },
-                                    label = { Text(tr("Password", "رمز عبور"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    label = { Text(tr("Password", "رمز عبور"), maxLines = 2, overflow = TextOverflow.Ellipsis) },
                                     leadingIcon = { Icon(Icons.Rounded.Lock, null, modifier = Modifier.size(18.dp)) },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                                     visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                                     trailingIcon = {
                                         IconButton(onClick = { showPassword = !showPassword }) {
                                             Icon(
@@ -567,12 +574,12 @@ fun ProtonRoute(
                                 OutlinedTextField(
                                     value = totp,
                                     onValueChange = { totp = it.filter { ch -> ch.isDigit() }.take(6) },
-                                    label = { Text(tr("2FA Code (optional)", "کد تایید دو مرحله‌ای ۶ رقمی (اختیاری)"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    label = { Text(tr("2FA Code (optional)", "کد تایید ۲ مرحله‌ای (اختیاری)"), maxLines = 2, overflow = TextOverflow.Ellipsis) },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
-                            }
                             if (state.loginError.isNotBlank()) {
                                 Text(
                                     text = state.loginError,

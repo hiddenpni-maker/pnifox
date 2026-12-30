@@ -872,44 +872,44 @@ fun TunnelBearRoute(
                             val passValid = passwordInput.length >= 4
                             val showPassErr = passwordInput.isNotBlank() && !passValid
 
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                OutlinedTextField(
-                                    value = emailInput,
-                                    onValueChange = { emailInput = it },
-                                    label = { Text(tr("TunnelBear Email", "ایمیل اکانت TunnelBear"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                    placeholder = { Text("name@example.com") },
-                                    leadingIcon = { Icon(Icons.Rounded.Email, null, modifier = Modifier.size(18.dp)) },
-                                    isError = showEmailErr,
-                                    supportingText = if (showEmailErr) {
-                                        { Text(tr("Enter a valid email address", "فرمت ایمیل صحیح نیست (مثال: name@gmail.com)")) }
-                                    } else null,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                OutlinedTextField(
-                                    value = passwordInput,
-                                    onValueChange = { passwordInput = it },
-                                    label = { Text(tr("TunnelBear Password", "رمز عبور اکانت TunnelBear"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                    leadingIcon = { Icon(Icons.Rounded.Lock, null, modifier = Modifier.size(18.dp)) },
-                                    isError = showPassErr,
-                                    supportingText = if (showPassErr) {
-                                        { Text(tr("Password must be at least 4 characters", "رمز عبور باید حداقل ۴ کاراکتر باشد")) }
-                                    } else null,
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                                    trailingIcon = {
-                                        IconButton(onClick = { showPassword = !showPassword }) {
-                                            Icon(
-                                                imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                                contentDescription = if (showPassword) tr("Hide password", "مخفی کردن رمز") else tr("Show password", "نمایش رمز"),
-                                            )
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
+                            OutlinedTextField(
+                                value = emailInput,
+                                onValueChange = { emailInput = it },
+                                label = { Text(tr("TunnelBear Email", "ایمیل اکانت TunnelBear"), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                                placeholder = { Text("name@example.com") },
+                                leadingIcon = { Icon(Icons.Rounded.Email, null, modifier = Modifier.size(18.dp)) },
+                                isError = showEmailErr,
+                                supportingText = if (showEmailErr) {
+                                    { Text(tr("Enter a valid email address", "فرمت ایمیل صحیح نیست (مثال: name@gmail.com)")) }
+                                } else null,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = passwordInput,
+                                onValueChange = { passwordInput = it },
+                                label = { Text(tr("TunnelBear Password", "رمز عبور اکانت TunnelBear"), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                                leadingIcon = { Icon(Icons.Rounded.Lock, null, modifier = Modifier.size(18.dp)) },
+                                isError = showPassErr,
+                                supportingText = if (showPassErr) {
+                                    { Text(tr("Password must be at least 4 characters", "رمز عبور باید حداقل ۴ کاراکتر باشد")) }
+                                } else null,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(onClick = { showPassword = !showPassword }) {
+                                        Icon(
+                                            imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            contentDescription = if (showPassword) tr("Hide password", "مخفی کردن رمز") else tr("Show password", "نمایش رمز"),
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                             Button(
                                 onClick = {
                                     viewModel.saveCredentials(emailInput, passwordInput) {

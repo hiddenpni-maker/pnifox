@@ -293,8 +293,9 @@ fun ScannerRoute(
                             Text(
                                 text = tr("Clear Old IPs", "حذف آی‌پی‌های قبلی"),
                                 color = MaterialTheme.colorScheme.error,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             )
                         }
                     }

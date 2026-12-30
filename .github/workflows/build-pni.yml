@@ -304,7 +304,7 @@ jobs:
           if [ -d "$APP_DIR/lib/app/resources/cores" ]; then
             find "$APP_DIR/lib/app/resources/cores" -maxdepth 1 -type f ! -name "*.dat" ! -name "*.json" ! -name "*.txt" ! -name "*.gs" ! -name "*.js" ! -name "*.pem" ! -name "*.png" ! -name "*.ico" ! -name "*.xml" ! -name "*.crt" -exec chmod +x {} + 2>/dev/null || true
           fi
-          tar -czf release-linux/pnifox-linux-x64-portable.tar.gz -C "$(dirname "$APP_DIR")" "$(basename "$APP_DIR")"
+          GZIP=-9 tar -czf release-linux/pnifox-linux-x64-portable.tar.gz -C "$(dirname "$APP_DIR")" "$(basename "$APP_DIR")"
           (cd release-linux && sha256sum pnifox-linux-x64.deb pnifox-linux-x64-portable.tar.gz > SHA256SUMS-linux.txt)
           ls -lh release-linux/
 

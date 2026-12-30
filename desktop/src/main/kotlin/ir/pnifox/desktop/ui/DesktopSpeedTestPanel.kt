@@ -107,7 +107,8 @@ fun DesktopSpeedTestCard(
     val historyTimeFmt = remember { SimpleDateFormat("HH:mm", Locale.US) }
     val animatedSweep by animateFloatAsState(targetValue = normSpeed, animationSpec = tween(180))
 
-    val pulsePhaseState = if (isIdle) {
+    val isWindowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    val pulsePhaseState = if (isIdle && isWindowFocused) {
         val pulseTransition = rememberInfiniteTransition()
         pulseTransition.animateFloat(
             initialValue = 0f,

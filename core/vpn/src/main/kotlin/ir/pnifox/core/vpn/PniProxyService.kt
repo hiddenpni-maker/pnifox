@@ -5,7 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
@@ -58,6 +61,10 @@ class PniProxyService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var proxyWakeLock: PowerManager.WakeLock? = null
     @Volatile private var lastNotifUpdateMs: Long = 0L
+    @Volatile private var lastNotifCompact: String = ""
+    @Volatile private var lastNotifBig: String = ""
+    @Volatile private var isScreenInteractive: Boolean = true
+    @Volatile private var pauseOnScreenOff: Boolean = true
     @Volatile private var statsBatcher: TrafficTelemetryBatcher? = null
     @Volatile private var userRequestedStop = false
     @Volatile private var notifEngineLabel = "pnifox"
@@ -94,9 +101,28 @@ class PniProxyService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private val screenStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> isScreenInteractive = false
+                Intent.ACTION_SCREEN_ON -> isScreenInteractive = true
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(screenStateReceiver, filter, RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(screenStateReceiver, filter)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -114,7 +140,8 @@ class PniProxyService : Service() {
         isRunning = true
         userRequestedStop = false
         deadDataPlaneRetryCount = 0
-        acquireProxyWakeLock()
+        lastNotifCompact = ""
+        lastNotifBig = ""
 
         updateForegroundNotification(
             title = getString(R.string.pnifox_notif_title),
@@ -135,6 +162,12 @@ class PniProxyService : Service() {
             vpnStateHolder.resetSessionCounters()
 
             val appSettings = preferencesRepo.appSettingsFlow.first()
+            pauseOnScreenOff = appSettings.pauseTelemetryOnScreenOff
+            if (appSettings.allowLan) {
+                acquireProxyWakeLock()
+            } else {
+                releaseProxyWakeLock()
+            }
             val aetherSettings = preferencesRepo.aetherSettingsFlow.first()
             val dnsSettings = preferencesRepo.dnsSettingsFlow.first()
             val mhrSettings = preferencesRepo.mhrSettingsFlow.first()
@@ -378,10 +411,11 @@ class PniProxyService : Service() {
                         }
                         deadDataPlaneRetryCount++
                         val attempt = deadDataPlaneRetryCount
+                        val retryDelayMs = (2000L shl (attempt - 1).coerceAtMost(3)).coerceAtMost(15_000L)
                         if (section == ActiveSectionEngine.AETHER) {
                             processManager.markAetherFreshScanNeeded(escalationStage = attempt)
                         }
-                        logs.append("ProxyService", LogLevel.WARN, "Dead data-plane confirmed on ${section.name} — auto-rescanning fresh endpoint ($attempt/3)...")
+                        logs.append("ProxyService", LogLevel.WARN, "Dead data-plane confirmed on ${section.name} — auto-rescanning fresh endpoint ($attempt/3) in ${retryDelayMs}ms...")
                         vpnStateHolder.updateState(
                             TunnelState.Connecting(
                                 section = section,
@@ -390,7 +424,10 @@ class PniProxyService : Service() {
                                 targetLabel = "127.0.0.1:$effectiveSocksPort",
                             ),
                         )
-                        serviceScope.launch { launchProxyAttempt(section) }
+                        serviceScope.launch {
+                            delay(retryDelayMs)
+                            if (!userRequestedStop) launchProxyAttempt(section)
+                        }
                         return@launch
                     }
                 }
@@ -411,11 +448,18 @@ class PniProxyService : Service() {
             val uid = android.os.Process.myUid()
             var lastRx = android.net.TrafficStats.getUidRxBytes(uid).coerceAtLeast(0L)
             var lastTx = android.net.TrafficStats.getUidTxBytes(uid).coerceAtLeast(0L)
+            var idleDaemonTick = 0
             try {
                 while (isActive && !userRequestedStop) {
                     val connected = vpnStateHolder.tunnelState.value as? TunnelState.Connected ?: break
                     delay(1500L)
                     if (vpnStateHolder.tunnelState.value !is TunnelState.Connected) break
+                    val screenOffPaused = pauseOnScreenOff && !isScreenInteractive
+                    if (screenOffPaused) {
+                        idleDaemonTick++
+                        if (idleDaemonTick < 4) continue
+                        idleDaemonTick = 0
+                    }
                     if (!processManager.isPrimaryDaemonAlive() && !userRequestedStop) {
                         logs.append("ProxyService", LogLevel.WARN, "Native proxy core exited unexpectedly.")
                         vpnStateHolder.updateState(
@@ -427,6 +471,7 @@ class PniProxyService : Service() {
                         teardownAndStop(keepErrorState = true)
                         break
                     }
+                    if (screenOffPaused) continue
                     val curRx = android.net.TrafficStats.getUidRxBytes(uid).coerceAtLeast(0L)
                     val curTx = android.net.TrafficStats.getUidTxBytes(uid).coerceAtLeast(0L)
                     val dRx = (curRx - lastRx).coerceAtLeast(0L)
@@ -466,7 +511,6 @@ class PniProxyService : Service() {
         val ulStr = TrafficFormatters.formatSpeedBps(txBps)
         val totalDown = TrafficFormatters.formatBytes(vpnStateHolder.sessionRxBytes.value)
         val totalUp = TrafficFormatters.formatBytes(vpnStateHolder.sessionTxBytes.value)
-        val duration = TrafficFormatters.formatElapsed(System.currentTimeMillis() - notifConnectedAtMs)
         val pingSuffix = notifLatestPingMs?.let { " • ${it}ms" }.orEmpty()
 
         val title = if (notifIsFa) {
@@ -475,7 +519,10 @@ class PniProxyService : Service() {
             "pnifox • Proxy Active $notifPortLabel ($notifEngineLabel)"
         }
         val compactText = "↓ $dlStr  ↑ $ulStr$pingSuffix"
-        val bigText = "$compactText\n↓ $totalDown  ↑ $totalUp • $duration • $notifEndpoint"
+        val bigText = "$compactText\n↓ $totalDown  ↑ $totalUp • $notifEndpoint"
+        if (!force && compactText == lastNotifCompact && bigText == lastNotifBig) return
+        lastNotifCompact = compactText
+        lastNotifBig = bigText
         updateForegroundNotification(
             title = title,
             contentText = compactText,
@@ -519,6 +566,8 @@ class PniProxyService : Service() {
                     .setOnlyAlertOnce(true)
                     .setSilent(true)
                     .setShowWhen(true)
+                    .setWhen(if (notifConnectedAtMs > 0L) notifConnectedAtMs else System.currentTimeMillis())
+                    .setUsesChronometer(notifConnectedAtMs > 0L)
                     .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                     .addAction(0, getString(R.string.pnifox_action_disconnect), stopPending)
 
@@ -651,6 +700,7 @@ class PniProxyService : Service() {
 
     override fun onDestroy() {
         isRunning = false
+        runCatching { unregisterReceiver(screenStateReceiver) }
         releaseProxyWakeLock()
         postConnectProbeJob?.cancel()
         connectJob?.cancel()

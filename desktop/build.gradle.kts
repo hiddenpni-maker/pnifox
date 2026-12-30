@@ -37,7 +37,25 @@ compose.desktop {
             packageVersion = "3.3.3"
             description = "pnifox — Multi-Engine Censorship Circumvention Client (AETHER, Xray, Sing-box, MHR, DNSTT)"
             vendor = "pnifox"
-            includeAllModules = true
+            modules(
+                "java.base",
+                "java.desktop",
+                "java.logging",
+                "java.management",
+                "java.naming",
+                "java.net.http",
+                "java.prefs",
+                "java.security.jgss",
+                "java.security.sasl",
+                "java.sql",
+                "java.xml",
+                "jdk.charsets",
+                "jdk.crypto.ec",
+                "jdk.crypto.cryptoki",
+                "jdk.httpserver",
+                "jdk.localedata",
+                "jdk.unsupported",
+            )
 
             val coresDir = project.layout.projectDirectory.dir("cores")
             if (coresDir.asFile.exists()) {

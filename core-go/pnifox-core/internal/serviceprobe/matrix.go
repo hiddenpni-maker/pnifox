@@ -587,7 +587,7 @@ func (e *Engine) StartReadinessWatcher(ctx context.Context) {
 
 	for _, ex := range exitList {
 		go func(exit ExitSpec) {
-			backoff := 3 * time.Second
+			backoff := 5 * time.Second
 			for {
 				select {
 				case <-ctx.Done():
@@ -605,8 +605,11 @@ func (e *Engine) StartReadinessWatcher(ctx context.Context) {
 					// Re-check readiness every 10-14 minutes with jitter.
 					backoff = 10*time.Minute + time.Duration(rand.Intn(240))*time.Second
 				} else {
-					if backoff < 20*time.Second {
+					if backoff < 90*time.Second {
 						backoff *= 2
+						if backoff > 90*time.Second {
+							backoff = 90 * time.Second
+						}
 					}
 				}
 			}

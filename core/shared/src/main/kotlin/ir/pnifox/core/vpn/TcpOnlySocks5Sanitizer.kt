@@ -46,6 +46,7 @@ class TcpOnlySocks5Sanitizer(
 
     private val running = AtomicBoolean(false)
     private var serverSocket: ServerSocket? = null
+    private val activeSockets = java.util.concurrent.ConcurrentHashMap.newKeySet<Socket>()
     private val executor: ExecutorService = java.util.concurrent.ThreadPoolExecutor(
         4,
         128,
@@ -208,6 +209,7 @@ class TcpOnlySocks5Sanitizer(
                         directBypassCount.incrementAndGet()
                         val directSock = Socket()
                         upstream = directSock
+                        activeSockets.add(directSock)
                         directSock.tcpNoDelay = true
                         try {
                             directSock.connect(InetSocketAddress(targetHost, targetPort), directConnectTimeoutMs)
@@ -231,6 +233,7 @@ class TcpOnlySocks5Sanitizer(
             forwardedTcpCount.incrementAndGet()
             val up = Socket()
             upstream = up
+            activeSockets.add(up)
             up.tcpNoDelay = true
             up.connect(InetSocketAddress(upstreamHost, upstreamPort), upstreamConnectTimeoutMs)
             up.soTimeout = 15_000
@@ -253,7 +256,11 @@ class TcpOnlySocks5Sanitizer(
         } catch (_: Throwable) {
             // Normal client EOF / upstream refusal
         } finally {
-            runCatching { upstream?.close() }
+            upstream?.let {
+                activeSockets.remove(it)
+                runCatching { it.close() }
+            }
+            activeSockets.remove(client)
             runCatching { client.close() }
         }
     }
@@ -315,6 +322,8 @@ class TcpOnlySocks5Sanitizer(
         if (!running.getAndSet(false)) return
         runCatching { serverSocket?.close() }
         serverSocket = null
+        activeSockets.forEach { sock -> runCatching { sock.close() } }
+        activeSockets.clear()
         runCatching { executor.shutdownNow() }
     }
 

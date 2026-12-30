@@ -173,7 +173,7 @@ fun PnifoxThemeStudioSection(
                 FilterChip(
                     selected = themeMode == mode,
                     onClick = { onSelectThemeMode(mode) },
-                    label = { Text(if (isFa) mode.labelFa else mode.labelEn, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    label = { Text(if (isFa) mode.labelFa else mode.labelEn, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.weight(1f),
                 )
             }

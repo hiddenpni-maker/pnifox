@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -192,35 +193,34 @@ fun LtrSettingTextField(
         }
     }
 
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        OutlinedTextField(
-            value = localText,
-            onValueChange = { updated ->
-                localText = updated
-                onValueChange(updated)
+    OutlinedTextField(
+        value = localText,
+        onValueChange = { updated ->
+            localText = updated
+            onValueChange(updated)
+        },
+        label = {
+            Text(
+                text = label,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        placeholder = if (placeholder.isNotBlank()) {
+            { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        } else null,
+        textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        modifier = modifier
+            .fillMaxWidth()
+            .onFocusChanged { st ->
+                isFocused = st.isFocused
+                if (!st.isFocused && localText != value) {
+                    onValueChange(localText)
+                }
             },
-            label = {
-                Text(
-                    text = label,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            },
-            placeholder = if (placeholder.isNotBlank()) {
-                { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            } else null,
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-            modifier = modifier
-                .fillMaxWidth()
-                .onFocusChanged { st ->
-                    isFocused = st.isFocused
-                    if (!st.isFocused && localText != value) {
-                        onValueChange(localText)
-                    }
-                },
-        )
-    }
+    )
 }
 
 @Composable
@@ -275,16 +275,19 @@ fun ChainBridgeSettingsCard(
                         },
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                 }
+                Spacer(Modifier.width(6.dp))
                 PnifoxBadgePill(
-                    when {
-                        isWarp && isManual && settings.warpSavedProfileName.isNotBlank() -> settings.warpSavedProfileName.take(18)
+                    text = when {
+                        isWarp && isManual && settings.warpSavedProfileName.isNotBlank() -> settings.warpSavedProfileName.take(12)
                         isManual -> tr("Manual", "دستی")
                         else -> tr("Auto", "خودکار")
                     },
+                    modifier = Modifier.widthIn(max = 110.dp),
                 )
                 Spacer(Modifier.width(4.dp))
                 Icon(
@@ -494,8 +497,9 @@ private fun WarpManualControls(
             Spacer(Modifier.width(6.dp))
             Text(
                 text = if (scanningIp) tr("Scanning IP...", "اسکن IP...") else tr("Auto-Scan IP", "اسکن خودکار IP"),
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
         }
 

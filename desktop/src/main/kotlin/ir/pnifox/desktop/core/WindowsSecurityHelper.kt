@@ -31,6 +31,13 @@ object WindowsSecurityHelper {
         val owner = if (sudoGid != null) "$uid:$sudoGid" else "$uid:"
         for (f in files) {
             if (!f.exists()) continue
+            val alreadyOwned = runCatching {
+                val p = f.toPath()
+                val curUid = (java.nio.file.Files.getAttribute(p, "unix:uid") as? Number)?.toInt()
+                val curGid = (java.nio.file.Files.getAttribute(p, "unix:gid") as? Number)?.toInt()
+                curUid == uid && (sudoGid == null || curGid == sudoGid)
+            }.getOrDefault(false)
+            if (alreadyOwned) continue
             runCatching {
                 ProcessBuilder("chown", owner, f.absolutePath)
                     .redirectErrorStream(true)
@@ -134,7 +141,13 @@ object WindowsSecurityHelper {
     private val ansiRegex = Regex("""\u001B\[[0-9;?]*[a-zA-Z]""")
 
     fun sanitizeLogLine(raw: String): String {
-        var sanitized = ansiRegex.replace(raw, "")
+        if (raw.isEmpty()) return raw
+        var sanitized = if (raw.indexOf('\u001B') >= 0) ansiRegex.replace(raw, "") else raw
+        val hasSecretHint = sanitized.indexOf(':') >= 0 ||
+            sanitized.indexOf('=') >= 0 ||
+            sanitized.indexOf("--access-") >= 0 ||
+            sanitized.indexOf("://") >= 0
+        if (!hasSecretHint) return sanitized
         secretPatterns.forEach { rx ->
             sanitized = rx.replace(sanitized) { m ->
                 when (m.groupValues.size) {

@@ -67,8 +67,9 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
     val showTunHint = state.persisted.windowsTunnelMode == WindowsTunnelMode.SYSTEM_PROXY &&
         !state.persisted.tunPromptDismissed
 
-    LaunchedEffect(isConnected) {
-        if (isConnected) {
+    val isWindowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(isConnected, isWindowFocused) {
+        if (isConnected && isWindowFocused) {
             holder.refreshPnifoxCoreStatus()
             kotlinx.coroutines.delay(7_000L)
             while (true) {
