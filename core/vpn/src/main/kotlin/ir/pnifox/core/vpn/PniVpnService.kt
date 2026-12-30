@@ -308,7 +308,10 @@ class PniVpnService : VpnService() {
                 )
             }
             val onEndpointDiscovered: (String, Int) -> Unit = { ip, port ->
-                val safePort = if (aetherSettings.masqueTransport == ir.pnifox.core.model.MasqueTransport.HTTP2 && port !in setOf(443, 8443)) {
+                val isMasqueProto = aetherSettings.protocol == ir.pnifox.core.model.AetherProtocol.MASQUE ||
+                    aetherSettings.protocol == ir.pnifox.core.model.AetherProtocol.MASQUE_IN_MASQUE ||
+                    aetherSettings.protocol == ir.pnifox.core.model.AetherProtocol.WIREGUARD_OVER_MASQUE
+                val safePort = if (isMasqueProto && aetherSettings.masqueTransport == ir.pnifox.core.model.MasqueTransport.HTTP2 && port !in setOf(443, 8443)) {
                     443
                 } else {
                     port

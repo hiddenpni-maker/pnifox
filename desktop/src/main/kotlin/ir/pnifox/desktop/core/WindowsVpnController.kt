@@ -346,7 +346,10 @@ class WindowsVpnController(
                                 if (_tunnelState.value is TunnelState.Connecting) _tunnelState.value = TunnelState.Connecting(section, en, fa, "127.0.0.1:$gatewaySocksPort")
                             },
                             onDiscovered = { ip, port ->
-                                val safePort = if (aether.masqueTransport == MasqueTransport.HTTP2 && port !in setOf(443, 8443)) {
+                                val isMasqueProto = aether.protocol == AetherProtocol.MASQUE ||
+                                    aether.protocol == AetherProtocol.MASQUE_IN_MASQUE ||
+                                    aether.protocol == AetherProtocol.WIREGUARD_OVER_MASQUE
+                                val safePort = if (isMasqueProto && aether.masqueTransport == MasqueTransport.HTTP2 && port !in setOf(443, 8443)) {
                                     443
                                 } else {
                                     port
@@ -1053,8 +1056,10 @@ class WindowsVpnController(
             if (line.contains("using cloudflare edge", ignoreCase = true) ||
                 line.contains("using gateway", ignoreCase = true) ||
                 line.contains("selected endpoint", ignoreCase = true) ||
+                line.contains("selected wireguard", ignoreCase = true) ||
                 line.contains("selected masque", ignoreCase = true) ||
-                line.contains("best gateway", ignoreCase = true)
+                line.contains("best gateway", ignoreCase = true) ||
+                line.contains("best endpoint", ignoreCase = true)
             ) {
                 peerPattern.find(line)?.let { m ->
                     val ip = m.groupValues[1]

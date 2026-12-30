@@ -833,7 +833,17 @@ fun AetherDesktopTab(
                                             else -> OneTapPreset.WARP_FAST_MASQUE_H2
                                         }
                                         holder.updateApp { it.copy(activePreset = if (aether.psiphonEnabled) OneTapPreset.WARP_TO_PSIPHON else nextPreset) }
-                                        holder.updateAether { it.copy(protocol = proto) }
+                                        holder.updateAether { cur ->
+                                            val curWg = cur.protocol == AetherProtocol.WIREGUARD || cur.protocol == AetherProtocol.WARP_IN_WARP
+                                            val nextWg = proto == AetherProtocol.WIREGUARD || proto == AetherProtocol.WARP_IN_WARP
+                                            val clearAutoCache = curWg != nextWg && cur.endpointIp.isNotBlank() && cur.endpointIp == cur.lastScannedEndpointIp
+                                            cur.copy(
+                                                protocol = proto,
+                                                endpointIp = if (clearAutoCache) "" else cur.endpointIp,
+                                                lastScannedEndpointIp = if (clearAutoCache) "" else cur.lastScannedEndpointIp,
+                                                scanForEndpoint = if (clearAutoCache) true else cur.scanForEndpoint,
+                                            )
+                                        }
                                     },
                                     optionIcon = { proto -> ir.pnifox.desktop.ui.AnimatedProtocolBrandLogo(ir.pnifox.desktop.ui.logoForProtocol(proto), size = 18.dp, animate = false) },
                                 )

@@ -320,26 +320,35 @@ class AetherArgBuilder @Inject constructor() {
         add(resolvedIpVersion)
         val rawCachedPort = aether.endpointPort
         val isH2Masque = usesMasque && effectiveMasqueTransport == MasqueTransport.HTTP2
+        val isWgDirect = effectiveProto == AetherProtocol.WIREGUARD || effectiveProto == AetherProtocol.WARP_IN_WARP
         val isAutoCachedEndpoint = manualIp.isNotBlank() && manualIp == aether.lastScannedEndpointIp
         // HTTP/2 MASQUE only runs over TCP 443 (or 8443); never feed a cached H3/WG UDP port
         // (4443/8095/4500/500/1701/2408) into --peer / --h2-peer, which causes Connection refused (111).
         val h2PortIncompatible = isH2Masque && rawCachedPort !in setOf(443, 8443)
+        // Cloudflare MASQUE edges (162.159.197.x / 162.159.198.x and ports 443/8443/4443/8095) do not accept
+        // WireGuard UDP; force a fresh --scan when switching from an auto-cached MASQUE endpoint to WireGuard.
+        val wgPortIncompatible = isWgDirect && (rawCachedPort in setOf(443, 8443, 4443, 8095, 8096, 8097) || rawCachedPort <= 0)
+        val cachedIp = manualIp
+        val wgIpIncompatible = isWgDirect && (cachedIp.startsWith("162.159.197.") || cachedIp.startsWith("162.159.198."))
         val cachedPort = when {
             isH2Masque && h2PortIncompatible -> 443
             usesMasque && (rawCachedPort in setOf(2408, 500, 1701, 4500) || rawCachedPort <= 0) -> 443
-            (effectiveProto == AetherProtocol.WIREGUARD || effectiveProto == AetherProtocol.WARP_IN_WARP) && (rawCachedPort == 443 || rawCachedPort <= 0) -> 2408
+            wgPortIncompatible -> 2408
             else -> rawCachedPort.coerceIn(1, 65535)
         }
-        val cachedIp = manualIp
         val ipv6EndpointUnavailable = cachedIp.contains(':') && !hasGlobalIpv6
-        val shouldScanFresh = forceFreshScan || cachedIp.isBlank() || ipv6EndpointUnavailable || (isAutoCachedEndpoint && h2PortIncompatible)
+        val shouldScanFresh = forceFreshScan ||
+            cachedIp.isBlank() ||
+            ipv6EndpointUnavailable ||
+            (isAutoCachedEndpoint && h2PortIncompatible) ||
+            (isAutoCachedEndpoint && (wgPortIncompatible || wgIpIncompatible))
         if (shouldScanFresh) {
             add("--scan")
             add(aether.scanMode.cliValue)
             if (forceFreshScan) {
                 add("--no-quick-reconnect")
             }
-            if (usesMasque) {
+            if (usesMasque || isWgDirect) {
                 add("--startup-secs")
                 add("30")
             }
