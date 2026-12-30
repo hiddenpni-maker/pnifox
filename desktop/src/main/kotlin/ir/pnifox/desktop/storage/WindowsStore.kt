@@ -276,14 +276,6 @@ class WindowsStore(
             writeStateAtomically(_stateFlow.value)
         }
     }
-}
-
-private object DesktopWriteScheduler {
-    val executor: java.util.concurrent.ScheduledExecutorService =
-        java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
-            Thread(r, "pnifox-desktop-store-writer").apply { isDaemon = true }
-        }
-}
 
     fun resetDefaults() = update { cur ->
         DesktopPersistedState(
@@ -306,4 +298,11 @@ private object DesktopWriteScheduler {
             return File(appData, "pnifox")
         }
     }
+}
+
+private object DesktopWriteScheduler {
+    val executor: java.util.concurrent.ScheduledExecutorService =
+        java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(r, "pnifox-desktop-store-writer").apply { isDaemon = true }
+        }
 }

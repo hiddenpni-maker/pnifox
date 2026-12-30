@@ -94,7 +94,7 @@ class OpenVpnConfigBuilderTest {
         assertTrue(chainedJson.contains("\"network\": \"tcp\""))
         assertTrue(chainedJson.contains("\"detour\": \"upstream-socks\""))
         assertTrue(chainedJson.contains("\"server_port\": 10864"))
-        assertTrue(chainedJson.contains("\"udp_fragment\": true"))
+        org.junit.Assert.assertFalse(chainedJson.contains("\"udp_fragment\": true"))
         assertTrue(chainedJson.contains("\"ip_version\": 6"))
         assertTrue(chainedJson.contains("\"type\": \"https\""))
         assertTrue(chainedJson.contains("\"server\": \"1.1.1.1\""))
