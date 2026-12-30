@@ -30,6 +30,7 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
+        resourceConfigurations += listOf("en", "fa")
     }
 
     splits {
@@ -106,10 +107,6 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
-    }
-
-    androidResources {
-        localeFilters += listOf("en", "fa")
     }
 
     packaging {
