@@ -71,6 +71,7 @@ enum class DesktopTab(
     FIREFOX_VPN("Firefox VPN", "فایرفاکس VPN"),
     OPENRUNG("OpenRung", "موتور OpenRung"),
     PROTON("Proton VPN", "پروتون VPN"),
+    TUNNELBEAR("TunnelBear", "تانل‌بیر"),
     DNS("DNS Tunnel", "تونل DNS"),
     SCANNER("IP Scanner", "اسکنر IP"),
     STATS("Traffic Stats", "نمودار مصرف"),

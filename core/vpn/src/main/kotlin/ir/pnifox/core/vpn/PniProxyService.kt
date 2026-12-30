@@ -313,7 +313,11 @@ class PniProxyService : Service() {
                     "openrung" -> "Mozilla Fastly (via OpenRung)"
                     else -> "Mozilla Fastly (HTTP/2-3)"
                 }
-                ActiveSectionEngine.PNIFOX_CORE -> if (appSettings.pnifoxCoreTurboDualExit) "PNIFOX Core (Turbo 3-Lane)" else "PNIFOX Core (Auto-Pilot)"
+                ActiveSectionEngine.PNIFOX_CORE -> when {
+                    appSettings.pnifoxCoreCleanExitEngine.equals("NONE", ignoreCase = true) -> "PNIFOX Core (Direct MASQUE)"
+                    appSettings.pnifoxCoreTurboDualExit -> "PNIFOX Core (Turbo 3-Lane)"
+                    else -> "PNIFOX Core (Auto-Pilot)"
+                }
                 ActiveSectionEngine.OPENRUNG -> processManager.lastOpenRungSnapshot?.displayEndpointLabel() ?: "OpenRung (VLESS Reality)"
                 ActiveSectionEngine.PROTON -> processManager.lastProtonSnapshot?.displayEndpointLabel() ?: "Proton VPN (WARP UDP)"
                 ActiveSectionEngine.TUNNELBEAR -> processManager.lastTunnelBearSnapshot?.displayEndpointLabel() ?: "TunnelBear (OpenVPN)"

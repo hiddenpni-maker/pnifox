@@ -1,0 +1,17 @@
+name = "mhr-tunnel-worker"
+main = "src/index.js"
+compatibility_date = "2025-04-07"
+
+[durable_objects]
+bindings = [
+  { name = "TUNNEL_SESSION", class_name = "TunnelSession" }
+]
+
+# SQLite-backed Durable Objects work on Cloudflare Workers FREE plan!
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["TunnelSession"]
+
+[vars]
+# IMPORTANT: Change APP_KEY before deploying (use `npx wrangler secret put APP_KEY` in production)
+APP_KEY = "CHANGE-ME-TO-A-LONG-RANDOM-SECRET-KEY-32CHARS"

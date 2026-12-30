@@ -184,22 +184,22 @@ fun ProtonDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                     if (showGuide) {
                         Text(
                             text = dtr(
-                                "Step 1 — Create a free Proton account: Open account.proton.me/signup?plan=free and register a Free plan account. (If blocked in Iran, first connect with WARP/MASQUE or OpenRung in PNI Fox, then open the signup page.)",
-                                "مرحله ۱ — ساخت اکانت رایگان پروتون: وارد سایت account.proton.me/signup?plan=free شوید و یک اکانت رایگان بسازید. (اگر سایت فیلتر بود، اول با WARP/MASQUE یا OpenRung همین برنامه وصل شوید و بعد صفحه ثبت‌نام را باز کنید.)",
+                                "Step 1 — Create a free Proton account: Open account.proton.me/signup?plan=free. First try without any VPN to see if signup/login works directly on your network; if blocked, use any working VPN (or another section in PNI Fox) to register and sign in.",
+                                "مرحله ۱ — ساخت اکانت رایگان پروتون: وارد account.proton.me/signup?plan=free شوید. اول بدون فیلترشکن تست کنید ببینید ثبت‌نام و ورود مستقیم روی اینترنت شما کار می‌کند یا نه؛ اگر فیلتر بود با هر فیلترشکن دیگری (یا بخش‌های دیگر همین برنامه) وصل شوید و اکانت بسازید.",
                             ),
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Text(
                             text = dtr(
-                                "Step 2 — Sign in below: Enter your Proton username/email and password (plus 6-digit 2FA code if enabled) and click Sign In. PNI Fox automatically routes login through WARP so it works inside Iran; your WireGuard certificate stays locally on your device only.",
-                                "مرحله ۲ — ورود داخل PNI Fox: نام کاربری (یا ایمیل) و رمز عبور پروتون را پایین وارد کنید (اگر تایید دو مرحله‌ای دارید کد ۶ رقمی را هم بزنید) و دکمه ورود را کلیک کنید. برنامه به صورت خودکار لاگین را از طریق WARP انجام می‌دهد تا داخل ایران بدون خطا وارد شوید و کلید WireGuard فقط روی سیستم خودتان ذخیره می‌شود.",
+                                "Step 2 — Sign in below: Enter your Proton username/email and password (plus 6-digit 2FA code if enabled) and click Sign In. Your WireGuard certificate stays locally on your device only.",
+                                "مرحله ۲ — ورود داخل PNI Fox: نام کاربری (یا ایمیل) و رمز عبور پروتون (و در صورت فعال بودن کد ۶ رقمی 2FA) را پایین وارد کنید و دکمه ورود را بزنید. کلید WireGuard فقط روی سیستم خودتان ذخیره می‌شود.",
                             ),
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Text(
                             text = dtr(
-                                "Step 3 — Choose country & connect: Pick any free country (NL, US, JP, SG, RO, NO, PL, CH, CA, MX) and press Connect. Your traffic uses a fast 2-layer UDP path: WARP MASQUE UDP (DPI bypass) → Proton WireGuard 51820 (clean foreign IP).",
-                                "مرحله ۳ — انتخاب کشور و اتصال: یکی از کشورهای رایگان (هلند، آمریکا، ژاپن، سنگاپور، رومانی، نروژ، لهستان، سوئیس، کانادا، مکزیک) را انتخاب کنید و دکمه اتصال را بزنید. ترافیک شما با مسیر ۲ لایه UDP (ابتدا WARP MASQUE برای عبور از فیلترینگ و سپس Proton WireGuard 51820 برای آی‌پی تمیز خارجی) منتقل می‌شود.",
+                                "Step 3 — Choose country & connect (Chaining Guide): Pick any free country and press Connect. If Direct mode fails or times out on your ISP, switch the Chain / Upstream Bridge option below to 'Chain via WARP' or 'Chain via OpenRung' so traffic bypasses filtering first and exits with Proton's clean IP.",
+                                "مرحله ۳ — انتخاب کشور و راهنمای زنجیر کردن (Chain): کشور دلخواه را انتخاب و وصل شوید. اگر حالت مستقیم (Direct) روی اینترنت شما وصل نشد یا تایم‌اوت خورد، از بخش «چین / پل عبوری» پایین حالت را روی «زنجیره با WARP» یا «زنجیره با OpenRung» بگذارید تا اول از فیلترینگ رد شود و سپس آی‌پی تمیز پروتون بگیرید.",
                             ),
                             style = MaterialTheme.typography.bodySmall,
                         )

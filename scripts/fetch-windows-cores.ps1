@@ -221,6 +221,32 @@ if (Test-Path $protonDir) {
     Pop-Location
 }
 
+Write-Host "Building pnisingbox.exe (PNIFOX sing-box with OpenVPN for TunnelBear)..."
+$pniSingboxDir = Join-Path $RootDir "core-go\singbox-lantern"
+if (Test-Path $pniSingboxDir) {
+    Push-Location $pniSingboxDir
+    $env:CGO_ENABLED = "0"
+    $env:GOOS = "windows"
+    $env:GOARCH = "amd64"
+    & $goBin build -tags "with_quic,with_wireguard,with_utls,with_gvisor,with_openvpn" -trimpath -buildvcs=false -ldflags "-s -w -buildid= -checklinkname=0" -o (Join-Path $OutDir "pnisingbox.exe") .
+    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "pnisingbox.exe build failed (exit $LASTEXITCODE)" }
+    Pop-Location
+}
+
+Write-Host "Building mhr-tunnel.exe (MHR-Tunnel Zero-CA Encrypted TCP Mux)..."
+$mhrTunnelDir = Join-Path $RootDir "core-go\mhr-tunnel"
+if (Test-Path $mhrTunnelDir) {
+    Push-Location $mhrTunnelDir
+    $env:CGO_ENABLED = "0"
+    $env:GOOS = "windows"
+    $env:GOARCH = "amd64"
+    & $goBin test ./...
+    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "mhr-tunnel Go tests failed" }
+    & $goBin build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o (Join-Path $OutDir "mhr-tunnel.exe") ./cmd/mhr-tunnel
+    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "mhr-tunnel.exe build failed (exit $LASTEXITCODE)" }
+    Pop-Location
+}
+
 Write-Host "Copying shared geo, scanner, and MHR assets..."
 $AppAssets = Join-Path $RootDir "app\src\main\assets"
 Copy-Item (Join-Path $AppAssets "geo\*") $AssetsOut -Force -ErrorAction SilentlyContinue
@@ -233,7 +259,7 @@ Download-IfMissing "https://github.com/Chocolate4U/Iran-v2ray-rules/releases/lat
 Download-IfMissing "https://github.com/Chocolate4U/Iran-v2ray-rules/releases/latest/download/geosite.dat" (Join-Path $AssetsOut "geosite.dat")
 
 Write-Host "`nAll Windows x64 cores ready in $OutDir :"
-foreach ($reqBin in @("aether.exe", "xray.exe", "sing-box.exe", "wintun.dll", "pnifox-core.exe", "openrung-bridge.exe", "proton-bridge.exe", "firefox-vpn-core.exe", "opera-proxy.exe", "mhrv-rs.exe")) {
+foreach ($reqBin in @("aether.exe", "xray.exe", "sing-box.exe", "pnisingbox.exe", "wintun.dll", "pnifox-core.exe", "openrung-bridge.exe", "proton-bridge.exe", "firefox-vpn-core.exe", "opera-proxy.exe", "mhrv-rs.exe", "mhr-tunnel.exe")) {
     $p = Join-Path $OutDir $reqBin
     if (-not (Test-Path $p) -or (Get-Item $p).Length -eq 0) {
         throw "Required Windows core missing or empty: $p"

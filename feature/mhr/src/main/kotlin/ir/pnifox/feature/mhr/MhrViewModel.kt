@@ -206,6 +206,8 @@ class MhrViewModel @Inject constructor(
     }
 
     fun setAuthKey(v: String) = updateMhr { it.copy(authKey = v) }
+    fun setTunnelAppKey(v: String) = updateMhr { it.copy(tunnelAppKey = v) }
+    fun setTunnelDirectWorker(v: String) = updateMhr { it.copy(tunnelDirectWorker = v) }
     fun setGoogleIp(v: String) = updateMhr { it.copy(googleIp = v) }
     fun setFrontDomain(v: String) = updateMhr { it.copy(frontDomain = v) }
 
@@ -353,6 +355,30 @@ class MhrViewModel @Inject constructor(
     }
 
     fun readCodeGs(fullTunnel: Boolean): String = mhrEngineManager.readBundledScript(fullTunnel)
+
+    fun generateAndPrepareTunnelCodeGsAsync(onReady: (appKey: String, gateKey: String, code: String) -> Unit) {
+        viewModelScope.launch {
+            val cur = uiState.value.settings
+            val appKey = cur.tunnelAppKey.trim().ifBlank {
+                val fresh = ir.pnifox.core.vpn.MhrConfigBuilder.generateRandomAuthKey()
+                updateMhr { it.copy(tunnelAppKey = fresh) }
+                fresh
+            }
+            val gateKey = ir.pnifox.core.vpn.MhrConfigBuilder.deriveTunnelGateKey(appKey)
+            val code = withContext(Dispatchers.IO) {
+                val raw = mhrEngineManager.readBundledMhrAsset("MhrTunnelCode.gs")
+                ir.pnifox.core.vpn.MhrConfigBuilder.injectTunnelCodeGs(raw, gateKey, cur.tunnelDirectWorker)
+            }
+            onReady(appKey, gateKey, code)
+        }
+    }
+
+    fun readTunnelAssetAsync(fileName: String, onReady: (String) -> Unit) {
+        viewModelScope.launch {
+            val text = withContext(Dispatchers.IO) { mhrEngineManager.readBundledMhrAsset(fileName) }
+            onReady(text)
+        }
+    }
 
     fun testActiveRealPing() {
         if (runtimeFlags.value.isTestingPing) return

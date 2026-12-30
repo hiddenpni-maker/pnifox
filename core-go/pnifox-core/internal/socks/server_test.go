@@ -180,3 +180,16 @@ func TestSocks5RFC1929Auth(t *testing.T) {
 		t.Fatalf("expected auth success 0x01 0x00, got %x", authRep3)
 	}
 }
+
+func TestIsPublicDNSIP(t *testing.T) {
+	for _, ip := range []string{"1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "2606:4700:4700::1111"} {
+		if !isPublicDNSIP(ip) {
+			t.Errorf("expected isPublicDNSIP(%q) = true", ip)
+		}
+	}
+	for _, ip := range []string{"93.184.216.34", "104.28.214.168", "127.0.0.1", "cloudflare-dns.com"} {
+		if isPublicDNSIP(ip) {
+			t.Errorf("expected isPublicDNSIP(%q) = false", ip)
+		}
+	}
+}

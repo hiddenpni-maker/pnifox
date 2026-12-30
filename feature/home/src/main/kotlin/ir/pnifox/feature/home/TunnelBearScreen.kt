@@ -663,16 +663,16 @@ fun TunnelBearRoute(
                             )
                             Text(
                                 text = tr(
-                                    "1) Tap 'Sign Up / Login on TunnelBear' below (opens the account creation page directly; if the site is blocked, connect via Unblock or OpenRung first).\n" +
-                                        "2) Enter your email & a password (min 8 chars), tap Create Account, then open the confirmation email in your inbox to activate your account. (Already have one? Tap 'Or use an existing account' on that page.)\n" +
+                                    "1) Tap 'Sign Up / Login on TunnelBear' below. First test without any VPN to see if signup/login works directly on your network; if blocked, use any working VPN (or another section in PNI Fox) to create your account.\n" +
+                                        "2) Enter your email & a password (min 8 chars), tap Create Account, then open the confirmation email in your inbox to activate your account. (Already have one? Tap 'Or use an existing account'.)\n" +
                                         "3) In Step 1 below, tap 'Download Official Pack' to load all countries automatically (or import a .zip / .ovpn manually).\n" +
-                                        "4) In Step 2 below, enter that exact same email & password and tap 'Save Securely' — your active account will appear in a separate confirmed box.\n" +
-                                        "5) In Step 3, pick a country (e.g. Germany, Netherlands, US), choose your bridge (OpenRung or WARP / MASQUE), and tap Connect!",
-                                    "۱) روی دکمه «ثبت‌نام / ورود به حساب TunnelBear» زیر بزنید تا مستقیم وارد صفحه ساخت اکانت بشید (اگر سایت فیلتر بود، اول با بخش رفع فیلتر یا OpenRung وصل بشید و بعد بازش کنید).\n" +
-                                        "۲) ایمیل و یک رمز عبور (حداقل ۸ کاراکتر) وارد کنید و Create Account رو بزنید، بعد حتماً وارد ایمیل‌تون بشید و لینک تایید TunnelBear رو بزنید تا اکانت فعال بشه. (اگر از قبل اکانت دارید، همون‌جا روی Or use an existing account بزنید.)\n" +
-                                        "۳) توی مرحله ۱ پایین، روی «دانلود بسته رسمی openvpn.zip» بزنید تا همه کشورها خودکار اضافه بشن (یا فایل .zip / .ovpn رو دستی ایمپورت کنید).\n" +
-                                        "۴) توی مرحله ۲ پایین، همون ایمیل و رمز اکانت TunnelBear رو وارد کنید و «ذخیره امن» رو بزنید تا اکانت‌تون در کادر مجزای اکانت ثبت‌شده نمایش داده بشه.\n" +
-                                        "۵) توی مرحله ۳ یک کشور (مثلاً آلمان، هلند یا آمریکا) و مسیر عبور مناسب (OpenRung یا WARP / MASQUE) رو انتخاب کنید و دکمه اتصال رو بزنید!",
+                                        "4) In Step 2 below, enter that exact same email & password and tap 'Save Securely'.\n" +
+                                        "5) Pick a country and tap Connect! Chaining Guide: If Direct OpenVPN (try TCP 443 first) doesn't connect on your ISP, switch 'Chain / Upstream Bridge (Hop 1)' below to 'Chain via WARP' or 'Chain via OpenRung' so traffic tunnels through the bridge first and exits cleanly from TunnelBear.",
+                                    "۱) روی دکمه «ثبت‌نام / ورود به حساب TunnelBear» زیر بزنید. اول بدون فیلترشکن تست کنید ببینید صفحه ثبت‌نام و ورود روی اینترنت شما باز می‌شود یا نه؛ اگر فیلتر بود با هر فیلترشکن دیگری (یا بخش‌های دیگر همین برنامه) وصل شوید و اکانت بسازید.\n" +
+                                        "۲) ایمیل و رمز عبور (حداقل ۸ کاراکتر) وارد کنید و Create Account را بزنید، بعد حتماً لینک تایید ایمیل TunnelBear را باز کنید تا اکانت فعال شود. (اگر از قبل اکانت دارید، روی Or use an existing account بزنید.)\n" +
+                                        "۳) در مرحله ۱ پایین روی «دانلود بسته رسمی openvpn.zip» بزنید تا همه کشورها خودکار اضافه شوند (یا فایل .zip / .ovpn را دستی وارد کنید).\n" +
+                                        "۴) در مرحله ۲ پایین همان ایمیل و رمز اکانت را وارد و «ذخیره امن» کنید.\n" +
+                                        "۵) کشور دلخواه را انتخاب و وصل شوید! راهنمای زنجیر کردن (Chain): اگر حالت مستقیم (اول TCP 443 را تست کنید) روی اینترنت شما وصل نشد، در بخش «چین / پل عبوری (لایه اول)» پایین، حالت را روی «زنجیره با WARP» یا «زنجیره با OpenRung» بگذارید تا اول از فیلترینگ عبور کند و سپس آی‌پی تمیز TunnelBear بگیرید.",
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                             )

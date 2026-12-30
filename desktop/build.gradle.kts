@@ -27,6 +27,14 @@ compose.desktop {
     application {
         mainClass = "ir.pnifox.desktop.MainKt"
 
+        jvmArgs(
+            "-Xms32m",
+            "-Xmx256m",
+            "-XX:+UseG1GC",
+            "-XX:MaxHeapFreeRatio=25",
+            "-XX:MinHeapFreeRatio=10",
+        )
+
         buildTypes.release.proguard {
             isEnabled.set(false)
         }
@@ -42,18 +50,11 @@ compose.desktop {
                 "java.desktop",
                 "java.logging",
                 "java.management",
-                "java.naming",
                 "java.net.http",
                 "java.prefs",
-                "java.security.jgss",
-                "java.security.sasl",
-                "java.sql",
                 "java.xml",
                 "jdk.charsets",
                 "jdk.crypto.ec",
-                "jdk.crypto.cryptoki",
-                "jdk.httpserver",
-                "jdk.localedata",
                 "jdk.unsupported",
             )
 

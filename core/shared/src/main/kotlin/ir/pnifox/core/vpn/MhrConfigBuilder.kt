@@ -143,4 +143,62 @@ object MhrConfigBuilder {
             "$replacement\n$rawScript"
         }
     }
+
+    /**
+     * Derives the 16-char lowercase hex GATE_KEY for Code.gs from the Worker APP_KEY:
+     * `hex(SHA-256("gate:" + appKey.trim())).take(16)`. Exact match with Go `deriveGateKey`.
+     */
+    fun injectTunnelCodeGs(rawScript: String, gateKey: String, workerUrl: String): String {
+        var out = rawScript.replace("PASTE_16_CHAR_GATE_KEY_HERE", gateKey.trim())
+        val cleanWorker = workerUrl.trim()
+        if (cleanWorker.startsWith("http://", ignoreCase = true) || cleanWorker.startsWith("https://", ignoreCase = true)) {
+            val normalized = if (cleanWorker.endsWith("/")) cleanWorker else "$cleanWorker/"
+            out = out.replace("https://mhr-tunnel-worker.YOUR-SUBDOMAIN.workers.dev/", normalized)
+        }
+        return out
+    }
+
+    fun deriveTunnelGateKey(appKey: String): String {
+        val clean = appKey.trim()
+        if (clean.isEmpty()) return ""
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(("gate:$clean").toByteArray(Charsets.UTF_8))
+        val sb = StringBuilder(16)
+        for (i in 0 until 8) {
+            sb.append(String.format("%02x", digest[i].toInt() and 0xFF))
+        }
+        return sb.toString()
+    }
+
+    /**
+     * Builds CLI arguments for `mhr-tunnel` (`libmhrtunnel.so` / `mhr-tunnel.exe` / `mhr-tunnel`).
+     */
+    fun buildTunnelArgs(
+        mhr: MhrSettings,
+        listenHost: String,
+        listenPort: Int,
+    ): List<String> {
+        val cleanIds = mhr.scriptIds
+            .map { MhrDefaultSniPool.extractDeploymentId(it) }
+            .filter { it.isNotBlank() }
+            .distinct()
+        val scriptUrls = cleanIds.map { "https://script.google.com/macros/s/$it/exec" }
+        val directWorker = mhr.tunnelDirectWorker.trim()
+        val googleIp = mhr.googleIp.trim().ifBlank { "216.239.38.120" }
+        val sni = mhr.frontDomain.trim().ifBlank { "dl.google.com" }
+        return buildList {
+            add("-listen"); add("$listenHost:${listenPort.coerceIn(1024, 65535)}")
+            add("-key"); add(mhr.tunnelAppKey.trim())
+            if (scriptUrls.isNotEmpty()) {
+                add("-scripts"); add(scriptUrls.joinToString(","))
+            }
+            if (directWorker.isNotBlank()) {
+                add("-direct-worker"); add(directWorker)
+            }
+            add("-google-ip"); add(googleIp)
+            add("-sni"); add(sni)
+            add("-poll-ms"); add(mhr.tunnelPollMs.coerceIn(5_000, 25_000).toString())
+            add("-batch-ms"); add(mhr.tunnelBatchMs.coerceIn(20, 500).toString())
+        }
+    }
 }

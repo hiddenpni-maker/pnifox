@@ -113,6 +113,7 @@ import ir.pnifox.desktop.ui.tabs.FirefoxVpnDesktopTab
 import ir.pnifox.desktop.ui.tabs.PnifoxCoreDesktopTab
 import ir.pnifox.desktop.ui.tabs.OpenRungDesktopTab
 import ir.pnifox.desktop.ui.tabs.ProtonDesktopTab
+import ir.pnifox.desktop.ui.tabs.TunnelBearDesktopTab
 import ir.pnifox.desktop.ui.tabs.MhrDesktopTab
 import ir.pnifox.desktop.ui.tabs.ScannerDesktopTab
 import ir.pnifox.desktop.ui.tabs.ServersDesktopTab
@@ -434,7 +435,11 @@ fun main(args: Array<String>) {
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     val portLabel = if (app.activeSection == ActiveSectionEngine.MHR) {
-                                        "HTTP :${state.persisted.mhrSettings.listenPort}  SOCKS5 :${state.persisted.mhrSettings.socks5Port}"
+                                        if (state.persisted.mhrSettings.mode == ir.pnifox.core.model.MhrMode.TUNNEL && state.persisted.mhrSettings.proxyOnly) {
+                                            "SOCKS5 :${state.persisted.mhrSettings.socks5Port}"
+                                        } else {
+                                            "HTTP :${state.persisted.mhrSettings.listenPort}  SOCKS5 :${state.persisted.mhrSettings.socks5Port}"
+                                        }
                                     } else {
                                         "SOCKS5 :${state.persisted.aetherSettings.localSocksPort}  HTTP :${app.httpProxyPort}"
                                     }
@@ -458,7 +463,7 @@ fun main(args: Array<String>) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            if (state.selectedTab == DesktopTab.AETHER || state.selectedTab == DesktopTab.PNIFOX_CORE || state.selectedTab == DesktopTab.GAMING || state.selectedTab == DesktopTab.MHR || state.selectedTab == DesktopTab.FIREFOX_VPN || state.selectedTab == DesktopTab.OPENRUNG || state.selectedTab == DesktopTab.PROTON) {
+                            if (state.selectedTab == DesktopTab.AETHER || state.selectedTab == DesktopTab.PNIFOX_CORE || state.selectedTab == DesktopTab.GAMING || state.selectedTab == DesktopTab.MHR || state.selectedTab == DesktopTab.FIREFOX_VPN || state.selectedTab == DesktopTab.OPENRUNG || state.selectedTab == DesktopTab.PROTON || state.selectedTab == DesktopTab.TUNNELBEAR) {
                                 Column(modifier = Modifier.weight(1f, fill = false)) {
                                     val topTabScroll = rememberScrollState()
                                     val topTabScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -495,6 +500,7 @@ fun main(args: Array<String>) {
                                                 DesktopTab.OPENRUNG to dtr("OpenRung", "OpenRung"),
                                                 DesktopTab.FIREFOX_VPN to dtr("Firefox VPN", "فایرفاکس VPN"),
                                                 DesktopTab.PROTON to dtr("Proton VPN", "پروتون VPN"),
+                                                DesktopTab.TUNNELBEAR to dtr("TunnelBear", "تانل‌بیر"),
                                                 DesktopTab.GAMING to dtr("Gaming", "گیمینگ"),
                                                 DesktopTab.MHR to dtr("MHR Relay", "رله MHR"),
                                             ).forEach { (t, lbl) ->
@@ -649,6 +655,7 @@ fun main(args: Array<String>) {
                                     DesktopTab.FIREFOX_VPN -> FirefoxVpnDesktopTab(state, holder)
                                     DesktopTab.OPENRUNG -> OpenRungDesktopTab(state, holder)
                                     DesktopTab.PROTON -> ProtonDesktopTab(state, holder)
+                                    DesktopTab.TUNNELBEAR -> TunnelBearDesktopTab(state, holder)
                                     DesktopTab.DNS -> DnsDesktopTab(state, holder)
                                     DesktopTab.SCANNER -> ScannerDesktopTab(state, holder)
                                     DesktopTab.STATS -> {

@@ -414,6 +414,7 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                         "AUTO" to dtr("Auto (Opera + Psiphon)", "خودکار (اپرا + سایفون)"),
                         "PSIPHON" to dtr("Psiphon Only", "فقط سایفون"),
                         "OPERA" to dtr("Opera VPN Only", "فقط اپرا"),
+                        "NONE" to dtr("No Chain (Direct MASQUE)", "بدون زنجیره (فقط MASQUE)"),
                     ).forEach { (engineCode, label) ->
                         FilterChip(
                             selected = app.pnifoxCoreCleanExitEngine.equals(engineCode, ignoreCase = true),
@@ -422,6 +423,18 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                         )
                     }
                 }
+                val isNoChain = app.pnifoxCoreCleanExitEngine.equals("NONE", ignoreCase = true)
+                if (isNoChain) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = dtr(
+                            "Direct Native MASQUE mode: Opera VPN and Psiphon are completely disabled (zero chaining, lowest latency & battery use).",
+                            "حالت مستقیم بدون زنجیره: اپرا و سایفون کاملاً خاموش‌اند و کل ترافیک مستقیم از تونل Native MASQUE عبور می‌کند (کمترین پینگ و مصرف باتری).",
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 Text(
                     text = dtr("Foreign Exit Country", "کشور آی‌پی خارجی"),
@@ -495,6 +508,7 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                             label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         )
                     }
+                }
                 }
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 Row(

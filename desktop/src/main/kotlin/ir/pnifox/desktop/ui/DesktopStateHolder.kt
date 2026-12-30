@@ -177,6 +177,12 @@ data class DesktopUiState(
     val protonServers: List<ir.pnifox.core.model.ProtonServerInfo> = emptyList(),
     val isLoggingInProton: Boolean = false,
     val protonLoginError: String = "",
+    val tunnelBearEmail: String = "",
+    val tunnelBearHasCredentials: Boolean = false,
+    val tunnelBearServers: List<ir.pnifox.core.model.TunnelBearServerOption> = emptyList(),
+    val tunnelBearBusy: Boolean = false,
+    val tunnelBearMessage: String = "",
+    val tunnelBearError: String = "",
     val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "3.3.3",
 )
 
@@ -241,6 +247,12 @@ private data class RuntimeUiFlags(
     val protonServers: List<ir.pnifox.core.model.ProtonServerInfo> = emptyList(),
     val isLoggingInProton: Boolean = false,
     val protonLoginError: String = "",
+    val tunnelBearEmail: String = "",
+    val tunnelBearHasCredentials: Boolean = false,
+    val tunnelBearServers: List<ir.pnifox.core.model.TunnelBearServerOption> = emptyList(),
+    val tunnelBearBusy: Boolean = false,
+    val tunnelBearMessage: String = "",
+    val tunnelBearError: String = "",
 )
 
 class DesktopStateHolder {
@@ -362,6 +374,12 @@ class DesktopStateHolder {
             protonServers = f.protonServers,
             isLoggingInProton = f.isLoggingInProton,
             protonLoginError = f.protonLoginError,
+            tunnelBearEmail = f.tunnelBearEmail,
+            tunnelBearHasCredentials = f.tunnelBearHasCredentials,
+            tunnelBearServers = f.tunnelBearServers,
+            tunnelBearBusy = f.tunnelBearBusy,
+            tunnelBearMessage = f.tunnelBearMessage,
+            tunnelBearError = f.tunnelBearError,
         )
     }.stateIn(scope, SharingStarted.Eagerly, DesktopUiState())
 
@@ -575,7 +593,7 @@ class DesktopStateHolder {
             ActiveSectionEngine.PNIFOX_CORE -> DesktopTab.PNIFOX_CORE
             ActiveSectionEngine.OPENRUNG -> DesktopTab.OPENRUNG
             ActiveSectionEngine.PROTON -> DesktopTab.PROTON
-            ActiveSectionEngine.TUNNELBEAR -> DesktopTab.AETHER
+            ActiveSectionEngine.TUNNELBEAR -> DesktopTab.TUNNELBEAR
             ActiveSectionEngine.DNS -> DesktopTab.DNS
         }
         selectTab(targetTab)
@@ -1730,6 +1748,22 @@ class DesktopStateHolder {
     fun readMhrScript(fullTunnel: Boolean): String =
         controller.coreLocator.readBundledResourceText(if (fullTunnel) "mhr/CodeFull.gs" else "mhr/Code.gs")
 
+    fun generateAndCopyMhrTunnelCodeGs(): Triple<String, String, String> {
+        val cur = store.stateFlow.value.mhrSettings
+        val appKey = cur.tunnelAppKey.trim().ifBlank {
+            val fresh = MhrConfigBuilder.generateRandomAuthKey()
+            store.updateMhrSettings { it.copy(tunnelAppKey = fresh) }
+            fresh
+        }
+        val gateKey = MhrConfigBuilder.deriveTunnelGateKey(appKey)
+        val raw = controller.coreLocator.readBundledResourceText("mhr/MhrTunnelCode.gs")
+        val injected = MhrConfigBuilder.injectTunnelCodeGs(raw, gateKey, cur.tunnelDirectWorker)
+        return Triple(appKey, gateKey, injected)
+    }
+
+    fun readMhrTunnelAsset(fileName: String): String =
+        controller.coreLocator.readBundledResourceText("mhr/$fileName")
+
     fun importMhrShareLink(raw: String) {
         MhrShareCodec.decode(raw, store.stateFlow.value.mhrSettings)
             .onSuccess { s ->
@@ -2761,6 +2795,164 @@ class DesktopStateHolder {
     fun updateChainBridgeSettings(block: (ir.pnifox.core.model.ChainBridgeSettings) -> ir.pnifox.core.model.ChainBridgeSettings) {
         store.updateAppSettings { it.copy(chainBridgeSettings = block(it.chainBridgeSettings)) }
     }
+    fun refreshTunnelBearState() {
+        scope.launch {
+            val (email, pass) = controller.loadTunnelBearCredentials()
+            val servers = controller.listTunnelBearServers()
+            flags.update {
+                it.copy(
+                    tunnelBearEmail = email,
+                    tunnelBearHasCredentials = email.isNotBlank() && pass.isNotBlank(),
+                    tunnelBearServers = servers,
+                )
+            }
+        }
+    }
+
+    fun saveTunnelBearCredentials(email: String, password: String) {
+        val cleanEmail = email.trim()
+        if (cleanEmail.isBlank() || password.isBlank()) {
+            flags.update { it.copy(tunnelBearError = "Email and password are required.") }
+            return
+        }
+        scope.launch {
+            runCatching { controller.saveTunnelBearCredentials(cleanEmail, password) }
+                .onSuccess {
+                    flags.update {
+                        it.copy(
+                            tunnelBearEmail = cleanEmail,
+                            tunnelBearHasCredentials = true,
+                            tunnelBearError = "",
+                            tunnelBearMessage = "TunnelBear credentials saved.",
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    flags.update { it.copy(tunnelBearError = err.message ?: "Failed to save credentials") }
+                }
+        }
+    }
+
+    fun clearTunnelBearCredentials() {
+        scope.launch {
+            controller.clearTunnelBearCredentials()
+            flags.update {
+                it.copy(
+                    tunnelBearEmail = "",
+                    tunnelBearHasCredentials = false,
+                    tunnelBearError = "",
+                    tunnelBearMessage = "Saved credentials cleared.",
+                )
+            }
+        }
+    }
+
+    fun clearTunnelBearConfigs() {
+        scope.launch {
+            controller.clearTunnelBearConfigs()
+            store.updateAppSettings { it.copy(tunnelBearServerId = "", tunnelBearCountry = "AUTO") }
+            flags.update {
+                it.copy(
+                    tunnelBearServers = emptyList(),
+                    tunnelBearError = "",
+                    tunnelBearMessage = "Imported TunnelBear configs cleared.",
+                )
+            }
+        }
+    }
+
+    fun downloadTunnelBearBundle() {
+        if (flags.value.tunnelBearBusy) return
+        scope.launch {
+            flags.update { it.copy(tunnelBearBusy = true, tunnelBearError = "", tunnelBearMessage = "") }
+            val connectedState = controller.tunnelState.value as? TunnelState.Connected
+            val activeSocksPort = if (connectedState != null &&
+                connectedState.section != ActiveSectionEngine.DNS &&
+                connectedState.section != ActiveSectionEngine.GAMING
+            ) {
+                store.stateFlow.value.appSettings.socksPort
+            } else {
+                null
+            }
+            val res = controller.downloadTunnelBearZip(socksPortOverride = activeSocksPort)
+            res.fold(
+                onSuccess = { list ->
+                    flags.update {
+                        it.copy(
+                            tunnelBearBusy = false,
+                            tunnelBearServers = list,
+                            tunnelBearError = "",
+                            tunnelBearMessage = "Downloaded ${list.size} TunnelBear servers.",
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    flags.update {
+                        it.copy(
+                            tunnelBearBusy = false,
+                            tunnelBearError = err.message ?: "Download failed. Try connecting to a VPN first or import openvpn.zip manually.",
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun importTunnelBearFile(file: File) {
+        if (flags.value.tunnelBearBusy) return
+        scope.launch {
+            flags.update { it.copy(tunnelBearBusy = true, tunnelBearError = "", tunnelBearMessage = "") }
+            val res = controller.importTunnelBearFile(file)
+            res.fold(
+                onSuccess = { list ->
+                    flags.update {
+                        it.copy(
+                            tunnelBearBusy = false,
+                            tunnelBearServers = list,
+                            tunnelBearError = "",
+                            tunnelBearMessage = "Imported ${list.size} server(s) from ${file.name}.",
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    flags.update {
+                        it.copy(
+                            tunnelBearBusy = false,
+                            tunnelBearError = err.message ?: "Import failed.",
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun setTunnelBearCountry(code: String) {
+        val cc = code.trim().uppercase().ifBlank { "AUTO" }
+        store.updateAppSettings { it.copy(tunnelBearCountry = cc, tunnelBearServerId = "") }
+    }
+
+    fun selectTunnelBearServer(serverId: String) {
+        store.updateAppSettings { it.copy(tunnelBearServerId = serverId.trim()) }
+    }
+
+    fun setTunnelBearTransportMode(mode: String) {
+        val clean = when (mode.trim().lowercase()) {
+            "direct" -> "direct"
+            "warp" -> "warp"
+            else -> "openrung"
+        }
+        store.updateAppSettings { it.copy(tunnelBearTransportMode = clean) }
+    }
+
+    fun setTunnelBearProtocolOverride(proto: String) {
+        val clean = when (proto.trim().lowercase()) {
+            "tcp" -> "tcp"
+            "udp" -> "udp"
+            else -> "auto"
+        }
+        store.updateAppSettings { it.copy(tunnelBearProtocolOverride = clean) }
+    }
+
 
     fun setOpenRungCountry(code: String) {
         store.updateAppSettings { it.copy(openRungCountry = code.trim().uppercase().ifBlank { "AUTO" }, openRungRelayId = "") }

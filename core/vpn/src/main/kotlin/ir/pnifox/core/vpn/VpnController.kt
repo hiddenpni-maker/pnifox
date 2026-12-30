@@ -289,7 +289,7 @@ class VpnController @Inject constructor(
         }
         logs.append("Controller", LogLevel.INFO, "Checking native cores for $sectionLogLabel...")
 
-        val missing = binaryRegistry.verifyRequiredBinaries(section, appSettings, aetherSettings, profile, dnsSettings, gamingSettings)
+        val missing = binaryRegistry.verifyRequiredBinaries(section, appSettings, aetherSettings, profile, dnsSettings, gamingSettings, mhrSettings)
         if (missing != null) {
             logs.append("BinaryGuard", LogLevel.ERROR, "Missing binary: ${missing.expectedAbiPath}")
             stateHolder.updateState(TunnelState.Error(section, missing))

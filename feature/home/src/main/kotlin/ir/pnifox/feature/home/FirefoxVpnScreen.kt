@@ -982,8 +982,8 @@ fun FirefoxVpnRoute(
                         )
                         Text(
                             text = tr(
-                                "Tip: If Mozilla sign-in fails on your ISP, connect via Unblock or PNIFOX Core briefly, sign in here, then switch back to Firefox VPN.",
-                                "نکته: اگر ورود موزیلا روی اینترنت شما باز نشد، لحظه‌ای «رفع فیلتر» یا «هسته PNIFOX» را وصل کنید، اینجا لاگین شوید و سپس به فایرفاکس VPN متصل شوید.",
+                                "Sign-in & Chaining Tip: First test signup/login without any VPN to see if Mozilla opens directly on your network; if blocked, sign in using any working VPN (or another section in this app). If Direct connection fails after login, open 'Chain Mode (Upstream Bridge)' below and switch to 'Chain via WARP' or 'Chain via OpenRung'.",
+                                "نکته ورود و زنجیر کردن (Chain): اول بدون فیلترشکن تست کنید ببینید ثبت‌نام و ورود موزیلا روی اینترنت شما باز می‌شود یا نه؛ اگر باز نشد با هر فیلترشکن دیگری (یا بخش‌های دیگر همین برنامه) لاگین شوید. بعد از ورود هم اگر اتصال مستقیم (Direct) روی اپراتور شما وصل نشد، از بخش «اتصال زنجیره‌ای (پل عبوری)» پایین گزینه «زنجیره با WARP» یا «زنجیره با OpenRung» را انتخاب کنید.",
                             ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,

@@ -39,6 +39,10 @@ object MhrShareCodec {
             put("youtube_via_relay", settings.youtubeViaRelay)
             put("block_doh", settings.blockDoh)
             put("tunnel_doh", settings.tunnelDoh)
+            if (settings.tunnelAppKey.isNotBlank()) put("tunnel_app_key", settings.tunnelAppKey)
+            if (settings.tunnelDirectWorker.isNotBlank()) put("tunnel_direct_worker", settings.tunnelDirectWorker)
+            put("tunnel_poll_ms", settings.tunnelPollMs)
+            put("tunnel_batch_ms", settings.tunnelBatchMs)
         }.toString().toByteArray(Charsets.UTF_8)
 
         val compressed = ByteArrayOutputStream().use { bos ->
@@ -65,6 +69,7 @@ object MhrShareCodec {
         val mode = when (obj["mode"]?.jsonPrimitive?.content) {
             "direct", "google_only" -> MhrMode.DIRECT
             "full" -> MhrMode.FULL
+            "tunnel" -> MhrMode.TUNNEL
             else -> MhrMode.APPS_SCRIPT
         }
         val ids = ((obj["script_ids"] as? JsonArray) ?: (obj["apps_script_urls"] as? JsonArray))
@@ -90,6 +95,10 @@ object MhrShareCodec {
             youtubeViaRelay = obj["youtube_via_relay"]?.jsonPrimitive?.booleanOrNull ?: base.youtubeViaRelay,
             blockDoh = obj["block_doh"]?.jsonPrimitive?.booleanOrNull ?: base.blockDoh,
             tunnelDoh = obj["tunnel_doh"]?.jsonPrimitive?.booleanOrNull ?: base.tunnelDoh,
+            tunnelAppKey = obj["tunnel_app_key"]?.jsonPrimitive?.content ?: base.tunnelAppKey,
+            tunnelDirectWorker = obj["tunnel_direct_worker"]?.jsonPrimitive?.content ?: base.tunnelDirectWorker,
+            tunnelPollMs = obj["tunnel_poll_ms"]?.jsonPrimitive?.intOrNull ?: base.tunnelPollMs,
+            tunnelBatchMs = obj["tunnel_batch_ms"]?.jsonPrimitive?.intOrNull ?: base.tunnelBatchMs,
         )
     }
 

@@ -127,7 +127,19 @@ fun AdvancedAetherSection(
                 options = AetherProtocol.entries,
                 selectedItem = aether.protocol,
                 optionLabel = { it.label },
-                onSelect = { proto -> onUpdateAether { it.copy(protocol = proto) } },
+                onSelect = { proto ->
+                    onUpdateAether { cur ->
+                        val curWg = cur.protocol == AetherProtocol.WIREGUARD || cur.protocol == AetherProtocol.WARP_IN_WARP
+                        val nextWg = proto == AetherProtocol.WIREGUARD || proto == AetherProtocol.WARP_IN_WARP
+                        val clearAutoCache = curWg != nextWg && cur.endpointIp.isNotBlank() && cur.endpointIp == cur.lastScannedEndpointIp
+                        cur.copy(
+                            protocol = proto,
+                            endpointIp = if (clearAutoCache) "" else cur.endpointIp,
+                            lastScannedEndpointIp = if (clearAutoCache) "" else cur.lastScannedEndpointIp,
+                            scanForEndpoint = if (clearAutoCache) true else cur.scanForEndpoint,
+                        )
+                    }
+                },
                 icon = Icons.Rounded.Router,
                 modifier = Modifier.weight(1f),
             )

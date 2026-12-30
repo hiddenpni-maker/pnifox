@@ -73,6 +73,7 @@ import ir.pnifox.core.model.ActiveSectionEngine
 import ir.pnifox.core.model.AppLanguage
 import ir.pnifox.core.model.ConnectionMode
 import ir.pnifox.core.model.MhrMode
+import ir.pnifox.core.vpn.MhrConfigBuilder
 import ir.pnifox.core.model.TrafficFormatters
 import ir.pnifox.core.model.TunnelState
 import ir.pnifox.core.ui.CoreLogsModalSheet
@@ -434,14 +435,70 @@ fun MhrRoute(
                         }
 
                         Spacer(Modifier.height(10.dp))
-                        OutlinedTextField(
-                            value = state.settings.authKey,
-                            onValueChange = viewModel::setAuthKey,
-                            label = { Text(tr("auth_key (Shared secret in Code.gs)", "کلید امنیتی (auth_key داخل اسکریپت)")) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
-                        )
+                        if (state.settings.mode == MhrMode.TUNNEL) {
+                            OutlinedTextField(
+                                value = state.settings.tunnelAppKey,
+                                onValueChange = viewModel::setTunnelAppKey,
+                                label = { Text(tr("APP_KEY (Worker secret encryption key)", "کلید APP_KEY (رمز مشترک Worker)")) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
+                            )
+                            val derivedGateKey = remember(state.settings.tunnelAppKey) {
+                                MhrConfigBuilder.deriveTunnelGateKey(state.settings.tunnelAppKey)
+                            }
+                            if (derivedGateKey.isNotBlank()) {
+                                Spacer(Modifier.height(8.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0xFF10B981).copy(alpha = 0.12f),
+                                    border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.35f)),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = tr("GATE_KEY for Code.gs", "کلید GATE_KEY برای Code.gs"),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color(0xFF10B981),
+                                            )
+                                            Text(
+                                                text = derivedGateKey,
+                                                style = MaterialTheme.typography.bodyMedium.copy(
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontWeight = FontWeight.Bold,
+                                                ),
+                                            )
+                                        }
+                                        IconButton(onClick = { clipboard.setText(AnnotatedString(derivedGateKey)) }) {
+                                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy GATE_KEY", modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = state.settings.tunnelDirectWorker,
+                                onValueChange = viewModel::setTunnelDirectWorker,
+                                label = { Text(tr("Direct Worker URL (optional — leave blank for Apps Script)", "لینک مستقیم Worker (اختیاری — برای عبور از گوگل خالی بگذارید)")) },
+                                placeholder = { Text("https://mhr-tunnel-worker.<user>.workers.dev") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
+                            )
+                        } else {
+                            OutlinedTextField(
+                                value = state.settings.authKey,
+                                onValueChange = viewModel::setAuthKey,
+                                label = { Text(tr("auth_key (Shared secret in Code.gs)", "کلید امنیتی (auth_key داخل اسکریپت)")) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
+                            )
+                        }
                     }
                 }
             }
@@ -490,24 +547,51 @@ fun MhrRoute(
                             )
                         }
 
-                        Button(
-                            onClick = { showCaInstallDialog = true },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
-                        ) {
-                            Icon(
-                                if (state.caStatus.isTrustedInstalled) Icons.Rounded.VerifiedUser else Icons.Rounded.LockOpen,
-                                null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                if (state.caStatus.isTrustedInstalled) tr("CA Trusted ✓", "گواهی نصب است ✓")
-                                else tr("MITM CA Cert", "نصب گواهی CA"),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            )
+                        if (state.settings.mode == MhrMode.TUNNEL) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xFF10B981).copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.4f)),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                ) {
+                                    Icon(Icons.Rounded.VerifiedUser, null, modifier = Modifier.size(16.dp), tint = Color(0xFF10B981))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = tr("No CA Needed ✓", "بدون نیاز به گواهی ✓"),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color(0xFF10B981),
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    )
+                                }
+                            }
+                        } else {
+                            Button(
+                                onClick = { showCaInstallDialog = true },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp),
+                            ) {
+                                Icon(
+                                    if (state.caStatus.isTrustedInstalled) Icons.Rounded.VerifiedUser else Icons.Rounded.LockOpen,
+                                    null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    if (state.caStatus.isTrustedInstalled) tr("CA Trusted ✓", "گواهی نصب است ✓")
+                                    else tr("MITM CA Cert", "نصب گواهی CA"),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                )
+                            }
                         }
                     }
                 }
@@ -670,8 +754,9 @@ fun MhrRoute(
                 }
             }
 
-            // 8. Complete Beginner Guide & Code.gs / CodeFull.gs Copy Box
+            // 8. Complete Beginner Guide & Script Copy Box (Mode-aware: MHR-Tunnel Cloudflare vs Classic MITM)
             item {
+                val isTunnelMode = state.settings.mode == MhrMode.TUNNEL
                 PnifoxCard(contentPadding = metrics.cardPadding) {
                     Row(
                         modifier = Modifier.fillMaxWidth().clickable { expandGuide = !expandGuide },
@@ -681,12 +766,20 @@ fun MhrRoute(
                         Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = tr("Complete MHR Setup Guide & Code.gs", "آموزش قدم‌به‌قدم راه‌اندازی MHR + دریافت کد اسکریپت"),
+                                text = if (isTunnelMode) {
+                                    tr("MHR-Tunnel Guide (Cloudflare Worker + Google)", "آموزش قدم‌به‌قدم MHR-Tunnel (کلادفلر Worker + گوگل)")
+                                } else {
+                                    tr("Complete MHR Setup Guide & Code.gs", "آموزش قدم‌به‌قدم راه‌اندازی MHR + دریافت کد اسکریپت")
+                                },
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                             )
                             Text(
-                                text = tr("How to deploy Google Apps Script, get AUTH_KEY, and install CA Cert", "آموزش ساخت اسکریپت گوگل، دریافت کلید و نصب گواهی"),
+                                text = if (isTunnelMode) {
+                                    tr("Zero CA cert • E2E encrypted TCP tunnel for Telegram, WhatsApp & all apps", "بدون نیاز به گواهی CA • تانل رمزنگاری‌شده برای تلگرام، واتساپ و همه برنامه‌ها")
+                                } else {
+                                    tr("How to deploy Google Apps Script, get AUTH_KEY, and install CA Cert", "آموزش ساخت اسکریپت گوگل، دریافت کلید و نصب گواهی")
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -695,93 +788,218 @@ fun MhrRoute(
                     }
                     AnimatedVisibility(visible = expandGuide) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
-                            val steps = if (isFa) {
-                                listOf(
-                                    "۱. اگر سایت script.google.com برای شما فیلتر است، ابتدا حالت MHR را روی «مستقیم (بدون رله)» بگذارید، روی Auto-detect IP بزنید و دکمه اتصال را روشن کنید.",
-                                    "۲. وارد script.google.com شوید، پروژه جدید (New project) بسازید و کد Code.gs زیر را کپی و جایگزین کنید (برای حالت بدون گواهی از CodeFull.gs استفاده کنید).",
-                                    "۳. داخل کد، مقدار AUTH_KEY را یک عبارت دلخواه بگذارید -> دکمه Deploy -> New deployment -> نوع Web app -> گزینه Who has access روی Anyone و Deploy را بزنید.",
-                                    "۴. لینک خروجی (/exec) یا ID بین /macros/s/ و /exec را به همراه AUTH_KEY در بخش بالا وارد کنید (+ افزودن).",
-                                    "۵. دکمه «نصب گواهی CA» را بزنید -> فایل pnifox-mhr-ca.crt در پوشه Downloads ذخیره می‌شود -> در تنظیمات گوشی عبارت CA certificate را جستجو و نصب کنید.",
-                                    "۶. حالا حالت را روی Apps Script (MITM) بگذارید و دکمه اتصال را لمس کنید!",
-                                )
-                            } else {
-                                listOf(
-                                    "1. If script.google.com is blocked, connect first using Mode = 'Direct (SNI Front)' as a bootstrap.",
-                                    "2. Visit script.google.com -> New project -> paste Code.gs (or CodeFull.gs for Full Tunnel without CA cert).",
-                                    "3. Set your secret AUTH_KEY inside the script -> Deploy -> New deployment -> Web app -> Who has access: Anyone.",
-                                    "4. Paste the Web App URL / Deployment ID and your AUTH_KEY above.",
-                                    "5. Tap 'MITM CA Cert' -> export PEM to Downloads -> search 'CA certificate' in Android Settings and install it.",
-                                    "6. Switch Mode back to Apps Script (MITM) and tap Connect!",
-                                )
-                            }
-                            steps.forEach { step ->
-                                Text(step, style = MaterialTheme.typography.bodySmall)
-                            }
-                            var lastGeneratedKey by remember { mutableStateOf("") }
-                            if (lastGeneratedKey.isNotBlank()) {
-                                Text(
-                                    text = if (isFa) "✓ کلید امن رندوم تولید و داخل کد + برنامه ست شد: $lastGeneratedKey" else "✓ Random AUTH_KEY generated & saved: $lastGeneratedKey",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF10B981),
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                            Button(
-                                onClick = {
-                                    viewModel.generateAndPrepareCodeGsAsync(fullTunnel = false) { k, code ->
-                                        lastGeneratedKey = k
-                                        clipboard.setText(AnnotatedString(code))
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(10.dp),
-                            ) {
-                                Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    tr("Copy Code.gs (Auto Random AUTH_KEY)", "کپی Code.gs با کلید رندوم خودکار"),
-                                    maxLines = 1,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                )
-                            }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(
+                            var lastCopyNotice by remember { mutableStateOf("") }
+                            if (isTunnelMode) {
+                                val tunnelSteps = if (isFa) {
+                                    listOf(
+                                        "چرا حالت جدید MHR-Tunnel؟ ترافیک کل گوشی (تلگرام، واتساپ، اینستاگرام، مرورگر) به شکل رمزنگاری‌شده (AES-256-GCM) از روی گوگل به Cloudflare Worker می‌رود و اصلاً به نصب گواهی CA روی گوشی نیاز ندارد.",
+                                        "۱. ساخت کلید امن: روی دکمه «کپی Code.gs (MHR-Tunnel)» زیر بزنید تا کلید APP_KEY خودکار ساخته شود و GATE_KEY داخل کد قرار بگیرد.",
+                                        "۲. دیپلوی Cloudflare Worker (فقط یک بار): یک پوشه بسازید و دو فایل src/index.js و wrangler.toml را از دکمه‌های زیر کپی کنید -> دستور wrangler deploy بزنید -> سپس در داشبورد کلادفلر (Settings -> Variables and Secrets) متغیر Secret با نام APP_KEY را دقیقاً برابر کلید APP_KEY بالا ست کنید و لینک workers.dev خود را کپی کنید.",
+                                        "۳. ساخت پل Google Apps Script: وارد script.google.com شوید -> New project -> کد Code.gs کپی‌شده را پیست کنید و خط WORKER_URL را لینک workers.dev خودتان بگذارید -> Deploy -> New deployment -> Web app -> Who has access روی Anyone -> Deploy.",
+                                        "۴. اتصال: لینک خروجی گوگل (/exec) را در بخش «لینک اسکریپت‌ها» بالا اضافه کنید (یا اگر کلادفلر مستقیم باز است، لینک Worker را در کادر Direct Worker URL بگذارید) و دکمه اتصال را بزنید!",
+                                    )
+                                } else {
+                                    listOf(
+                                        "Why MHR-Tunnel? End-to-end AES-256-GCM TCP multiplexing over Google Apps Script -> Cloudflare Worker. Works with Telegram, WhatsApp & all apps with ZERO CA certificate install.",
+                                        "1. Generate Keys: Tap 'Copy MHR-Tunnel Code.gs' below — a random APP_KEY is saved and its derived GATE_KEY is embedded automatically.",
+                                        "2. Deploy Cloudflare Worker (one-time): Copy src/index.js and wrangler.toml below -> run `wrangler deploy` -> set Secret `APP_KEY` in Cloudflare Dashboard (Settings -> Variables and Secrets) to match the APP_KEY above, and copy your workers.dev URL.",
+                                        "3. Deploy Google Apps Script Bridge: Open script.google.com -> New project -> paste the copied Code.gs -> set WORKER_URL to your workers.dev URL -> Deploy -> New deployment -> Web app -> Who has access: Anyone.",
+                                        "4. Connect: Paste the Google /exec URL in Script URLs above (or put your workers.dev URL in Direct Worker URL if Cloudflare is directly reachable) and tap Connect!",
+                                    )
+                                }
+                                tunnelSteps.forEach { step ->
+                                    Text(step, style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (lastCopyNotice.isNotBlank()) {
+                                    Text(
+                                        text = lastCopyNotice,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF10B981),
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                                Button(
                                     onClick = {
-                                        viewModel.generateAndPrepareCodeGsAsync(fullTunnel = true) { k, code ->
-                                            lastGeneratedKey = k
+                                        viewModel.generateAndPrepareTunnelCodeGsAsync { appKey, gateKey, code ->
                                             clipboard.setText(AnnotatedString(code))
+                                            lastCopyNotice = if (isFa) {
+                                                "✓ کد Code.gs (MHR-Tunnel) با GATE_KEY=$gateKey کپی شد! (APP_KEY=$appKey)"
+                                            } else {
+                                                "✓ Copied MHR-Tunnel Code.gs with GATE_KEY=$gateKey (APP_KEY=$appKey)"
+                                            }
                                         }
                                     },
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(10.dp),
                                 ) {
                                     Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
+                                    Spacer(Modifier.width(6.dp))
                                     Text(
-                                        tr("CodeFull.gs", "CodeFull.gs"),
+                                        tr("Copy MHR-Tunnel Code.gs (Auto Keys)", "کپی Code.gs (MHR-Tunnel) با کلید خودکار"),
                                         maxLines = 1,
                                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                     )
                                 }
-                                androidx.compose.material3.FilledTonalButton(
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            viewModel.readTunnelAssetAsync("MhrTunnelWorker.js") { js ->
+                                                clipboard.setText(AnnotatedString(js))
+                                                lastCopyNotice = if (isFa) "✓ کد Cloudflare Worker (src/index.js) کپی شد." else "✓ Copied Cloudflare Worker (src/index.js)."
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(10.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(tr("Worker index.js", "کد Worker"), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            viewModel.readTunnelAssetAsync("MhrTunnelWrangler.toml") { toml ->
+                                                clipboard.setText(AnnotatedString(toml))
+                                                lastCopyNotice = if (isFa) "✓ فایل wrangler.toml کپی شد." else "✓ Copied wrangler.toml."
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(10.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("wrangler.toml", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                    }
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    androidx.compose.material3.FilledTonalButton(
+                                        onClick = {
+                                            runCatching {
+                                                context.startActivity(
+                                                    android.content.Intent(
+                                                        android.content.Intent.ACTION_VIEW,
+                                                        android.net.Uri.parse("https://dash.cloudflare.com/"),
+                                                    )
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(10.dp),
+                                    ) {
+                                        Text(
+                                            tr("Cloudflare Dash", "داشبورد کلادفلر"),
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    androidx.compose.material3.FilledTonalButton(
+                                        onClick = {
+                                            runCatching {
+                                                context.startActivity(
+                                                    android.content.Intent(
+                                                        android.content.Intent.ACTION_VIEW,
+                                                        android.net.Uri.parse("https://script.google.com/home/start"),
+                                                    )
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(10.dp),
+                                    ) {
+                                        Text(
+                                            tr("script.google.com", "گوگل اسکریپت"),
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            } else {
+                                val steps = if (isFa) {
+                                    listOf(
+                                        "۱. اگر سایت script.google.com برای شما فیلتر است، ابتدا حالت MHR را روی «مستقیم (بدون رله)» بگذارید، روی Auto-detect IP بزنید و دکمه اتصال را روشن کنید.",
+                                        "۲. وارد script.google.com شوید، پروژه جدید (New project) بسازید و کد Code.gs زیر را کپی و جایگزین کنید (برای حالت بدون گواهی از CodeFull.gs استفاده کنید).",
+                                        "۳. داخل کد، مقدار AUTH_KEY را یک عبارت دلخواه بگذارید -> دکمه Deploy -> New deployment -> نوع Web app -> گزینه Who has access روی Anyone و Deploy را بزنید.",
+                                        "۴. لینک خروجی (/exec) یا ID بین /macros/s/ و /exec را به همراه AUTH_KEY در بخش بالا وارد کنید (+ افزودن).",
+                                        "۵. دکمه «نصب گواهی CA» را بزنید -> فایل pnifox-mhr-ca.crt در پوشه Downloads ذخیره می‌شود -> در تنظیمات گوشی عبارت CA certificate را جستجو و نصب کنید.",
+                                        "۶. حالا حالت را روی Apps Script (MITM) بگذارید و دکمه اتصال را لمس کنید!",
+                                    )
+                                } else {
+                                    listOf(
+                                        "1. If script.google.com is blocked, connect first using Mode = 'Direct (SNI Front)' as a bootstrap.",
+                                        "2. Visit script.google.com -> New project -> paste Code.gs (or CodeFull.gs for Full Tunnel without CA cert).",
+                                        "3. Set your secret AUTH_KEY inside the script -> Deploy -> New deployment -> Web app -> Who has access: Anyone.",
+                                        "4. Paste the Web App URL / Deployment ID and your AUTH_KEY above.",
+                                        "5. Tap 'MITM CA Cert' -> export PEM to Downloads -> search 'CA certificate' in Android Settings and install it.",
+                                        "6. Switch Mode back to Apps Script (MITM) and tap Connect!",
+                                    )
+                                }
+                                steps.forEach { step ->
+                                    Text(step, style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (lastCopyNotice.isNotBlank()) {
+                                    Text(
+                                        text = lastCopyNotice,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF10B981),
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                                Button(
                                     onClick = {
-                                        runCatching {
-                                            val intent = android.content.Intent(
-                                                android.content.Intent.ACTION_VIEW,
-                                                android.net.Uri.parse("https://script.google.com/home/start"),
-                                            )
-                                            context.startActivity(intent)
+                                        viewModel.generateAndPrepareCodeGsAsync(fullTunnel = false) { k, code ->
+                                            lastCopyNotice = if (isFa) "✓ کلید امن رندوم تولید و داخل کد + برنامه ست شد: $k" else "✓ Random AUTH_KEY generated & saved: $k"
+                                            clipboard.setText(AnnotatedString(code))
                                         }
                                     },
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(10.dp),
                                 ) {
+                                    Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
                                     Text(
-                                        tr("script.google.com", "باز کردن گوگل اسکریپت"),
-                                        maxLines = 2,
+                                        tr("Copy Code.gs (Auto Random AUTH_KEY)", "کپی Code.gs با کلید رندوم خودکار"),
+                                        maxLines = 1,
                                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                     )
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            viewModel.generateAndPrepareCodeGsAsync(fullTunnel = true) { k, code ->
+                                                lastCopyNotice = if (isFa) "✓ کلید امن رندوم تولید و داخل کد + برنامه ست شد: $k" else "✓ Random AUTH_KEY generated & saved: $k"
+                                                clipboard.setText(AnnotatedString(code))
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(10.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            tr("CodeFull.gs", "CodeFull.gs"),
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    androidx.compose.material3.FilledTonalButton(
+                                        onClick = {
+                                            runCatching {
+                                                val intent = android.content.Intent(
+                                                    android.content.Intent.ACTION_VIEW,
+                                                    android.net.Uri.parse("https://script.google.com/home/start"),
+                                                )
+                                                context.startActivity(intent)
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(10.dp),
+                                    ) {
+                                        Text(
+                                            tr("script.google.com", "باز کردن گوگل اسکریپت"),
+                                            maxLines = 2,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                        )
+                                    }
                                 }
                             }
                         }

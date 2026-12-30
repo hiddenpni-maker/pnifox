@@ -172,12 +172,34 @@ object DesktopSpatialTokens {
     val Error = Color(0xFFF06B76)
 }
 
+private fun loadBundledFontBytes(resourcePath: String): ByteArray? {
+    val loaders = listOfNotNull(
+        ResolvedDesktopPalette::class.java.classLoader,
+        Thread.currentThread().contextClassLoader,
+        ClassLoader.getSystemClassLoader(),
+    ).distinct()
+    for (loader in loaders) {
+        val bytes = runCatching {
+            loader.getResourceAsStream(resourcePath)?.use { it.readBytes() }
+        }.getOrNull()
+        if (bytes != null && bytes.size > 1024) return bytes
+    }
+    return null
+}
+
 private val desktopVazirmatnFamily: FontFamily = runCatching {
-    FontFamily(
-        Font("fonts/vazirmatn_regular.ttf", FontWeight.Normal),
-        Font("fonts/vazirmatn_medium.ttf", FontWeight.Medium),
-        Font("fonts/vazirmatn_bold.ttf", FontWeight.Bold),
-    )
+    val regular = loadBundledFontBytes("fonts/vazirmatn_regular.ttf")
+    val medium = loadBundledFontBytes("fonts/vazirmatn_medium.ttf")
+    val bold = loadBundledFontBytes("fonts/vazirmatn_bold.ttf")
+    if (regular != null && medium != null && bold != null) {
+        FontFamily(
+            Font(identity = "vazirmatn_regular", data = regular, weight = FontWeight.Normal),
+            Font(identity = "vazirmatn_medium", data = medium, weight = FontWeight.Medium),
+            Font(identity = "vazirmatn_bold", data = bold, weight = FontWeight.Bold),
+        )
+    } else {
+        FontFamily.SansSerif
+    }
 }.getOrDefault(FontFamily.SansSerif)
 
 fun resolveDesktopPalette(

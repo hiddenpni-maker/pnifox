@@ -346,7 +346,10 @@ class WindowsVpnController(
                                 if (_tunnelState.value is TunnelState.Connecting) _tunnelState.value = TunnelState.Connecting(section, en, fa, "127.0.0.1:$gatewaySocksPort")
                             },
                             onDiscovered = { ip, port ->
-                                val safePort = if (aether.masqueTransport == MasqueTransport.HTTP2 && port !in setOf(443, 8443)) {
+                                val isMasqueProto = aether.protocol == AetherProtocol.MASQUE ||
+                                    aether.protocol == AetherProtocol.MASQUE_IN_MASQUE ||
+                                    aether.protocol == AetherProtocol.WIREGUARD_OVER_MASQUE
+                                val safePort = if (isMasqueProto && aether.masqueTransport == MasqueTransport.HTTP2 && port !in setOf(443, 8443)) {
                                     443
                                 } else {
                                     port
@@ -512,9 +515,14 @@ class WindowsVpnController(
                         }
                     }
                     ActiveSectionEngine.MHR -> {
-                        bypassIps += mhr.googleIp
+                        if (mhr.googleIp.isNotBlank()) bypassIps += mhr.googleIp
                         val httpPort = mhr.listenPort.coerceIn(1024, 65535)
-                        activeEndpointLabel = "${mhr.mode.labelEn} • ${mhr.googleIp} (HTTP:$httpPort / SOCKS:$internalSocksPort)"
+                        activeEndpointLabel = if (mhr.mode == MhrMode.TUNNEL) {
+                            val target = if (mhr.tunnelDirectWorker.isNotBlank()) "Direct Worker" else mhr.googleIp
+                            "${mhr.mode.labelEn} • $target (SOCKS:$internalSocksPort)"
+                        } else {
+                            "${mhr.mode.labelEn} • ${mhr.googleIp} (HTTP:$httpPort / SOCKS:$internalSocksPort)"
+                        }
                         startMhr(app, aether, mhr, internalSocksPort) { lastLogLine = it }
                     }
                     ActiveSectionEngine.FIREFOX_VPN -> {
@@ -570,11 +578,24 @@ class WindowsVpnController(
                         )
                     }
                     ActiveSectionEngine.TUNNELBEAR -> {
-                        ConnectionError.ProcessExited(
-                            exitCode = -1,
-                            lastLogLine = "TunnelBear OpenVPN tab is currently Android-only",
-                            reasonEn = "TunnelBear (OpenVPN) is ready on Android. Desktop UI support will follow once verified.",
-                            reasonFa = "بخش TunnelBear (OpenVPN) فعلاً روی اندروید فعال است؛ نسخه دسکتاپ پس از تست اندروید اضافه می‌شود.",
+                        activeEndpointLabel = "TunnelBear (OpenVPN)"
+                        startTunnelBearEngine(
+                            app = app,
+                            socksPort = internalSocksPort,
+                            onEndpoint = { activeEndpointLabel = it },
+                            onBypassIps = { ips ->
+                                ips.forEach { ip ->
+                                    val clean = ip.trim()
+                                    if (clean.isNotBlank() && !clean.startsWith("127.") && clean !in bypassIps) {
+                                        bypassIps += clean
+                                    }
+                                }
+                            },
+                            onStage = { en, fa ->
+                                if (_tunnelState.value is TunnelState.Connecting) {
+                                    _tunnelState.value = TunnelState.Connecting(section, en, fa, "127.0.0.1:$gatewaySocksPort")
+                                }
+                            },
                         )
                     }
                     ActiveSectionEngine.OPENRUNG -> {
@@ -599,7 +620,11 @@ class WindowsVpnController(
                         )
                     }
                     ActiveSectionEngine.PNIFOX_CORE -> {
-                        activeEndpointLabel = if (app.pnifoxCoreTurboDualExit) "PNIFOX Core v1.0.1 (Native MASQUE 3-Lane)" else "PNIFOX Core v1.0.1 (Auto-Pilot)"
+                        activeEndpointLabel = when {
+                            app.pnifoxCoreCleanExitEngine.equals("NONE", ignoreCase = true) -> "PNIFOX Core v1.0.1 (Direct MASQUE)"
+                            app.pnifoxCoreTurboDualExit -> "PNIFOX Core v1.0.1 (Native MASQUE 3-Lane)"
+                            else -> "PNIFOX Core v1.0.1 (Auto-Pilot)"
+                        }
                         startPnifoxCore(app, aether, internalSocksPort)
                     }
                     ActiveSectionEngine.DNS -> {
@@ -644,10 +669,14 @@ class WindowsVpnController(
                 val clashPort = pickFreeLocalPort(19090)
 
                 if (isMhrProxyOnly) {
-                    // Proxy-only mode: expose MHR's own HTTP + SOCKS5 listeners directly without changing Windows proxy
+                    // Proxy-only mode: expose MHR's own listeners directly without changing system proxy
                     activeHttpGatewayPort = mhr.listenPort.coerceIn(1024, 65535)
                     activeSocksGatewayPort = internalSocksPort
-                    logs.append("MHR", LogLevel.INFO, "Proxy Only active -> HTTP :${activeHttpGatewayPort} | SOCKS5 :$internalSocksPort")
+                    if (mhr.mode == MhrMode.TUNNEL) {
+                        logs.append("MHR-Tunnel", LogLevel.INFO, "Proxy Only active -> SOCKS5 :$internalSocksPort")
+                    } else {
+                        logs.append("MHR", LogLevel.INFO, "Proxy Only active -> HTTP :${activeHttpGatewayPort} | SOCKS5 :$internalSocksPort")
+                    }
                 } else {
                     // Unified sing-box gateway for BOTH System Proxy and Wintun TUN modes:
                     // ensures HTTP/SOCKS5 parity (fixes Psiphon/DNSTT HTTP routing) AND live speed telemetry + rulesets!
@@ -675,6 +704,7 @@ class WindowsVpnController(
                     val isPnifoxCore = section == ActiveSectionEngine.PNIFOX_CORE
                     val isOpenRung = section == ActiveSectionEngine.OPENRUNG
                     val isProton = section == ActiveSectionEngine.PROTON
+                    val isMhr = section == ActiveSectionEngine.MHR
                     val isAetherTcpOnly = section == ActiveSectionEngine.AETHER && (
                         aether.psiphonEnabled ||
                             aether.torEnabled ||
@@ -691,8 +721,11 @@ class WindowsVpnController(
                         isFirefoxVpn -> if (app.localDns.trim().startsWith("https://", ignoreCase = true)) app.localDns.trim() else "https://1.1.1.1/dns-query"
                         else -> app.effectiveDnsFor(section)
                     }
+                    val isTunnelBearChained = section == ActiveSectionEngine.TUNNELBEAR &&
+                        !app.tunnelBearTransportMode.equals("direct", ignoreCase = true)
                     val effectiveTunApp = when (section) {
                         ActiveSectionEngine.PROTON -> app.copy(mtu = app.mtu.coerceAtMost(1280))
+                        ActiveSectionEngine.TUNNELBEAR -> app.copy(mtu = app.mtu.coerceAtMost(1280))
                         ActiveSectionEngine.GAMING -> app.copy(mtu = persisted.gamingSettings.udpMtu.coerceIn(1280, 1420))
                         else -> app
                     }
@@ -706,7 +739,7 @@ class WindowsVpnController(
                             dnsChangerOnly = isDnsChangerOnly,
                             overrideResolver = effectiveResolver,
                             secondaryOverrideResolver = secondaryOverrideResolver,
-                            rejectQuic = isFirefoxVpn || isPnifoxCore || isOpenRung || isProton || isAetherTcpOnly,
+                            rejectQuic = isFirefoxVpn || isPnifoxCore || isOpenRung || isProton || isMhr || isTunnelBearChained || isAetherTcpOnly,
                         )
                     } else {
                         WindowsTunConfigBuilder.buildSystemGatewayConfig(
@@ -731,6 +764,10 @@ class WindowsVpnController(
                     val gwProc = ProcessBuilder(sbExe.absolutePath, "run", "-c", gatewayFile.absolutePath)
                         .directory(sbExe.parentFile)
                         .redirectErrorStream(true)
+                        .apply {
+                            environment().putIfAbsent("GOGC", "50")
+                            environment().putIfAbsent("GOMEMLIMIT", "160MiB")
+                        }
                         .start()
                     gatewayProcess = gwProc
                     val isWinOs = WindowsPrivilegeHelper.isWindows()
@@ -950,6 +987,8 @@ class WindowsVpnController(
         val pb = ProcessBuilder(cmd).directory(bin.parentFile).redirectErrorStream(true)
         val curPath = pb.environment()["PATH"].orEmpty()
         pb.environment()["PATH"] = "${bin.parentFile.absolutePath}${File.pathSeparator}$curPath"
+        pb.environment().putIfAbsent("GOGC", "50")
+        pb.environment().putIfAbsent("GOMEMLIMIT", "160MiB")
         val proc = pb.start()
         coreProcess = proc
 
@@ -1053,8 +1092,10 @@ class WindowsVpnController(
             if (line.contains("using cloudflare edge", ignoreCase = true) ||
                 line.contains("using gateway", ignoreCase = true) ||
                 line.contains("selected endpoint", ignoreCase = true) ||
+                line.contains("selected wireguard", ignoreCase = true) ||
                 line.contains("selected masque", ignoreCase = true) ||
-                line.contains("best gateway", ignoreCase = true)
+                line.contains("best gateway", ignoreCase = true) ||
+                line.contains("best endpoint", ignoreCase = true)
             ) {
                 peerPattern.find(line)?.let { m ->
                     val ip = m.groupValues[1]
@@ -1470,6 +1511,10 @@ class WindowsVpnController(
             val proc = ProcessBuilder(sbExe.absolutePath, "run", "-c", cfg.absolutePath)
                 .directory(sbExe.parentFile)
                 .redirectErrorStream(true)
+                .apply {
+                    environment().putIfAbsent("GOGC", "50")
+                    environment().putIfAbsent("GOMEMLIMIT", "160MiB")
+                }
                 .start()
             coreProcess = proc
             pumpProcessOutput("Sing-box", proc, onLastLine)
@@ -1495,6 +1540,8 @@ class WindowsVpnController(
             .directory(xrayExe.parentFile)
             .redirectErrorStream(true)
         pb.environment()["XRAY_LOCATION_ASSET"] = store.geoDir.absolutePath
+        pb.environment().putIfAbsent("GOGC", "50")
+        pb.environment().putIfAbsent("GOMEMLIMIT", "160MiB")
         val proc = pb.start()
         coreProcess = proc
         pumpProcessOutput("Xray", proc, onLastLine)
@@ -1508,10 +1555,47 @@ class WindowsVpnController(
         mhrSocksPort: Int,
         onLastLine: (String) -> Unit,
     ): ConnectionError? {
-        val mhrExe = coreLocator.binaryFile("mhrv-rs.exe")
         val mhrHint = if (WindowsPrivilegeHelper.isWindows()) "Run scripts/fetch-windows-cores.ps1" else "Run scripts/fetch-linux-cores.sh"
-        if (!mhrExe.exists()) return ConnectionError.MissingBinary(mhrExe.name, mhrExe.absolutePath, mhrHint)
         val cleanIds = mhr.scriptIds.map { MhrDefaultSniPool.extractDeploymentId(it) }.filter { it.isNotBlank() }
+        val listenHost = if (mhr.shareOnLan || app.allowLan) "0.0.0.0" else "127.0.0.1"
+
+        if (mhr.mode == MhrMode.TUNNEL) {
+            val tunnelExe = coreLocator.binaryFile("mhr-tunnel.exe")
+            if (!tunnelExe.exists()) return ConnectionError.MissingBinary(tunnelExe.name, tunnelExe.absolutePath, mhrHint)
+            val directWorker = mhr.tunnelDirectWorker.trim()
+            if (mhr.tunnelAppKey.trim().isBlank()) {
+                return ConnectionError.ProcessExited(
+                    -1,
+                    "Enter your MHR-Tunnel APP_KEY (Worker secret) before connecting.",
+                )
+            }
+            if (cleanIds.isEmpty() && directWorker.isBlank()) {
+                return ConnectionError.ProcessExited(
+                    -1,
+                    "Add at least one Apps Script Deployment ID (or set Direct Worker URL) for MHR Tunnel mode.",
+                )
+            }
+            val args = MhrConfigBuilder.buildTunnelArgs(
+                mhr = mhr,
+                listenHost = listenHost,
+                listenPort = mhrSocksPort,
+            )
+            logs.append(
+                "MHR-Tunnel",
+                LogLevel.INFO,
+                "Starting ${tunnelExe.name} socks5=$listenHost:$mhrSocksPort ip=${mhr.googleIp} sni=${mhr.frontDomain.ifBlank { "dl.google.com" }} scripts=${cleanIds.size} directWorker=${directWorker.isNotBlank()}",
+            )
+            val pb = ProcessBuilder(listOf(tunnelExe.absolutePath) + args)
+                .directory(store.mhrDir)
+                .redirectErrorStream(true)
+            val proc = pb.start()
+            coreProcess = proc
+            pumpProcessOutput("MHR-Tunnel", proc, onLastLine)
+            return awaitSocksReady("MHR-Tunnel", proc, mhrSocksPort, timeoutMs = 10_000L)
+        }
+
+        val mhrExe = coreLocator.binaryFile("mhrv-rs.exe")
+        if (!mhrExe.exists()) return ConnectionError.MissingBinary(mhrExe.name, mhrExe.absolutePath, mhrHint)
         if ((mhr.mode == MhrMode.APPS_SCRIPT || mhr.mode == MhrMode.FULL) && cleanIds.isEmpty()) {
             return ConnectionError.ProcessExited(
                 -1,
@@ -1519,7 +1603,6 @@ class WindowsVpnController(
             )
         }
         val mhrHttpPort = mhr.listenPort.coerceIn(1024, 65535)
-        val listenHost = if (mhr.shareOnLan || app.allowLan) "0.0.0.0" else "127.0.0.1"
         val cfgFile = File(store.mhrDir, "config.json")
         cfgFile.writeText(
             MhrConfigBuilder.buildConfigJson(
@@ -2991,7 +3074,7 @@ class WindowsVpnController(
                 isChainedOverWarp = needsLowerMtu,
             )
             cfgFile.writeText(patched, Charsets.UTF_8)
-            logs.append("Proton", LogLevel.INFO, "Applied Proton sing-box tuning (wgMtu=${if (needsLowerMtu) 1160 else "default"}, dns=10.2.0.1:53/udp)")
+            logs.append("Proton", LogLevel.INFO, "Applied Proton sing-box tuning (wgMtu=${if (needsLowerMtu) 1160 else "default"}, dns=https://1.1.1.1:443/dns-query)")
         }
 
         val snap = ir.pnifox.core.model.ProtonConnectSnapshot(
@@ -3022,7 +3105,7 @@ class WindowsVpnController(
             RealDelaySocketProber.probeHttp204ViaSocks5(
                 socksHost = "127.0.0.1",
                 socksPort = socksPort,
-                timeoutMs = 5000,
+                timeoutMs = 10_000,
                 fastSingleTarget = false,
             )
         }
@@ -3038,6 +3121,574 @@ class WindowsVpnController(
         logs.append("Proton-WG", LogLevel.INFO, "Desktop Proton live data-plane verified (${protonLiveMs}ms) on ${snap.server}")
         return null
     }
+    private fun tunnelBearStateDir(): File {
+        val dir = File(store.dataDir, "tunnelbear").apply { mkdirs() }
+        WindowsSecurityHelper.hardenDirectoryAcl(dir)
+        return dir
+    }
+
+    private fun setPrivateFileMode(file: File) {
+        runCatching {
+            file.setReadable(false, false)
+            file.setReadable(true, true)
+            file.setWritable(false, false)
+            file.setWritable(true, true)
+        }
+    }
+
+    fun saveTunnelBearCredentials(email: String, password: String) {
+        val dir = tunnelBearStateDir()
+        val credFile = File(dir, "creds.json")
+        if (!credFile.exists()) {
+            runCatching { credFile.createNewFile() }
+        }
+        setPrivateFileMode(credFile)
+        val payload = kotlinx.serialization.json.buildJsonObject {
+            put("email", kotlinx.serialization.json.JsonPrimitive(email.trim()))
+            put("password", kotlinx.serialization.json.JsonPrimitive(password))
+        }.toString()
+        credFile.writeText(payload, Charsets.UTF_8)
+        setPrivateFileMode(credFile)
+        WindowsSecurityHelper.restoreLinuxOwnerIfRoot(credFile)
+    }
+
+    fun loadTunnelBearCredentials(): Pair<String, String> {
+        val credFile = File(tunnelBearStateDir(), "creds.json")
+        if (!credFile.exists()) return "" to ""
+        return runCatching {
+            val obj = json.parseToJsonElement(credFile.readText(Charsets.UTF_8)) as? JsonObject
+                ?: return@runCatching "" to ""
+            val email = obj["email"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val password = obj["password"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            email to password
+        }.getOrDefault("" to "")
+    }
+
+    fun clearTunnelBearCredentials() {
+        WindowsSecurityHelper.secureWipeAndDelete(File(tunnelBearStateDir(), "creds.json"))
+    }
+
+    fun clearTunnelBearConfigs() {
+        val dir = tunnelBearStateDir()
+        WindowsSecurityHelper.secureWipeAndDelete(File(dir, "servers.json"))
+        WindowsSecurityHelper.secureWipeAndDelete(File(dir, "ca.pem"))
+        WindowsSecurityHelper.secureWipeAndDelete(File(dir, "client.crt"))
+        WindowsSecurityHelper.secureWipeAndDelete(File(dir, "client.key"))
+        WindowsSecurityHelper.secureWipeAndDelete(File(store.runtimeDir, "tunnelbear-singbox.json"))
+    }
+
+    fun listTunnelBearServers(): List<ir.pnifox.core.model.TunnelBearServerOption> {
+        val f = File(tunnelBearStateDir(), "servers.json")
+        if (!f.exists()) return emptyList()
+        return runCatching {
+            json.decodeFromString(
+                kotlinx.serialization.builtins.ListSerializer(ir.pnifox.core.model.TunnelBearServerOption.serializer()),
+                f.readText(Charsets.UTF_8),
+            )
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveTunnelBearServers(servers: List<ir.pnifox.core.model.TunnelBearServerOption>) {
+        val f = File(tunnelBearStateDir(), "servers.json")
+        val compactJson = Json { prettyPrint = false }
+        f.writeText(
+            compactJson.encodeToString(
+                kotlinx.serialization.builtins.ListSerializer(ir.pnifox.core.model.TunnelBearServerOption.serializer()),
+                servers,
+            ),
+            Charsets.UTF_8,
+        )
+        setPrivateFileMode(f)
+        WindowsSecurityHelper.restoreLinuxOwnerIfRoot(f)
+    }
+
+    private fun buildTunnelBearHttpClient(socksPortOverride: Int?, connectSec: Long, readSec: Long): OkHttpClient {
+        val builder = OkHttpClient.Builder()
+            .connectTimeout(connectSec, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(readSec, java.util.concurrent.TimeUnit.SECONDS)
+            .followRedirects(true)
+        if (socksPortOverride != null && socksPortOverride > 0) {
+            LocalSocksSessionAuth.applySocks5RemoteDns(builder, socksPortOverride)
+        }
+        return builder.build()
+    }
+
+    private fun readBoundedBytes(stream: java.io.InputStream, maxBytes: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val n = stream.read(buf)
+            if (n <= 0) break
+            total += n
+            check(total <= maxBytes) { "Response exceeds maximum allowed size ($maxBytes bytes)" }
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    private fun fetchTunnelBearPrivateKeyPem(socksPortOverride: Int? = null): String {
+        val stateDir = tunnelBearStateDir()
+        val cachedFile = File(stateDir, "PrivateKey.key")
+        if (cachedFile.exists() && cachedFile.length() > 64L) {
+            val cached = runCatching { cachedFile.readText(Charsets.UTF_8).trim() }.getOrDefault("")
+            if (cached.contains("PRIVATE KEY")) return cached
+        }
+        return runCatching {
+            val client = buildTunnelBearHttpClient(socksPortOverride, connectSec = 10L, readSec = 15L)
+            try {
+                val req = Request.Builder()
+                    .url(ir.pnifox.core.vpn.OpenVpnConfigBuilder.TUNNELBEAR_PRIVATE_KEY_ZIP_URL)
+                    .header("User-Agent", "pnifox-desktop")
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return ""
+                    val rawBytes = resp.body?.byteStream()?.use { readBoundedBytes(it, 256 * 1024) } ?: return ""
+                    val pem = ir.pnifox.core.vpn.OpenVpnConfigBuilder.extractPrivateKeyPem(rawBytes)
+                    if (pem.isNotBlank()) {
+                        cachedFile.writeText(pem, Charsets.UTF_8)
+                        setPrivateFileMode(cachedFile)
+                        WindowsSecurityHelper.restoreLinuxOwnerIfRoot(cachedFile)
+                    }
+                    pem
+                }
+            } finally {
+                runCatching { client.dispatcher.executorService.shutdown() }
+                runCatching { client.connectionPool.evictAll() }
+            }
+        }.getOrDefault("")
+    }
+
+    private fun ensureTunnelBearServerKey(
+        server: ir.pnifox.core.model.TunnelBearServerOption,
+        upstreamSocksPort: Int?,
+    ): ir.pnifox.core.model.TunnelBearServerOption {
+        if (server.keyPem.isNotBlank() || server.certPem.isBlank()) return server
+        val keyPem = fetchTunnelBearPrivateKeyPem(upstreamSocksPort)
+            .ifBlank { if (upstreamSocksPort != null) fetchTunnelBearPrivateKeyPem(null) else "" }
+        if (keyPem.isBlank()) return server
+        val updatedAll = listTunnelBearServers().map { s ->
+            if (s.keyPem.isBlank() && s.certPem.isNotBlank()) s.copy(keyPem = keyPem) else s
+        }
+        if (updatedAll.isNotEmpty()) saveTunnelBearServers(updatedAll)
+        return server.copy(keyPem = keyPem)
+    }
+
+    suspend fun downloadTunnelBearZip(socksPortOverride: Int? = null): Result<List<ir.pnifox.core.model.TunnelBearServerOption>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val client = buildTunnelBearHttpClient(socksPortOverride, connectSec = 12L, readSec = 25L)
+                try {
+                    val req = Request.Builder()
+                        .url(ir.pnifox.core.vpn.OpenVpnConfigBuilder.TUNNELBEAR_OPENVPN_ZIP_URL)
+                        .header("User-Agent", "pnifox-desktop")
+                        .build()
+                    val bytes = client.newCall(req).execute().use { resp ->
+                        check(resp.isSuccessful) { "HTTP ${resp.code} while downloading official TunnelBear bundle" }
+                        val body = resp.body ?: error("Empty response from TunnelBear server.")
+                        body.byteStream().use { readBoundedBytes(it, 12 * 1024 * 1024) }
+                    }
+                    check(bytes.size in 256..(12 * 1024 * 1024)) { "Unexpected TunnelBear bundle size (${bytes.size} bytes)." }
+                    val extraKeyPem = fetchTunnelBearPrivateKeyPem(socksPortOverride)
+                    val parsed = ir.pnifox.core.vpn.OpenVpnConfigBuilder.parseZipBundle(bytes, extraKeyPem = extraKeyPem)
+                    check(parsed.isNotEmpty()) { "Downloaded bundle contains no .ovpn profiles." }
+                    saveTunnelBearServers(parsed)
+                    if (extraKeyPem.isNotBlank()) {
+                        logs.append("TunnelBear", LogLevel.INFO, "Bundled official TunnelBear PrivateKey.key for mTLS (${parsed.size} servers)")
+                    } else {
+                        logs.append("TunnelBear", LogLevel.WARN, "PrivateKey.key.zip could not be fetched during download; will retry on connect")
+                    }
+                    parsed
+                } finally {
+                    runCatching { client.dispatcher.executorService.shutdown() }
+                    runCatching { client.connectionPool.evictAll() }
+                }
+            }
+        }
+
+    suspend fun importTunnelBearFile(file: File): Result<List<ir.pnifox.core.model.TunnelBearServerOption>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                require(file.exists() && file.isFile) { "Selected file does not exist." }
+                require(file.length() in 1..(12 * 1024 * 1024)) { "File size is invalid (max 12 MB)." }
+                val bytes = file.readBytes()
+                val isZip = file.name.endsWith(".zip", ignoreCase = true) ||
+                    (bytes.size >= 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte())
+                if (isZip) {
+                    val cachedKey = runCatching {
+                        File(tunnelBearStateDir(), "PrivateKey.key").takeIf { it.exists() }?.readText(Charsets.UTF_8)?.trim().orEmpty()
+                    }.getOrDefault("")
+                    val parsed = ir.pnifox.core.vpn.OpenVpnConfigBuilder.parseZipBundle(bytes, extraKeyPem = cachedKey)
+                    require(parsed.isNotEmpty()) { "No valid .ovpn profile found inside this ZIP." }
+                    saveTunnelBearServers(parsed)
+                    parsed
+                } else {
+                    val text = bytes.toString(Charsets.UTF_8)
+                    val parsed = ir.pnifox.core.vpn.OpenVpnConfigBuilder.parseSingleOvpn(file.name, text)
+                        ?: error("Invalid .ovpn file (missing remote directive).")
+                    val merged = (listOf(parsed) + listTunnelBearServers().filterNot { it.id == parsed.id })
+                        .sortedBy { it.name.lowercase() }
+                    saveTunnelBearServers(merged)
+                    merged
+                }
+            }
+        }
+
+    private suspend fun startTunnelBearEngine(
+        app: AppSettings,
+        socksPort: Int,
+        onEndpoint: (String) -> Unit = {},
+        onBypassIps: (List<String>) -> Unit = {},
+        onStage: (en: String, fa: String) -> Unit = { _, _ -> },
+    ): ConnectionError? {
+        val sbBin = coreLocator.binaryFile("pnisingbox.exe")
+        if (!sbBin.exists()) {
+            return ConnectionError.MissingBinary(
+                binaryName = sbBin.name,
+                expectedAbiPath = sbBin.absolutePath,
+                buildHint = "Run scripts/fetch-windows-cores.ps1 or scripts/fetch-linux-cores.sh (with_openvpn enabled)",
+            )
+        }
+        val servers = listTunnelBearServers()
+        if (servers.isEmpty()) {
+            return ConnectionError.ProcessExited(
+                exitCode = -1,
+                lastLogLine = "No OpenVPN / TunnelBear config imported",
+                reasonEn = "Download the official TunnelBear openvpn.zip or import a .ovpn file inside the TunnelBear tab first.",
+                reasonFa = "ابتدا داخل تب تانل‌بیر، بسته رسمی openvpn.zip را دانلود یا یک فایل .ovpn ایمپورت کنید.",
+            )
+        }
+        val (email, password) = loadTunnelBearCredentials()
+        if (email.isBlank() || password.isBlank()) {
+            return ConnectionError.ProcessExited(
+                exitCode = -1,
+                lastLogLine = "Missing TunnelBear email/password",
+                reasonEn = "Enter and save your TunnelBear email and password inside the TunnelBear tab first.",
+                reasonFa = "ابتدا ایمیل و رمز اکانت TunnelBear را در تب تانل‌بیر وارد و ذخیره کنید.",
+            )
+        }
+
+        val chosen = servers.firstOrNull { it.id == app.tunnelBearServerId }
+            ?: if (app.tunnelBearCountry.isNotBlank() && !app.tunnelBearCountry.equals("AUTO", ignoreCase = true)) {
+                servers.firstOrNull { it.countryCode.equals(app.tunnelBearCountry, ignoreCase = true) }
+            } else {
+                null
+            }
+            ?: servers.firstOrNull { it.countryCode.equals("DE", ignoreCase = true) }
+            ?: servers.firstOrNull { it.countryCode.equals("NL", ignoreCase = true) }
+            ?: servers.first()
+
+        val mode = when (app.tunnelBearTransportMode.trim().lowercase()) {
+            "direct" -> "direct"
+            "warp" -> "warp"
+            else -> "openrung"
+        }
+
+        val stateDir = tunnelBearStateDir()
+        val cfgFile = File(store.runtimeDir, "tunnelbear-singbox.json")
+        WindowsSecurityHelper.secureWipeAndDelete(cfgFile)
+
+        var upstreamPort: Int? = null
+        if (mode == "warp") {
+            val warpBin = coreLocator.binaryFile("pnifox-core.exe")
+            if (!warpBin.exists()) {
+                return ConnectionError.MissingBinary(
+                    binaryName = warpBin.name,
+                    expectedAbiPath = warpBin.absolutePath,
+                    buildHint = "Run scripts/fetch-windows-cores.ps1 or scripts/fetch-linux-cores.sh",
+                )
+            }
+            val warpPort = pickFreeLocalPort(10872)
+            val warpCtrlPort = pickFreeLocalPort(19872)
+            val warpIdentity = File(stateDir, "warp-masque-id.json")
+            onStage(
+                "Starting Hop 1: WARP MASQUE UDP for TunnelBear...",
+                "راه‌اندازی لایه اول: تونل WARP MASQUE UDP برای تانل‌بیر...",
+            )
+            val cToken = LocalSocksSessionAuth.activeControlToken ?: LocalSocksSessionAuth.generateControlToken()
+            val warpProc = runCatching {
+                ProcessBuilder(
+                    ChainBridgeArgBuilder.buildWarpBridgeArgs(
+                        binPath = warpBin.absolutePath,
+                        bindPort = warpPort,
+                        controlPort = warpCtrlPort,
+                        identityPath = warpIdentity.absolutePath,
+                        settings = app.chainBridgeSettings,
+                    ),
+                ).directory(stateDir).redirectErrorStream(true).apply {
+                    environment()["PNIFOX_CONTROL_TOKEN"] = cToken
+                }.start()
+            }.getOrElse { err ->
+                return ConnectionError.ProcessExited(-1, err.message ?: "Failed to start ${warpBin.name}")
+            }
+            extraDnsttProcesses.add(warpProc)
+            val tbWarpActive = java.util.concurrent.atomic.AtomicBoolean(false)
+            pumpProcessOutput("TunnelBear-WARP", warpProc) { line ->
+                if (isWarpBridgeActiveLine(line)) tbWarpActive.set(true)
+            }
+            val warpErr = awaitWarpBridgeReady("TunnelBear-WARP", warpProc, warpPort, tbWarpActive, timeoutMs = 28_000L)
+            if (warpErr != null) return warpErr
+            delay(600L)
+            upstreamPort = warpPort
+        } else if (mode == "openrung") {
+            val openRungBin = coreLocator.binaryFile("openrung-bridge.exe")
+            val xrayBin = coreLocator.binaryFile("xray.exe")
+            if (!openRungBin.exists() || !xrayBin.exists()) {
+                return ConnectionError.MissingBinary(
+                    binaryName = if (!openRungBin.exists()) openRungBin.name else xrayBin.name,
+                    expectedAbiPath = if (!openRungBin.exists()) openRungBin.absolutePath else xrayBin.absolutePath,
+                    buildHint = "Run scripts/fetch-windows-cores.ps1 or scripts/fetch-linux-cores.sh",
+                )
+            }
+            val openRungPort = pickFreeLocalPort(10874)
+            val orStateDir = File(store.dataDir, "openrung").apply { mkdirs() }
+            val orCfgFile = File(store.runtimeDir, "tunnelbear-openrung-xray.json")
+            WindowsSecurityHelper.secureWipeAndDelete(orCfgFile)
+            onStage(
+                "Starting Hop 1: OpenRung relay for TunnelBear...",
+                "راه‌اندازی لایه اول: رله OpenRung برای تانل‌بیر...",
+            )
+            val orCmd = ChainBridgeArgBuilder.buildOpenRungBridgeArgs(
+                binPath = openRungBin.absolutePath,
+                stateDir = orStateDir.absolutePath,
+                xrayConfigPath = orCfgFile.absolutePath,
+                socksPort = openRungPort,
+                settings = app.chainBridgeSettings,
+            )
+            val orProc = runCatching {
+                ProcessBuilder(orCmd).directory(orStateDir).redirectErrorStream(true).start()
+            }.getOrElse { err ->
+                return ConnectionError.ProcessExited(-1, err.message ?: "Failed to start ${openRungBin.name}")
+            }
+            val orReader = orProc.inputStream.bufferedReader()
+            var orReadyLine: String? = null
+            val orDeadline = System.currentTimeMillis() + 30_000L
+            val orReadWatchdog = scope.launch {
+                delay(32_000L)
+                if (orProc.isAlive) killProcessTree(orProc)
+            }
+            try {
+                while (!userRequestedDisconnect && System.currentTimeMillis() < orDeadline) {
+                    val ln = runCatching { orReader.readLine() }.getOrNull() ?: break
+                    val t = ln.trim()
+                    if (t.isEmpty()) continue
+                    logs.append("TunnelBear-OpenRung", LogLevel.INFO, t)
+                    if (t.startsWith("{") && t.endsWith("}")) {
+                        val obj = runCatching { json.parseToJsonElement(t) as? JsonObject }.getOrNull()
+                        val st = obj?.get("status")?.jsonPrimitive?.contentOrNull?.lowercase()
+                        if (st == "ready") {
+                            orReadyLine = t
+                            break
+                        } else if (st == "error") {
+                            break
+                        }
+                    }
+                }
+            } finally {
+                orReadWatchdog.cancel()
+            }
+            if (userRequestedDisconnect || orReadyLine == null || !orCfgFile.exists()) {
+                killProcessTree(orProc)
+                return ConnectionError.HandshakeTimeout("OpenRung Hop 1 failed for TunnelBear")
+            }
+            val orIps = extractOpenRungRelayIps(orReadyLine)
+            if (orIps.isNotEmpty()) onBypassIps(orIps.toList())
+            if (orReadyLine.contains("\"transport\":\"wss\"", ignoreCase = true) ||
+                orReadyLine.contains("\"transport\": \"wss\"", ignoreCase = true)
+            ) {
+                extraDnsttProcesses.add(orProc)
+                pumpProcessOutput("TunnelBear-OpenRung-WSS", orProc) {}
+            } else {
+                runCatching { orProc.waitFor(2_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+                if (orProc.isAlive) killProcessTree(orProc)
+            }
+            val orXrayPb = ProcessBuilder(xrayBin.absolutePath, "run", "-c", orCfgFile.absolutePath)
+                .directory(xrayBin.parentFile)
+                .redirectErrorStream(true)
+            orXrayPb.environment()["XRAY_LOCATION_ASSET"] = store.geoDir.absolutePath
+            val orXrayProc = orXrayPb.start()
+            extraDnsttProcesses.add(orXrayProc)
+            pumpProcessOutput("TunnelBear-OpenRung-Xray", orXrayProc) {}
+            val orErr = awaitSocksReady("TunnelBear-OpenRung-Xray", orXrayProc, openRungPort, timeoutMs = 12_000L)
+            if (orErr != null) return orErr
+            upstreamPort = openRungPort
+        }
+
+        val effectiveChosen = ensureTunnelBearServerKey(chosen, upstreamPort)
+        val caFile = File(stateDir, "ca.pem").apply {
+            if (effectiveChosen.caPem.isNotBlank()) { writeText(effectiveChosen.caPem, Charsets.UTF_8); setPrivateFileMode(this) }
+            else delete()
+        }
+        val certFile = File(stateDir, "client.crt").apply {
+            if (effectiveChosen.certPem.isNotBlank()) { writeText(effectiveChosen.certPem, Charsets.UTF_8); setPrivateFileMode(this) }
+            else delete()
+        }
+        val keyFile = File(stateDir, "client.key").apply {
+            if (effectiveChosen.keyPem.isNotBlank()) { writeText(effectiveChosen.keyPem, Charsets.UTF_8); setPrivateFileMode(this) }
+            else delete()
+        }
+        if (certFile.exists() && keyFile.exists()) {
+            logs.append("TunnelBear", LogLevel.INFO, "OpenVPN mTLS client cert + PrivateKey.key ready")
+        }
+
+        val preResolvedIp = if (mode == "direct" || mode == "warp") {
+            val resolved = DnsWireCodec.resolveCleanIpv4Direct(effectiveChosen.host, timeoutMs = 2500)
+            if (!resolved.isNullOrBlank() && resolved != effectiveChosen.host) {
+                logs.append("TunnelBear", LogLevel.INFO, "Pre-resolved ${effectiveChosen.host} -> $resolved via encrypted DoH/DoT (bypassing ISP DNS reset)")
+            }
+            resolved
+        } else {
+            null
+        }
+        if (mode == "direct" && !preResolvedIp.isNullOrBlank() && !preResolvedIp.startsWith("127.")) {
+            onBypassIps(listOf(preResolvedIp))
+            logs.append("TunnelBear", LogLevel.INFO, "Bypassing TunnelBear direct IP $preResolvedIp in TUN")
+        }
+
+        val cfgJson = ir.pnifox.core.vpn.OpenVpnConfigBuilder.buildSingBoxOpenVpnConfig(
+            server = effectiveChosen,
+            username = email,
+            password = password,
+            localSocksPort = socksPort,
+            allowLan = false,
+            httpProxyPort = 0,
+            upstreamSocksPort = upstreamPort,
+            protocolOverride = app.tunnelBearProtocolOverride,
+            caPath = if (caFile.exists()) caFile.absolutePath else "",
+            clientCertPath = if (certFile.exists()) certFile.absolutePath else "",
+            clientKeyPath = if (keyFile.exists()) keyFile.absolutePath else "",
+            resolvedServerIp = preResolvedIp,
+            upstreamSupportsUdp = (mode == "warp"),
+        )
+        cfgFile.writeText(cfgJson, Charsets.UTF_8)
+        setPrivateFileMode(cfgFile)
+
+        val snap = ir.pnifox.core.model.TunnelBearConnectSnapshot(
+            serverName = chosen.name,
+            countryCode = chosen.countryCode,
+            host = chosen.host,
+            port = chosen.port,
+            transport = mode,
+        )
+        onEndpoint(snap.displayEndpointLabel())
+
+        val tbNet = when {
+            upstreamPort != null && mode != "warp" -> "tcp"
+            app.tunnelBearProtocolOverride.equals("tcp", ignoreCase = true) -> "tcp"
+            app.tunnelBearProtocolOverride.equals("udp", ignoreCase = true) -> "udp"
+            else -> if (chosen.proto.equals("tcp", ignoreCase = true)) "tcp" else "udp"
+        }
+        logs.append("TunnelBear", LogLevel.INFO, "Starting ${snap.displayEndpointLabel()} (${chosen.host}:${chosen.port}/$tbNet)")
+        onStage(
+            "Starting TunnelBear OpenVPN (${chosen.name})...",
+            "راه‌اندازی OpenVPN تانل‌بیر (${chosen.name})...",
+        )
+
+        val authFailedRef = java.util.concurrent.atomic.AtomicBoolean(false)
+        val dnsBlockedCount = java.util.concurrent.atomic.AtomicInteger(0)
+        val fatalLineRef = java.util.concurrent.atomic.AtomicReference("")
+
+        val sbProc = runCatching {
+            ProcessBuilder(sbBin.absolutePath, "-mode", "singbox", "-config", cfgFile.absolutePath)
+                .directory(stateDir)
+                .redirectErrorStream(true)
+                .start()
+        }.getOrElse { err ->
+            WindowsSecurityHelper.secureWipeAndDelete(cfgFile)
+            return ConnectionError.ProcessExited(-1, err.message ?: "Failed to start ${sbBin.name}")
+        }
+        coreProcess = sbProc
+        pumpProcessOutput("TunnelBear-OVPN", sbProc) { line ->
+            val low = line.lowercase()
+            if (low.contains("auth_failed") || low.contains("authentication failed") || low.contains("bad credentials")) {
+                authFailedRef.set(true)
+                fatalLineRef.set(line)
+            } else if (low.contains("dns: lookup failed") && (low.contains("connection reset") || low.contains("eof"))) {
+                dnsBlockedCount.incrementAndGet()
+                fatalLineRef.compareAndSet("", line)
+            } else if (low.contains("certificate verify failed") || low.contains("tls error") || low.contains("fatal")) {
+                fatalLineRef.compareAndSet("", line)
+            }
+        }
+
+        val socksErr = awaitSocksReady("TunnelBear-OVPN", sbProc, socksPort, timeoutMs = 15_000L)
+        if (socksErr != null) {
+            WindowsSecurityHelper.secureWipeAndDelete(cfgFile)
+            return socksErr
+        }
+
+        onStage(
+            "Waiting for OpenVPN TLS handshake & auth (${chosen.name})...",
+            "در حال انجام دست‌دهی OpenVPN و تایید اکانت تانل‌بیر (${chosen.name})...",
+        )
+        delay(2_000L)
+        val readyDeadline = System.currentTimeMillis() + 33_000L
+        var ovpnLive = false
+        while (!userRequestedDisconnect && System.currentTimeMillis() < readyDeadline && sbProc.isAlive) {
+            if (authFailedRef.get()) {
+                WindowsSecurityHelper.secureWipeAndDelete(cfgFile)
+                killProcessTree(sbProc)
+                coreProcess = null
+                return ConnectionError.ProcessExited(
+                    exitCode = -1,
+                    lastLogLine = fatalLineRef.get().ifBlank { "AUTH_FAILED" },
+                    reasonEn = "TunnelBear rejected your OpenVPN login (AUTH_FAILED). Check email/password (non-Google login), verify your email, and ensure your TunnelBear plan allows OpenVPN.",
+                    reasonFa = "ورود OpenVPN توسط سرور TunnelBear رد شد (AUTH_FAILED). ایمیل/رمز (غیر از ورود مستقیم گوگل)، تایید ایمیل و پشتیبانی پلن اکانت از OpenVPN را بررسی کنید.",
+                )
+            }
+            if (dnsBlockedCount.get() >= 3) {
+                WindowsSecurityHelper.secureWipeAndDelete(cfgFile)
+                killProcessTree(sbProc)
+                coreProcess = null
+                return ConnectionError.HandshakeTimeout(
+                    reasonEn = "Your ISP is resetting DoH DNS lookups for ${chosen.host}. Switch TunnelBear connection mode to WARP or OpenRung.",
+                    reasonFa = "اینترنت شما درخواست‌های DoH برای ${chosen.host} را ریست می‌کند. حالت اتصال تانل‌بیر را روی زنجیره WARP یا OpenRung بگذارید.",
+                )
+            }
+            val httpOk = runCatching {
+                RealDelaySocketProber.openSocks5TcpTunnel(
+                    socksHost = "127.0.0.1",
+                    socksPort = socksPort,
+                    targetHost = "1.1.1.1",
+                    targetPort = 80,
+                    timeoutMs = 2500,
+                ).use { sock ->
+                    sock.soTimeout = 2500
+                    sock.getOutputStream().write("GET / HTTP/1.1\r\nHost: 1.1.1.1\r\nConnection: close\r\n\r\n".toByteArray())
+                    sock.getOutputStream().flush()
+                    val buf = ByteArray(128)
+                    val n = sock.getInputStream().read(buf)
+                    n > 0 && String(buf, 0, n, Charsets.ISO_8859_1).contains("HTTP/")
+                }
+            }.getOrDefault(false)
+            if (httpOk) {
+                ovpnLive = true
+                break
+            }
+            delay(1_500L)
+        }
+        if (!ovpnLive) {
+            WindowsSecurityHelper.secureWipeAndDelete(cfgFile)
+            killProcessTree(sbProc)
+            coreProcess = null
+            if (authFailedRef.get()) {
+                return ConnectionError.ProcessExited(
+                    exitCode = -1,
+                    lastLogLine = fatalLineRef.get().ifBlank { "AUTH_FAILED" },
+                    reasonEn = "TunnelBear rejected your OpenVPN login (AUTH_FAILED). Check email/password and account verification.",
+                    reasonFa = "ورود OpenVPN توسط سرور TunnelBear رد شد (AUTH_FAILED). ایمیل/رمز و تایید اکانت را بررسی کنید.",
+                )
+            }
+            val hint = fatalLineRef.get().take(140)
+            return ConnectionError.HandshakeTimeout(
+                reasonEn = "TunnelBear OpenVPN did not complete handshake within 35s (${chosen.name}). Try switching transport mode (WARP / OpenRung) or another server.${if (hint.isNotBlank()) " [$hint]" else ""}",
+                reasonFa = "دست‌دهی OpenVPN تانل‌بیر روی ${chosen.name} در ۳۵ ثانیه کامل نشد. حالت اتصال (WARP یا OpenRung) یا سرور دیگری را امتحان کنید.${if (hint.isNotBlank()) " [$hint]" else ""}",
+            )
+        }
+        logs.append("TunnelBear-OVPN", LogLevel.INFO, "Desktop TunnelBear OpenVPN live data-plane verified on ${chosen.name} (mode=$mode)")
+        return null
+    }
+
 
     suspend fun getProtonAccountStatus(): ir.pnifox.core.model.ProtonAccountStatus = withContext(Dispatchers.IO) {
         val bridgeBin = coreLocator.binaryFile("proton-bridge.exe")
@@ -3601,17 +4252,26 @@ class WindowsVpnController(
         val aetherBin = coreLocator.binaryFile("aether.exe")
         val operaBin = coreLocator.binaryFile("opera-proxy.exe")
         val nativeMasqueEnabled = true
-        val turboEnabled = app.pnifoxCoreTurboDualExit && aetherBin.exists()
         val cleanExitEngine = app.pnifoxCoreCleanExitEngine.trim().uppercase()
+        val noChainMode = cleanExitEngine == "NONE"
+        val turboEnabled = !noChainMode && app.pnifoxCoreTurboDualExit && aetherBin.exists()
         val reqCountry = app.pnifoxCoreExitCountry.trim().uppercase()
         val operaSupportsExactCountry = reqCountry in setOf("", "AUTO", "EU", "AM", "AS", "SE", "US", "SG")
-        val useOperaCleanExit = operaBin.exists() && (cleanExitEngine == "OPERA" || (cleanExitEngine != "PSIPHON" && operaSupportsExactCountry))
+        val useOperaCleanExit = !noChainMode && operaBin.exists() && (cleanExitEngine == "OPERA" || (cleanExitEngine != "PSIPHON" && operaSupportsExactCountry))
         if (useOperaCleanExit) {
             cleanUpstreams.add("http://127.0.0.1:$operaLanePort")
         }
         if (nativeMasqueEnabled) {
             // Lane 1 (Max-Speed): 100% Native Go WARP MASQUE H3+STUN / H2+Fragment inside pnifox-core (zero Aether dependency!)
-            logs.append("PNIFOX-Core", LogLevel.INFO, "Lane 1 Fast Tunnel: Native Go MASQUE H3+STUN (auto H2 fallback) enabled inside pnifox-core")
+            logs.append(
+                "PNIFOX-Core",
+                LogLevel.INFO,
+                if (noChainMode) {
+                    "Direct MASQUE mode (no Opera/Psiphon chain): Native Go MASQUE H3+STUN (auto H2 fallback) inside pnifox-core"
+                } else {
+                    "Lane 1 Fast Tunnel: Native Go MASQUE H3+STUN (auto H2 fallback) enabled inside pnifox-core"
+                },
+            )
         }
         if (turboEnabled) {
 
@@ -3712,12 +4372,14 @@ class WindowsVpnController(
                 add("--stun-preamble=true")
                 add("--identity"); add(File(store.dataDir, "pnifox-masque-id.json").absolutePath)
                 add("--gateway-cache"); add(File(store.dataDir, "pnifox-gateway-cache.json").absolutePath)
-                add("--psiphon-fallback=true")
-                add("--psiphon-cache"); add(File(store.dataDir, "pnifox-psiphon-cache").absolutePath)
+                add("--psiphon-fallback=${!noChainMode}")
+                if (!noChainMode) {
+                    add("--psiphon-cache"); add(File(store.dataDir, "pnifox-psiphon-cache").absolutePath)
+                }
             }
             val effectiveFastUpstreams = buildList {
                 if (fastUpstreamArg.isNotBlank()) add(fastUpstreamArg)
-                if (app.pnifoxCoreTurboDualExit && aetherBin.exists()) add("127.0.0.1:10827")
+                if (turboEnabled) add("127.0.0.1:10827")
             }.joinToString(",")
             if (effectiveFastUpstreams.isNotBlank()) {
                 add("--upstream-socks"); add(effectiveFastUpstreams)
@@ -3726,10 +4388,10 @@ class WindowsVpnController(
                 add("--clean-exit-socks"); add(cleanUpstreamArg)
                 add("--global-clean-exit=${app.pnifoxCoreGlobalForeignIp}")
             }
-            if (app.pnifoxCoreTurboDualExit && aetherBin.exists()) {
+            if (turboEnabled) {
                 add("--strict-clean-socks"); add("127.0.0.1:$cleanLanePort")
             }
-            val enableOperaBridge = app.pnifoxCoreTurboDualExit && useOperaCleanExit
+            val enableOperaBridge = turboEnabled && useOperaCleanExit
             if (enableOperaBridge) {
                 add("--opera-bridge-bind"); add("127.0.0.1:$operaBridgePort")
                 add("--opera-api-socks"); add("127.0.0.1:$cleanLanePort")

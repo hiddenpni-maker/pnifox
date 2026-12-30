@@ -1491,6 +1491,8 @@ class NativeProcessManager @Inject constructor(
             val caPem = ensureAndroidCaBundlePem()
             if (caPem.exists() && caPem.length() > 1024L) pb.environment()["SSL_CERT_FILE"] = caPem.absolutePath
             pb.environment()["SSL_CERT_DIR"] = "/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts"
+            pb.environment().putIfAbsent("GOGC", "50")
+            pb.environment().putIfAbsent("GOMEMLIMIT", "96MiB")
             if (extraEnv.isNotEmpty()) pb.environment().putAll(extraEnv)
             runCatching { pb.redirectInput(ProcessBuilder.Redirect.from(File("/dev/null"))) }
             pb.start()
@@ -2186,16 +2188,25 @@ class NativeProcessManager @Inject constructor(
         val aetherExe = File(nativeDir, "libaether.so")
         val operaExe = File(nativeDir, "liboperaproxy.so")
         val nativeMasqueEnabled = true
-        val turboEnabled = appSettings.pnifoxCoreTurboDualExit && aetherExe.exists()
         val cleanExitEngine = appSettings.pnifoxCoreCleanExitEngine.trim().uppercase()
+        val noChainMode = cleanExitEngine == "NONE"
+        val turboEnabled = !noChainMode && appSettings.pnifoxCoreTurboDualExit && aetherExe.exists()
         val reqCountry = appSettings.pnifoxCoreExitCountry.trim().uppercase()
         val operaSupportsExactCountry = reqCountry in setOf("", "AUTO", "EU", "AM", "AS", "SE", "US", "SG")
-        val useOperaCleanExit = operaExe.exists() && (cleanExitEngine == "OPERA" || (cleanExitEngine != "PSIPHON" && operaSupportsExactCountry))
+        val useOperaCleanExit = !noChainMode && operaExe.exists() && (cleanExitEngine == "OPERA" || (cleanExitEngine != "PSIPHON" && operaSupportsExactCountry))
         if (useOperaCleanExit) {
             cleanUpstreams.add("http://127.0.0.1:$operaLanePort")
         }
         if (nativeMasqueEnabled) {
-            logs.append("PNIFOX-Core", LogLevel.INFO, "Lane 1 Fast Tunnel: Native Go MASQUE H3+STUN (auto H2 fallback) enabled inside libpnifoxcore.so")
+            logs.append(
+                "PNIFOX-Core",
+                LogLevel.INFO,
+                if (noChainMode) {
+                    "Direct MASQUE mode (no Opera/Psiphon chain): Native Go MASQUE H3+STUN (auto H2 fallback) inside libpnifoxcore.so"
+                } else {
+                    "Lane 1 Fast Tunnel: Native Go MASQUE H3+STUN (auto H2 fallback) enabled inside libpnifoxcore.so"
+                },
+            )
         }
         if (turboEnabled) {
             val ldPaths = listOfNotNull(nativeDir, System.getenv("LD_LIBRARY_PATH")?.takeIf { it.isNotBlank() }).joinToString(":")
@@ -2335,12 +2346,14 @@ class NativeProcessManager @Inject constructor(
                 add("--stun-preamble=true")
                 add("--identity"); add(File(context.filesDir, "pnifox-masque-id.json").absolutePath)
                 add("--gateway-cache"); add(File(context.filesDir, "pnifox-gateway-cache.json").absolutePath)
-                add("--psiphon-fallback=true")
-                add("--psiphon-cache"); add(File(context.filesDir, "pnifox-psiphon-cache").absolutePath)
+                add("--psiphon-fallback=${!noChainMode}")
+                if (!noChainMode) {
+                    add("--psiphon-cache"); add(File(context.filesDir, "pnifox-psiphon-cache").absolutePath)
+                }
             }
             val effectiveFastUpstreams = buildList {
                 if (fastUpstreamArg.isNotBlank()) add(fastUpstreamArg)
-                if (appSettings.pnifoxCoreTurboDualExit && aetherExe.exists()) add("127.0.0.1:10827")
+                if (turboEnabled) add("127.0.0.1:10827")
             }.joinToString(",")
             if (effectiveFastUpstreams.isNotBlank()) {
                 add("--upstream-socks"); add(effectiveFastUpstreams)
@@ -2349,10 +2362,10 @@ class NativeProcessManager @Inject constructor(
                 add("--clean-exit-socks"); add(cleanUpstreamArg)
                 add("--global-clean-exit=${appSettings.pnifoxCoreGlobalForeignIp}")
             }
-            if (appSettings.pnifoxCoreTurboDualExit && aetherExe.exists()) {
+            if (turboEnabled) {
                 add("--strict-clean-socks"); add("127.0.0.1:$cleanLanePort")
             }
-            val enableOperaBridge = appSettings.pnifoxCoreTurboDualExit && useOperaCleanExit
+            val enableOperaBridge = turboEnabled && useOperaCleanExit
             if (enableOperaBridge) {
                 add("--opera-bridge-bind"); add("127.0.0.1:$operaBridgePort")
                 add("--opera-api-socks"); add("127.0.0.1:$cleanLanePort")
@@ -2678,6 +2691,7 @@ class NativeProcessManager @Inject constructor(
     ): ir.pnifox.core.model.TunnelBearServerOption {
         if (server.certPem.isBlank() || server.keyPem.isNotBlank()) return server
         val keyPem = fetchTunnelBearPrivateKeyPem(socksPortOverride)
+            .ifBlank { if (socksPortOverride != null) fetchTunnelBearPrivateKeyPem(null) else "" }
         if (keyPem.isBlank()) {
             logs.append("TunnelBear", LogLevel.WARN, "TunnelBear mTLS PrivateKey.key missing and could not be downloaded")
             return server
@@ -2737,7 +2751,8 @@ class NativeProcessManager @Inject constructor(
         var verifyProc: Process? = null
         try {
             var upstreamPort: Int? = activeTunnelSocksPort?.takeIf { it in 1024..65535 }
-            var upstreamSupportsUdp = upstreamPort != null
+            // Active tunnel may be TCP-only (OpenRung/MHR/Xray); only enable UDP when we spawn our own WARP MASQUE bridge.
+            var upstreamSupportsUdp = false
             val mode = appSettings.tunnelBearTransportMode.trim().lowercase()
             if (upstreamPort == null && mode != "direct") {
                 val warpBin = File(nativeDir, "libpnifoxcore.so")
@@ -2787,7 +2802,7 @@ class NativeProcessManager @Inject constructor(
                 keyFile.writeText(effectiveChosen.keyPem, Charsets.UTF_8)
                 setPrivateFileMode(keyFile)
             }
-            val preResolvedIp = if (upstreamPort == null) {
+            val preResolvedIp = if (upstreamPort == null || upstreamSupportsUdp) {
                 DnsWireCodec.resolveCleanIpv4Direct(effectiveChosen.host, timeoutMs = 2500)
             } else {
                 null
@@ -3114,7 +3129,7 @@ class NativeProcessManager @Inject constructor(
             logs.append("TunnelBear", LogLevel.INFO, "OpenVPN mTLS client cert + PrivateKey.key ready")
         }
 
-        val preResolvedIp = if (mode == "direct") {
+        val preResolvedIp = if (mode == "direct" || mode == "warp") {
             val resolved = DnsWireCodec.resolveCleanIpv4Direct(effectiveChosen.host, timeoutMs = 2500)
             if (!resolved.isNullOrBlank() && resolved != effectiveChosen.host) {
                 logs.append("TunnelBear", LogLevel.INFO, "Pre-resolved ${effectiveChosen.host} -> $resolved via encrypted DoH/DoT (bypassing ISP DNS reset)")
@@ -3154,9 +3169,9 @@ class NativeProcessManager @Inject constructor(
             "در حال اتصال OpenVPN تانل‌بیر (${chosen.name})...",
         )
         val tbNet = when {
+            upstreamPort != null && mode != "warp" -> "tcp"
             appSettings.tunnelBearProtocolOverride.equals("tcp", ignoreCase = true) -> "tcp"
             appSettings.tunnelBearProtocolOverride.equals("udp", ignoreCase = true) -> "udp"
-            upstreamPort != null && mode != "warp" -> "tcp"
             else -> if (chosen.proto.equals("tcp", ignoreCase = true)) "tcp" else "udp"
         }
         logs.append("TunnelBear", LogLevel.INFO, "Starting ${snap.displayEndpointLabel()} (${chosen.host}:${chosen.port}/$tbNet)")
@@ -3568,7 +3583,7 @@ class NativeProcessManager @Inject constructor(
                 isChainedOverWarp = needsLowerMtu,
             )
             cfgFile.writeText(patched, Charsets.UTF_8)
-            logs.append("Proton", LogLevel.INFO, "Applied Proton sing-box tuning (wgMtu=${if (needsLowerMtu) 1160 else "default"}, dns=10.2.0.1:53/udp)")
+            logs.append("Proton", LogLevel.INFO, "Applied Proton sing-box tuning (wgMtu=${if (needsLowerMtu) 1160 else "default"}, dns=https://1.1.1.1:443/dns-query)")
         }
 
         val snap = ir.pnifox.core.model.ProtonConnectSnapshot(
@@ -3602,7 +3617,7 @@ class NativeProcessManager @Inject constructor(
         val protonLiveMs = RealDelaySocketProber.probeHttp204ViaSocks5(
             socksHost = "127.0.0.1",
             socksPort = localSocksPort,
-            timeoutMs = 5000,
+            timeoutMs = 10_000,
             fastSingleTarget = false,
         )
         if (protonLiveMs == null) {
@@ -4341,6 +4356,13 @@ class NativeProcessManager @Inject constructor(
         mhrSessionActive = true
         val socksPort = aetherSettings.localSocksPort
         repeat(24) {
+            if (!mhrEngineManager.isRunning) {
+                stopAll()
+                return@withContext ConnectionError.ProcessExited(
+                    -1,
+                    "MHR engine exited unexpectedly before binding 127.0.0.1:$socksPort. Check Logs for details.",
+                )
+            }
             val open = runCatching {
                 Socket().use { s ->
                     s.connect(InetSocketAddress("127.0.0.1", socksPort), 250)
@@ -4598,6 +4620,7 @@ class NativeProcessManager @Inject constructor(
             "libopenrung.so",
             "libprotonbridge.so",
             "liboperaproxy.so",
+            "libmhrtunnel.so",
         )
     }
 }

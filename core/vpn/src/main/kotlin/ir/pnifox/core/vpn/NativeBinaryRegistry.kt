@@ -15,6 +15,8 @@ import ir.pnifox.core.model.DnsTunnelSettings
 import ir.pnifox.core.model.ExitNode
 import ir.pnifox.core.model.GamingMode
 import ir.pnifox.core.model.GamingSettings
+import ir.pnifox.core.model.MhrMode
+import ir.pnifox.core.model.MhrSettings
 import ir.pnifox.core.model.NativeBinaryId
 import ir.pnifox.core.model.NativeBinaryStatus
 import ir.pnifox.core.model.OneTapPreset
@@ -117,6 +119,7 @@ class NativeBinaryRegistry @Inject constructor(
         activeProfile: ProxyProfile?,
         dnsSettings: DnsTunnelSettings = DnsTunnelSettings(),
         gamingSettings: GamingSettings = GamingSettings(),
+        mhrSettings: MhrSettings = MhrSettings(),
     ): ConnectionError.MissingBinary? {
         val statuses = inspectAll().associateBy { it.binary }
         val abi = primaryAbi()
@@ -181,7 +184,13 @@ class NativeBinaryRegistry @Inject constructor(
                         }
                     }
                 }
-                ActiveSectionEngine.MHR -> add(NativeBinaryId.MHR)
+                ActiveSectionEngine.MHR -> {
+                    if (mhrSettings.mode == MhrMode.TUNNEL) {
+                        add(NativeBinaryId.MHR_TUNNEL)
+                    } else {
+                        add(NativeBinaryId.MHR)
+                    }
+                }
                 ActiveSectionEngine.FIREFOX_VPN -> add(NativeBinaryId.FIREFOX_VPN)
                 ActiveSectionEngine.PNIFOX_CORE -> add(NativeBinaryId.PNIFOX_CORE)
                 ActiveSectionEngine.PROTON -> {
