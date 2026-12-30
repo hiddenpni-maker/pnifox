@@ -1491,6 +1491,8 @@ class NativeProcessManager @Inject constructor(
             val caPem = ensureAndroidCaBundlePem()
             if (caPem.exists() && caPem.length() > 1024L) pb.environment()["SSL_CERT_FILE"] = caPem.absolutePath
             pb.environment()["SSL_CERT_DIR"] = "/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts"
+            pb.environment().putIfAbsent("GOGC", "50")
+            pb.environment().putIfAbsent("GOMEMLIMIT", "96MiB")
             if (extraEnv.isNotEmpty()) pb.environment().putAll(extraEnv)
             runCatching { pb.redirectInput(ProcessBuilder.Redirect.from(File("/dev/null"))) }
             pb.start()

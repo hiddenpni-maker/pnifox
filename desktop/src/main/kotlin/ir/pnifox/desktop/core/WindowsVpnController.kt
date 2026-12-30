@@ -731,6 +731,10 @@ class WindowsVpnController(
                     val gwProc = ProcessBuilder(sbExe.absolutePath, "run", "-c", gatewayFile.absolutePath)
                         .directory(sbExe.parentFile)
                         .redirectErrorStream(true)
+                        .apply {
+                            environment().putIfAbsent("GOGC", "50")
+                            environment().putIfAbsent("GOMEMLIMIT", "160MiB")
+                        }
                         .start()
                     gatewayProcess = gwProc
                     val isWinOs = WindowsPrivilegeHelper.isWindows()
@@ -950,6 +954,8 @@ class WindowsVpnController(
         val pb = ProcessBuilder(cmd).directory(bin.parentFile).redirectErrorStream(true)
         val curPath = pb.environment()["PATH"].orEmpty()
         pb.environment()["PATH"] = "${bin.parentFile.absolutePath}${File.pathSeparator}$curPath"
+        pb.environment().putIfAbsent("GOGC", "50")
+        pb.environment().putIfAbsent("GOMEMLIMIT", "160MiB")
         val proc = pb.start()
         coreProcess = proc
 
@@ -1470,6 +1476,10 @@ class WindowsVpnController(
             val proc = ProcessBuilder(sbExe.absolutePath, "run", "-c", cfg.absolutePath)
                 .directory(sbExe.parentFile)
                 .redirectErrorStream(true)
+                .apply {
+                    environment().putIfAbsent("GOGC", "50")
+                    environment().putIfAbsent("GOMEMLIMIT", "160MiB")
+                }
                 .start()
             coreProcess = proc
             pumpProcessOutput("Sing-box", proc, onLastLine)
@@ -1495,6 +1505,8 @@ class WindowsVpnController(
             .directory(xrayExe.parentFile)
             .redirectErrorStream(true)
         pb.environment()["XRAY_LOCATION_ASSET"] = store.geoDir.absolutePath
+        pb.environment().putIfAbsent("GOGC", "50")
+        pb.environment().putIfAbsent("GOMEMLIMIT", "160MiB")
         val proc = pb.start()
         coreProcess = proc
         pumpProcessOutput("Xray", proc, onLastLine)
