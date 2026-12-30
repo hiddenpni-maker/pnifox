@@ -173,7 +173,7 @@ fi
 
 if command -v go >/dev/null 2>&1 && [ -d "$ROOT_DIR/core-go/singbox-lantern" ]; then
   echo "[6e/7] Building pnisingbox (sing-box with OpenVPN for TunnelBear) for Linux amd64..."
-  (cd "$ROOT_DIR/core-go/singbox-lantern" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags "with_quic,with_wireguard,with_utls,with_gvisor,with_openvpn" -trimpath -buildvcs=false -ldflags "-s -w -buildid= -checklinkname=0" -o "$OUT_DIR/pnisingbox" .)
+  (cd "$ROOT_DIR/core-go/singbox-lantern" && CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -tags "with_quic,with_wireguard,with_utls,with_gvisor,with_openvpn" -trimpath -buildvcs=false -ldflags "-s -w -buildid= -checklinkname=0" -o "$OUT_DIR/pnisingbox" .)
 fi
 
 if command -v go >/dev/null 2>&1 && [ -d "$ROOT_DIR/core-go/mhr-tunnel" ]; then

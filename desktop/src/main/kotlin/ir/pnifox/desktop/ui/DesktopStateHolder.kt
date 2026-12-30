@@ -2870,7 +2870,8 @@ class DesktopStateHolder {
                 connectedState.section != ActiveSectionEngine.DNS &&
                 connectedState.section != ActiveSectionEngine.GAMING
             ) {
-                store.stateFlow.value.appSettings.socksPort
+                connectedState.localSocksPort.takeIf { it > 0 }
+                    ?: store.stateFlow.value.aetherSettings.localSocksPort
             } else {
                 null
             }
