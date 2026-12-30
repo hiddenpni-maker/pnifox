@@ -123,6 +123,7 @@ fun RulesetsEditorContent(
                     minLines = 2,
                     maxLines = 5,
                     modifier = Modifier.fillMaxWidth(),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                 )
                 OutlinedTextField(
                     value = appSettings.customBlockRules,
@@ -132,6 +133,7 @@ fun RulesetsEditorContent(
                     minLines = 2,
                     maxLines = 5,
                     modifier = Modifier.fillMaxWidth(),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                 )
             }
         }

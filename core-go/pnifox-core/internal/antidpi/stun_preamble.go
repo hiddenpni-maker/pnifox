@@ -29,7 +29,7 @@ func DefaultSTUNPreambleConfig() STUNPreambleConfig {
 		Enabled:     true,
 		PacketCount: 2,
 		Interval:    8 * time.Millisecond,
-		RewarmIdle:  120 * time.Second,
+		RewarmIdle:  50 * time.Second,
 	}
 }
 

@@ -78,7 +78,8 @@ fun AnimatedProtocolBrandLogo(
         BrandLogoKind.HTTP3 -> Icons.Rounded.Speed to Color(0xFF35C98A)
         BrandLogoKind.WARP_DIRECT -> Icons.Rounded.Cloud to Color(0xFFF97316)
     }
-    val pulse = if (animate) {
+    val isWindowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    val pulse = if (animate && isWindowFocused) {
         val transition = rememberInfiniteTransition(label = "deskBrandLogoPulse")
         transition.animateFloat(
             initialValue = 0.94f,

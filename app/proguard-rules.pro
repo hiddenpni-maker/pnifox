@@ -1,4 +1,6 @@
 -keep class ir.pnifox.** { *; }
+-keep class ir.pni.** { *; }
+-dontwarn ir.pni.**
 -keep class com.therealaleph.mhrv.** { *; }
 -keep class ca.psiphon.** { *; }
 -keep class core.** { *; }

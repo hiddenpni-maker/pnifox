@@ -21,6 +21,7 @@ class SniSpoofServer {
     private val running = AtomicBoolean(false)
     @Volatile
     private var pool: java.util.concurrent.ExecutorService? = null
+    private val activeSockets = java.util.concurrent.ConcurrentHashMap.newKeySet<Socket>()
 
     val isRunning: Boolean
         get() = running.get()
@@ -61,6 +62,8 @@ class SniSpoofServer {
         running.set(false)
         runCatching { serverSocket?.close() }
         serverSocket = null
+        activeSockets.forEach { sock -> runCatching { sock.close() } }
+        activeSockets.clear()
         runCatching { pool?.shutdownNow() }
         pool = null
     }
@@ -75,8 +78,11 @@ class SniSpoofServer {
         fragDelayMs: Long,
         socketProtector: ((Socket) -> Unit)?,
     ) {
+        activeSockets.add(client)
+        try {
         client.use { c ->
             val remote = Socket()
+            activeSockets.add(remote)
             runCatching {
                 socketProtector?.invoke(remote)
                 remote.connect(InetSocketAddress(targetHost, targetPort), 8000)
@@ -118,8 +124,12 @@ class SniSpoofServer {
                 runCatching { c.shutdownOutput() }
                 runCatching { upDone.await(1_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
             }.also {
+                activeSockets.remove(remote)
                 runCatching { remote.close() }
             }
+        }
+        } finally {
+            activeSockets.remove(client)
         }
     }
 

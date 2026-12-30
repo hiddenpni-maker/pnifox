@@ -1146,6 +1146,7 @@ fun FirefoxVpnRoute(
                                     label = { Text(tr("Verification Code", "کد تایید")) },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(
@@ -1190,6 +1191,7 @@ fun FirefoxVpnRoute(
                             label = { Text(tr("Mozilla Email", "ایمیل حساب موزیلا")) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                         )
                         Spacer(Modifier.height(8.dp))
                         OutlinedTextField(
@@ -1207,6 +1209,7 @@ fun FirefoxVpnRoute(
                                 }
                             },
                             modifier = Modifier.fillMaxWidth(),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                         )
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1639,6 +1642,7 @@ fun FirefoxVpnRoute(
                         label = { Text(tr("e.g. 151.101.1.91 (leave blank for Auto)", "مثلاً 151.101.1.91 (برای خودکار خالی بگذارید)")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                     )
 
                     Spacer(Modifier.height(10.dp))
@@ -1665,6 +1669,7 @@ fun FirefoxVpnRoute(
                         label = { Text(tr("Relay URL (https://.../?secret=...)", "آدرس رله شخصی (Cloudflare Worker / PHP)")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                     )
                     Spacer(Modifier.height(6.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

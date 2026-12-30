@@ -613,7 +613,7 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 					continue
 				}
 				stallFor := time.Since(time.Unix(0, lastRxNano.Load()))
-				if stallFor >= 20*time.Second {
+				if stallFor >= 12*time.Second {
 					fmt.Fprintf(os.Stderr, "[stealth-watchdog] %s rx stalled (%d tx with no rx for %v), reconnecting\n", target, pending, stallFor.Round(time.Millisecond))
 					txSinceRx.Store(0)
 					lastRxNano.Store(time.Now().UnixNano())
@@ -705,10 +705,10 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 					return
 				case <-time.After(rxBackoff):
 				}
-				if rxBackoff < 30*time.Second {
+				if rxBackoff < 12*time.Second {
 					rxBackoff *= 2
-					if rxBackoff > 30*time.Second {
-						rxBackoff = 30 * time.Second
+					if rxBackoff > 12*time.Second {
+						rxBackoff = 12 * time.Second
 					}
 				}
 				if rerr := reconnect(c); rerr == nil {

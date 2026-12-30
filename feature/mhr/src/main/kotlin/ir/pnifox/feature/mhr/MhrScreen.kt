@@ -373,6 +373,7 @@ fun MhrRoute(
                                 minLines = 2,
                                 maxLines = 4,
                                 modifier = Modifier.weight(1f),
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                             )
                             Button(
                                 onClick = {
@@ -439,6 +440,7 @@ fun MhrRoute(
                             label = { Text(tr("auth_key (Shared secret in Code.gs)", "کلید امنیتی (auth_key داخل اسکریپت)")) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                         )
                     }
                 }
@@ -455,6 +457,7 @@ fun MhrRoute(
                             label = { Text("google_ip") },
                             singleLine = true,
                             modifier = Modifier.weight(1f),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                         )
                         OutlinedTextField(
                             value = state.settings.frontDomain,
@@ -462,6 +465,7 @@ fun MhrRoute(
                             label = { Text("front_domain") },
                             singleLine = true,
                             modifier = Modifier.weight(1f),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                         )
                     }
                     Spacer(Modifier.height(8.dp))
@@ -554,6 +558,7 @@ fun MhrRoute(
                                     label = { Text(tr("Add Custom SNI", "افزودن SNI دلخواه")) },
                                     singleLine = true,
                                     modifier = Modifier.weight(1f),
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                                 )
                                 IconButton(
                                     onClick = {
@@ -658,6 +663,7 @@ fun MhrRoute(
                                 label = { Text("Upstream SOCKS5 (optional)") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                             )
                         }
                     }
@@ -885,6 +891,7 @@ fun MhrRoute(
                     minLines = 3,
                     maxLines = 6,
                     modifier = Modifier.fillMaxWidth(),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                 )
             },
             confirmButton = {

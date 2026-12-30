@@ -2470,6 +2470,13 @@ class WindowsVpnController(
     }.getOrDefault(false)
 
     fun ensureFirefoxPanelRunning(): Boolean {
+        val curState = _tunnelState.value
+        val otherEngineActive = (curState is TunnelState.Connected && curState.section != ActiveSectionEngine.FIREFOX_VPN) ||
+            (curState is TunnelState.Connecting && curState.section != ActiveSectionEngine.FIREFOX_VPN)
+        if (otherEngineActive) {
+            logs.append("FirefoxVPN", LogLevel.WARN, "Another VPN engine is active/connecting; skipping background firefox-vpn-core launch.")
+            return false
+        }
         val bin = coreLocator.binaryFile("firefox-vpn-core.exe")
         if (!bin.exists()) {
             logs.append("FirefoxVPN", LogLevel.ERROR, "firefox-vpn-core.exe missing from resources")

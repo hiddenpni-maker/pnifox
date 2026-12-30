@@ -105,6 +105,7 @@ fun AdvancedAetherSection(
             label = { Text(tr("Primary Host (Fallback: ${aether.warpApiFallbackHost})", "میزبان اصلی (جایگزین: ${aether.warpApiFallbackHost})")) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
+            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
         )
         PnifoxSwitchRow(
             title = tr("Fragment ClientHello for API calls", "تکه‌سازی ClientHello برای درخواست‌های API"),
@@ -172,6 +173,7 @@ fun AdvancedAetherSection(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.weight(1f),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                 )
                 OutlinedTextField(
                     value = aether.fragmentDelayMs,
@@ -184,6 +186,7 @@ fun AdvancedAetherSection(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.weight(1f),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                 )
             }
         }
@@ -200,6 +203,7 @@ fun AdvancedAetherSection(
                     label = { Text(tr("ECH DNS", "DNS برای ECH")) },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                 )
                 OutlinedTextField(
                     value = aether.echDomain,
@@ -207,6 +211,7 @@ fun AdvancedAetherSection(
                     label = { Text(tr("ECH domain", "دامنه ECH")) },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                 )
             }
         }
@@ -259,6 +264,7 @@ fun AdvancedAetherSection(
             minLines = 1,
             maxLines = 2,
             modifier = Modifier.fillMaxWidth(),
+            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
         )
         PnifoxSwitchRow(
             title = tr("Enable Psiphon Exit", "فعال‌سازی خروجی سایفون"),
@@ -302,6 +308,7 @@ fun AdvancedAetherSection(
             minLines = 2,
             maxLines = 4,
             modifier = Modifier.fillMaxWidth(),
+            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
         )
         OutlinedTextField(
             value = aether.psiphonCdnSniHostnames,
@@ -310,6 +317,7 @@ fun AdvancedAetherSection(
             minLines = 2,
             maxLines = 4,
             modifier = Modifier.fillMaxWidth(),
+            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
         )
         PnifoxSwitchRow(
             title = tr("Start from bundled psiphon_servers.dat", "شروع از فایل داخلی psiphon_servers.dat"),

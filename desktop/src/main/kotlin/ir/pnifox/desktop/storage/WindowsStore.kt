@@ -144,9 +144,10 @@ class WindowsStore(
             DesktopWriteScheduler.executor.schedule(
                 {
                     scheduledWrite.set(false)
-                    if (writeDirty.getAndSet(false)) {
-                        val snapshot = synchronized(lock) { _stateFlow.value }
-                        writeStateAtomically(snapshot)
+                    synchronized(lock) {
+                        if (writeDirty.getAndSet(false)) {
+                            writeStateAtomically(_stateFlow.value)
+                        }
                     }
                 },
                 350L,

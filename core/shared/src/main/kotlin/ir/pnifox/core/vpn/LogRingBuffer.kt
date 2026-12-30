@@ -44,11 +44,10 @@ class LogRingBuffer @Inject constructor() {
         if (flushScheduled.compareAndSet(false, true)) {
             emitScope.launch {
                 delay(200L)
-                val snapshot = synchronized(lock) {
+                synchronized(lock) {
                     flushScheduled.set(false)
-                    entries.toList()
+                    _logsFlow.value = entries.toList()
                 }
-                _logsFlow.value = snapshot
             }
         }
     }

@@ -1028,6 +1028,7 @@ fun HomeRoute(
                                 minLines = 2,
                                 maxLines = 3,
                                 modifier = Modifier.fillMaxWidth(),
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                             )
                             Spacer(Modifier.height(8.dp))
                             OutlinedTextField(
@@ -1037,6 +1038,7 @@ fun HomeRoute(
                                 minLines = 1,
                                 maxLines = 2,
                                 modifier = Modifier.fillMaxWidth(),
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                             )
                         } else {
                             Row(
@@ -1242,6 +1244,7 @@ fun HomeRoute(
                                         label = { Text("API Host") },
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth(),
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OutlinedTextField(
@@ -1250,6 +1253,7 @@ fun HomeRoute(
                                             label = { Text("API IP[:Port]") },
                                             singleLine = true,
                                             modifier = Modifier.weight(1f),
+                                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                                         )
                                         OutlinedTextField(
                                             value = state.aetherSettings.warpApiSni,
@@ -1257,6 +1261,7 @@ fun HomeRoute(
                                             label = { Text("API SNI") },
                                             singleLine = true,
                                             modifier = Modifier.weight(1f),
+                                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                                         )
                                     }
                                     PnifoxSwitchRow(
@@ -1346,6 +1351,7 @@ fun HomeRoute(
                                         } else null,
                                         singleLine = true,
                                         modifier = Modifier.weight(2f),
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                                     )
                                     var epPortDraft by remember(state.aetherSettings.endpointPort) { mutableStateOf(state.aetherSettings.endpointPort.toString()) }
                                     OutlinedTextField(
@@ -1359,6 +1365,7 @@ fun HomeRoute(
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         singleLine = true,
                                         modifier = Modifier.weight(1f),
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                                     )
                                 }
                             }
@@ -1410,6 +1417,7 @@ fun HomeRoute(
                                         } else null,
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth(),
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                                     )
                                     OutlinedButton(
                                         onClick = viewModel::scanBestMasqueSnis,
@@ -1473,6 +1481,7 @@ fun HomeRoute(
                                                 label = { Text("Size (8-16)") },
                                                 singleLine = true,
                                                 modifier = Modifier.weight(1f),
+                                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                                             )
                                             OutlinedTextField(
                                                 value = state.aetherSettings.fragmentDelayMs,
@@ -1480,6 +1489,7 @@ fun HomeRoute(
                                                 label = { Text("Delay ms") },
                                                 singleLine = true,
                                                 modifier = Modifier.weight(1f),
+                                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                                             )
                                         }
                                     }
@@ -1496,6 +1506,7 @@ fun HomeRoute(
                                                 label = { Text("ECH DNS") },
                                                 singleLine = true,
                                                 modifier = Modifier.weight(1f),
+                                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                                             )
                                             OutlinedTextField(
                                                 value = state.aetherSettings.echDomain,
@@ -1503,6 +1514,7 @@ fun HomeRoute(
                                                 label = { Text("ECH Domain") },
                                                 singleLine = true,
                                                 modifier = Modifier.weight(1f),
+                                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                                             )
                                         }
                                         PnifoxSwitchRow(

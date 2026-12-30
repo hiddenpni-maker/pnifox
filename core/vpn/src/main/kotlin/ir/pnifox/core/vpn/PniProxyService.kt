@@ -449,6 +449,7 @@ class PniProxyService : Service() {
             var lastRx = android.net.TrafficStats.getUidRxBytes(uid).coerceAtLeast(0L)
             var lastTx = android.net.TrafficStats.getUidTxBytes(uid).coerceAtLeast(0L)
             var idleDaemonTick = 0
+            var wasScreenOffPaused = false
             try {
                 while (isActive && !userRequestedStop) {
                     val connected = vpnStateHolder.tunnelState.value as? TunnelState.Connected ?: break
@@ -456,6 +457,7 @@ class PniProxyService : Service() {
                     if (vpnStateHolder.tunnelState.value !is TunnelState.Connected) break
                     val screenOffPaused = pauseOnScreenOff && !isScreenInteractive
                     if (screenOffPaused) {
+                        wasScreenOffPaused = true
                         idleDaemonTick++
                         if (idleDaemonTick < 4) continue
                         idleDaemonTick = 0
@@ -478,6 +480,14 @@ class PniProxyService : Service() {
                     val dTx = (curTx - lastTx).coerceAtLeast(0L)
                     lastRx = curRx
                     lastTx = curTx
+                    if (wasScreenOffPaused) {
+                        wasScreenOffPaused = false
+                        if (dRx > 0L || dTx > 0L) {
+                            vpnStateHolder.updateSpeed(0L, 0L, dRx, dTx)
+                            runCatching { dataRepo.recordTrafficDelta(rxDelta = dRx, txDelta = dTx) }
+                        }
+                        continue
+                    }
                     batcher.recordTick(rxDelta = dRx, txDelta = dTx)
                     batcher.popUiUpdateIfDue(isTouchExplorationEnabledNow())?.let { ui ->
                         vpnStateHolder.updateSpeed(ui.rxBps, ui.txBps, ui.rxDelta, ui.txDelta)

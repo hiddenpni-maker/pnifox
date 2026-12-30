@@ -562,6 +562,7 @@ fun ServersRoute(
                     minLines = 4,
                     maxLines = 8,
                     modifier = Modifier.fillMaxWidth(),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                 )
             },
             confirmButton = {
@@ -600,7 +601,7 @@ fun ServersRoute(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(tr("Name", "نام اشتراک")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("https://...") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("https://...") }, singleLine = true, modifier = Modifier.fillMaxWidth(), textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr))
                 }
             },
             confirmButton = {
@@ -688,6 +689,7 @@ fun ServersRoute(
                                 minLines = 3,
                                 maxLines = 6,
                                 modifier = Modifier.fillMaxWidth(),
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                             )
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
@@ -765,7 +767,7 @@ fun ServersRoute(
                                 readOnly = true,
                                 minLines = 5,
                                 maxLines = 9,
-                                textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -880,6 +882,7 @@ fun ServersRoute(
                         minLines = 2,
                         maxLines = 4,
                         modifier = Modifier.fillMaxWidth(),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                     )
                 }
             },
@@ -974,7 +977,7 @@ private fun EditServerProfileDialog(
                         value = rawJsonText,
                         onValueChange = { rawJsonText = it; jsonError = null },
                         label = { Text("Xray / MASQUE JSON") },
-                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                         minLines = 10,
                         maxLines = 16,
                         modifier = Modifier.fillMaxWidth(),
@@ -989,10 +992,10 @@ private fun EditServerProfileDialog(
                 } else {
                     OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(tr("Name / Remarks", "نام سرور")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text(tr("Address / IP", "آدرس / آی‌پی")) }, singleLine = true, modifier = Modifier.weight(1.7f))
-                        OutlinedTextField(value = portText, onValueChange = { portText = it.filter(Char::isDigit) }, label = { Text(tr("Port", "پورت")) }, singleLine = true, modifier = Modifier.weight(0.9f))
+                        OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text(tr("Address / IP", "آدرس / آی‌پی")) }, singleLine = true, modifier = Modifier.weight(1.7f), textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr))
+                        OutlinedTextField(value = portText, onValueChange = { portText = it.filter(Char::isDigit) }, label = { Text(tr("Port", "پورت")) }, singleLine = true, modifier = Modifier.weight(0.9f), textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr))
                     }
-                    OutlinedTextField(value = sni, onValueChange = { sni = it }, label = { Text("SNI / ServerName") }, placeholder = { Text("www.cloudflare.com") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = sni, onValueChange = { sni = it }, label = { Text("SNI / ServerName") }, placeholder = { Text("www.cloudflare.com") }, singleLine = true, modifier = Modifier.fillMaxWidth(), textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr))
                     if (spoofEnabled || !isJsonConfig) {
                         OutlinedTextField(
                             value = spoofFakeSni,
@@ -1001,18 +1004,19 @@ private fun EditServerProfileDialog(
                             placeholder = { Text(sni.ifBlank { "www.cloudflare.com" }) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                         )
                     }
-                    OutlinedTextField(value = secret, onValueChange = { secret = it }, label = { Text(tr("UUID / Password / Key", "کد UUID یا رمز")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = secret, onValueChange = { secret = it }, label = { Text(tr("UUID / Password / Key", "کد UUID یا رمز")) }, singleLine = true, modifier = Modifier.fillMaxWidth(), textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = transport, onValueChange = { transport = it }, label = { Text(tr("Transport", "انتقال")) }, singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = fingerprint, onValueChange = { fingerprint = it }, label = { Text(tr("Fingerprint", "اثرانگشت")) }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = transport, onValueChange = { transport = it }, label = { Text(tr("Transport", "انتقال")) }, singleLine = true, modifier = Modifier.weight(1f), textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr))
+                        OutlinedTextField(value = fingerprint, onValueChange = { fingerprint = it }, label = { Text(tr("Fingerprint", "اثرانگشت")) }, singleLine = true, modifier = Modifier.weight(1f), textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr))
                     }
-                    OutlinedTextField(value = path, onValueChange = { path = it }, label = { Text(tr("Path / ServiceName", "مسیر WS یا gRPC")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = path, onValueChange = { path = it }, label = { Text(tr("Path / ServiceName", "مسیر WS یا gRPC")) }, singleLine = true, modifier = Modifier.fillMaxWidth(), textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr))
                     if (realityPub.isNotBlank() || transport.equals("tcp", ignoreCase = true) || profile.protocol.name == "VLESS") {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(value = realityPub, onValueChange = { realityPub = it }, label = { Text("Reality PubKey") }, singleLine = true, modifier = Modifier.weight(1.4f))
-                            OutlinedTextField(value = realitySid, onValueChange = { realitySid = it }, label = { Text("ShortId") }, singleLine = true, modifier = Modifier.weight(0.8f))
+                            OutlinedTextField(value = realityPub, onValueChange = { realityPub = it }, label = { Text("Reality PubKey") }, singleLine = true, modifier = Modifier.weight(1.4f), textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr))
+                            OutlinedTextField(value = realitySid, onValueChange = { realitySid = it }, label = { Text("ShortId") }, singleLine = true, modifier = Modifier.weight(0.8f), textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr))
                         }
                     }
                     PnifoxSwitchRow(

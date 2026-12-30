@@ -135,7 +135,7 @@ fun PerAppProxyDialog(
                         selected = !isEnabled,
                         onClick = { isEnabled = false },
                         label = { Text(tr("Off (All)", "خاموش"), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall) },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).heightIn(min = 38.dp),
                     )
                     FilterChip(
                         selected = isEnabled && isWhitelist,
@@ -144,7 +144,7 @@ fun PerAppProxyDialog(
                             isWhitelist = true
                         },
                         label = { Text(tr("Allow Only", "فقط مجازها"), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall) },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).heightIn(min = 38.dp),
                     )
                     FilterChip(
                         selected = isEnabled && !isWhitelist,
@@ -153,7 +153,7 @@ fun PerAppProxyDialog(
                             isWhitelist = false
                         },
                         label = { Text(tr("Bypass", "مستثنی"), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall) },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).heightIn(min = 38.dp),
                     )
                 }
 
@@ -210,7 +210,10 @@ fun PerAppProxyDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Switch(
                                 checked = showSystemApps,
                                 onCheckedChange = { showSystemApps = it },
@@ -219,6 +222,8 @@ fun PerAppProxyDialog(
                             Text(
                                 text = tr("System apps", "برنامه‌های سیستمی"),
                                 style = MaterialTheme.typography.labelSmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         if (selected.isNotEmpty()) {

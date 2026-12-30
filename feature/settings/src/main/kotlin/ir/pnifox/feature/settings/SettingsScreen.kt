@@ -266,6 +266,7 @@ fun SettingsRoute(
                             label = { Text(tr("Foreign DNS (IP / DoH)", "DNS خارجی (IP / DoH)")) },
                             singleLine = true,
                             modifier = Modifier.weight(1f),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                         )
                         OutlinedTextField(
                             value = state.appSettings.antiSanctionDns,
@@ -273,6 +274,7 @@ fun SettingsRoute(
                             label = { Text(tr("Domestic DNS (Iran)", "DNS داخلی (شکن/...)")) },
                             singleLine = true,
                             modifier = Modifier.weight(1f),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                         )
                     }
                     Spacer(Modifier.height(6.dp))
@@ -317,6 +319,7 @@ fun SettingsRoute(
                                     placeholder = { Text(state.appSettings.localDns.ifBlank { "1.1.1.1" }) },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                                 )
                             }
                         }
@@ -1018,6 +1021,7 @@ fun SettingsRoute(
                         minLines = 2,
                         maxLines = 4,
                         modifier = Modifier.fillMaxWidth(),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                     )
                 }
             },

@@ -1072,6 +1072,9 @@ fun TunnelBearRoute(
                         text = tr("Select TunnelBear Server", "انتخاب کشور و سرور تانل‌بیر"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
                     )
                     IconButton(onClick = { showServerSheet = false }) {
                         Icon(Icons.Rounded.Close, contentDescription = "Close")

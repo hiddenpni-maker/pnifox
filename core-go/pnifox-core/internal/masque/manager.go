@@ -428,7 +428,7 @@ func (m *ManagedTunnel) DialContext(ctx context.Context, network, addr string) (
 						// Tunnel itself is healthy (1.1.1.1/8.8.8.8 reachable); timeouts were unreachable target hosts.
 						return
 					}
-					m.h3DemoteUntilUnix.Store(time.Now().Add(30 * time.Minute).Unix())
+					m.h3DemoteUntilUnix.Store(time.Now().Add(4 * time.Minute).Unix())
 					m.cfg.Logf("[masque] H3 (UDP) data-plane verified dead after 3 timeouts; reconnecting...")
 					_ = cand.Close()
 				}(t)

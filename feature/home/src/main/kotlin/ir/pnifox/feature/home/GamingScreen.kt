@@ -420,6 +420,7 @@ fun GamingRoute(
                         label = { Text(tr("Custom Gaming DNS IP (Auto Secondary Failover)", "آی‌پی DNS دلخواه گیم (پشتیبان دوم خودکار)")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                     )
                 }
             }
@@ -629,6 +630,7 @@ fun GamingRoute(
                             label = { Text(tr("Custom Game IP / Host (:port)", "آی‌پی یا دامنه دلخواه گیم (:پورت)")) },
                             singleLine = true,
                             modifier = Modifier.weight(1f),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                         )
                         OutlinedButton(
                             onClick = { viewModel.probeCustomGameTarget(customGameHost) },

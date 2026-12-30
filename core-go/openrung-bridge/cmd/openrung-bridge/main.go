@@ -556,7 +556,12 @@ func runConnect(args []string) error {
 						if errors.Is(tErr, context.DeadlineExceeded) ||
 							strings.Contains(errText, "tls authentication of the exact broker endpoint") ||
 							strings.Contains(errText, "deadline exceeded") ||
-							strings.Contains(errText, "timeout") {
+							strings.Contains(errText, "timeout") ||
+							strings.Contains(errText, "forcibly closed") ||
+							strings.Contains(errText, "connection reset") ||
+							strings.Contains(errText, "connection refused") ||
+							strings.Contains(errText, "broken pipe") ||
+							strings.Contains(errText, "eof") {
 							failedBrokers[wssBroker] = true
 						}
 						continue

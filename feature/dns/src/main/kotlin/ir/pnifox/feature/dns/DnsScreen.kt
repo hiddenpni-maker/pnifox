@@ -457,6 +457,7 @@ fun DnsRoute(
                         label = { Text(tr("Primary DNS / Resolver (e.g. 178.22.122.100:53 or DoH)", "DNS اول / اصلی (مثلاً 178.22.122.100:53 یا DoH)")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                     )
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
@@ -465,6 +466,7 @@ fun DnsRoute(
                         label = { Text(tr("Alternate / Secondary DNS (Optional failover)", "DNS دوم / جایگزین (پشتیبان اختیاری، مثلاً 185.51.200.2:53)")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                     )
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(
@@ -585,6 +587,7 @@ fun DnsRoute(
                         minLines = 1,
                         maxLines = 3,
                         modifier = Modifier.fillMaxWidth(),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                     )
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -746,6 +749,7 @@ fun DnsRoute(
                         },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                     )
                     Spacer(Modifier.height(6.dp))
                     OutlinedTextField(
@@ -754,6 +758,7 @@ fun DnsRoute(
                         label = { Text(tr("Custom Test Domain (Optional, e.g. youtube.com)", "دامنه تست دلخواه (اختیاری، مثلاً youtube.com)")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                     )
                     if (state.e2eScanProgress.isNotBlank()) {
                         Spacer(Modifier.height(6.dp))
@@ -804,8 +809,10 @@ fun DnsRoute(
                             FilterChip(
                                 selected = onlyCleanResults,
                                 onClick = { onlyCleanResults = !onlyCleanResults },
-                                label = { Text(tr("Clean / Open Only (${state.e2eResults.count { it.isReachable && !it.isPoisoned }})", "فقط سالم / باز (${state.e2eResults.count { it.isReachable && !it.isPoisoned }})"), style = MaterialTheme.typography.labelSmall) },
+                                label = { Text(tr("Clean / Open Only (${state.e2eResults.count { it.isReachable && !it.isPoisoned }})", "فقط سالم / باز (${state.e2eResults.count { it.isReachable && !it.isPoisoned }})"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                modifier = Modifier.weight(1f, fill = false),
                             )
+                            Spacer(Modifier.width(8.dp))
                             Text(
                                 text = tr("Showing ${displayed.size}/${state.e2eResults.size}", "نمایش ${displayed.size} از ${state.e2eResults.size}"),
                                 style = MaterialTheme.typography.labelSmall,
@@ -956,6 +963,7 @@ fun DnsRoute(
                                 minLines = 2,
                                 maxLines = 4,
                                 modifier = Modifier.fillMaxWidth(),
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
@@ -1148,6 +1156,7 @@ fun DnsRoute(
                             label = { Text("Nameserver Domain (e.g. ns1.example.com)") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                         )
                         Spacer(Modifier.height(8.dp))
                         OutlinedTextField(
@@ -1156,6 +1165,7 @@ fun DnsRoute(
                             label = { Text("Server Public Key (Hex)") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                         )
                         Spacer(Modifier.height(10.dp))
                         Text(
@@ -1187,6 +1197,7 @@ fun DnsRoute(
                                     label = { Text(tr("SSH Username (e.g. from OpenTunnel)", "نام کاربری SSH")) },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                                 )
                                 OutlinedTextField(
                                     value = state.settings.sshPassword,
@@ -1195,6 +1206,7 @@ fun DnsRoute(
                                     visualTransformation = PasswordVisualTransformation(),
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                                 )
                             }
                         }
@@ -1207,6 +1219,7 @@ fun DnsRoute(
                                     label = { Text("VLESS Link (vless://...)") },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                                 )
                             }
                         }

@@ -306,7 +306,18 @@ private fun OoklaStyleSpeedTestCard(
     val animatedSweep by animateFloatAsState(targetValue = normSpeed, animationSpec = tween(180), label = "ookla_gauge")
 
     val touchExploration = LocalTouchExplorationEnabled.current
-    val pulsePhaseState = if (isIdle && !touchExploration) {
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var isLifecycleStarted by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
+    }
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, _ ->
+            isLifecycleStarted = lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+    val pulsePhaseState = if (isIdle && !touchExploration && isLifecycleStarted) {
         val pulseTransition = rememberInfiniteTransition(label = "go_pulse")
         pulseTransition.animateFloat(
             initialValue = 0f,
@@ -735,9 +746,20 @@ private fun OoklaStyleSpeedTestCard(
             ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             Icon(Icons.Rounded.History, contentDescription = null, tint = SpeedCyan, modifier = Modifier.size(16.dp))
-                            Text(tr("Recent Speed Tests", "تاریخچه تست‌های اخیر"), color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            Text(
+                                tr("Recent Speed Tests", "تاریخچه تست‌های اخیر"),
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                         IconButton(onClick = onClearHistory, modifier = Modifier.size(28.dp)) {
                             Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear history", tint = Color(0xFF94A3B8), modifier = Modifier.size(16.dp))

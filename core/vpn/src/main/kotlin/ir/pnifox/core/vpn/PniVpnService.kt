@@ -131,6 +131,8 @@ class PniVpnService : VpnService() {
             val isActiveOrWaiting = state is TunnelState.Connected || state is TunnelState.Error
             if ((hadPhysicalNetworkLoss || !prevOnline) && isActiveOrWaiting) {
                 hadPhysicalNetworkLoss = false
+                reconnectAttemptCount = 0
+                deadDataPlaneRetryCount = 0
                 if (::logs.isInitialized) {
                     logs.append("VpnService", LogLevel.INFO, "Underlying internet restored/switched — scheduling automatic tunnel refresh...")
                 }
@@ -1105,11 +1107,13 @@ class PniVpnService : VpnService() {
         statsBatcher = batcher
         statsJob = serviceScope.launch {
             var idleDaemonTick = 0
+            var wasScreenOffPaused = false
             try {
                 while (isActive && !userRequestedStop) {
                     delay(1500L)
                     val screenOffPaused = pauseOnScreenOff && !isScreenInteractive
                     if (screenOffPaused) {
+                        wasScreenOffPaused = true
                         idleDaemonTick++
                         if (idleDaemonTick < 4) continue
                         idleDaemonTick = 0
@@ -1132,6 +1136,8 @@ class PniVpnService : VpnService() {
                         break
                     }
                     if (screenOffPaused) continue
+                    val resumedFromScreenOff = wasScreenOffPaused
+                    if (resumedFromScreenOff) wasScreenOffPaused = false
                     val curUidRx = android.net.TrafficStats.getUidRxBytes(myUid).coerceAtLeast(0L)
                     val curUidTx = android.net.TrafficStats.getUidTxBytes(myUid).coerceAtLeast(0L)
                     val uidRxDelta = (curUidRx - lastUidRx).coerceAtLeast(0L)
@@ -1168,6 +1174,13 @@ class PniVpnService : VpnService() {
                     } else {
                         effRx = uidRxDelta
                         effTx = uidTxDelta
+                    }
+                    if (resumedFromScreenOff) {
+                        if (effRx > 0L || effTx > 0L) {
+                            vpnStateHolder.updateSpeed(0L, 0L, effRx, effTx)
+                            runCatching { dataRepo.recordTrafficDelta(rxDelta = effRx, txDelta = effTx) }
+                        }
+                        continue
                     }
                     batcher.recordTick(rxDelta = effRx, txDelta = effTx)
                     batcher.popUiUpdateIfDue(isTouchExplorationEnabledNow())?.let { ui ->

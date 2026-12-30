@@ -154,6 +154,7 @@ fun ScannerRoute(
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1f),
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                             )
                         }
                         OutlinedTextField(
@@ -163,6 +164,7 @@ fun ScannerRoute(
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                         )
                         OutlinedButton(
                             onClick = { showCleanIpDialog = true },
@@ -179,6 +181,7 @@ fun ScannerRoute(
                         label = { Text("TLS / SNI Hostname") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                     )
                     Spacer(Modifier.height(6.dp))
                     PnifoxSwitchRow(
@@ -395,6 +398,7 @@ fun ScannerRoute(
                     minLines = 5,
                     maxLines = 9,
                     modifier = Modifier.fillMaxWidth(),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                 )
             },
             confirmButton = {

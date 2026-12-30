@@ -972,7 +972,7 @@ private fun TelegramGlassBottomBar(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
-            .heightIn(min = 62.dp)
+            .height(66.dp)
             .shadow(
                 elevation = 16.dp,
                 shape = RoundedCornerShape(32.dp),
@@ -1091,7 +1091,7 @@ private fun TelegramCompactUpdateDock(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 42.dp)
+            .height(44.dp)
             .background(bgBrush)
             .clickable(enabled = dlState !is UpdateDownloadState.Downloading) { onPrimaryClick() },
     ) {

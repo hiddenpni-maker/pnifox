@@ -87,6 +87,7 @@ class TcpOnlySocks5Sanitizer(
     }
 
     private fun handleClient(client: Socket) {
+        activeSockets.add(client)
         var upstream: Socket? = null
         try {
             client.tcpNoDelay = true

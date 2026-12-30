@@ -150,6 +150,7 @@ class LocalDpiDesyncServer(
     }
 
     private fun handleClient(client: Socket) {
+        activeSockets.add(client)
         var upstream: Socket? = null
         try {
             client.tcpNoDelay = true
@@ -246,7 +247,11 @@ class LocalDpiDesyncServer(
         } catch (_: Exception) {
             // Connection terminated normally or reset by peer
         } finally {
-            runCatching { upstream?.close() }
+            upstream?.let {
+                activeSockets.remove(it)
+                runCatching { it.close() }
+            }
+            activeSockets.remove(client)
             runCatching { client.close() }
         }
     }

@@ -731,10 +731,11 @@ fun DesktopConnectButton(
         animationSpec = tween(300),
     )
 
+    val isWindowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
     val spinAngle: Float
     val waveExpand: Float
     val breatheScale: Float
-    if (isConnecting || isConnected) {
+    if ((isConnecting || isConnected) && isWindowFocused) {
         val transition = rememberInfiniteTransition(label = "desktop_connect_btn")
         spinAngle = if (isConnecting) {
             transition.animateFloat(
@@ -864,10 +865,11 @@ fun DesktopFoxMascot(
     val isError = errState != null
     val isPermissionDenied = errState?.error is ConnectionError.PermissionDenied
 
+    val isWindowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
     val runPhase: Float
     val breathe: Float
     val sparkleSpin: Float
-    if (isConnecting || isConnected) {
+    if ((isConnecting || isConnected) && isWindowFocused) {
         val transition = rememberInfiniteTransition(label = "desktop_fox")
         runPhase = if (isConnecting) {
             transition.animateFloat(
