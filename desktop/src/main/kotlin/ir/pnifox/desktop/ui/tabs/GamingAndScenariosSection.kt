@@ -189,14 +189,14 @@ fun GamingDesktopTab(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = dtr("How to Connect & Tune Gaming (4 Steps)", "راهنمای قدم‌به‌قدم گیمینگ (از کجا شروع کنم؟)"),
+                            text = dtr("Honest Gaming & DNS Guide + FAQ", "راهنمای صادقانه گیمینگ و DNS + سوالات پرتکرار"),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = dtr("1. Scan DNS -> 2. Pick Method -> 3. Connect & Verify", "۱. اسکن DNS -> ۲. انتخاب روش -> ۳. اتصال و تست پینگ"),
+                            text = dtr("What DNS really does (and doesn't do), every tool explained + FAQ", "واقعیت DNS و پینگ، توضیح تک‌تک ابزارها با مثال واقعی + پرسش و پاسخ"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
@@ -405,7 +405,7 @@ fun GamingDesktopTab(
             )
             DesktopCard {
                 Text(
-                    text = dtr("pnifox Gaming Optimizer (DNS Spy & 1x-RTT Ping)", "بهینه‌ساز گیمینگ pnifox (DNS Spy و پینگ واقعی بازی‌ها)"),
+                    text = dtr("pnifox Gaming Diagnostics (DNS Spy & Lobby/Region Check — Not Match Ping)", "تست و تشخیص گیمینگ pnifox (DNS Spy و تست لاگین/لابی — نه پینگ وسط مچ)"),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,

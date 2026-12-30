@@ -692,7 +692,8 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 			c, r := curConn, curR
 			connMu.Unlock()
 			if c != nil {
-				_ = c.SetReadDeadline(time.Now().Add(45 * time.Second))
+				// 3x WireGuard 25s keepalive so healthy idle Stealth tunnels do not churn every 45s.
+				_ = c.SetReadDeadline(time.Now().Add(75 * time.Second))
 			}
 			n, ft, err := r.ReadPacketWithMeta(buf)
 			if err != nil {
@@ -959,6 +960,7 @@ func main() {
 			"max_tier":        sess.MaxTier,
 			"server_count":    len(sc.Servers),
 			"cert_expires_at": cert.ExpiresAt.Format(time.RFC3339),
+			"cert_expired":    !cert.ExpiresAt.IsZero() && time.Now().UTC().After(cert.ExpiresAt),
 			"countries":       countries,
 		})
 	case "servers":
@@ -999,6 +1001,9 @@ func main() {
 		if err := readJSONFile(filepath.Join(*stateDir, "wg_cert.json"), &cert); err != nil {
 			emitErr("no WireGuard cert cached — login first: " + err.Error())
 		}
+		if !cert.ExpiresAt.IsZero() && time.Now().UTC().After(cert.ExpiresAt.Add(-5*time.Minute)) {
+			emitErr("Proton WireGuard certificate expired (" + cert.ExpiresAt.Format(time.RFC3339) + ") — re-login in Proton tab to renew")
+		}
 		var sc serverCacheFile
 		if err := readJSONFile(filepath.Join(*stateDir, "servers.json"), &sc); err != nil || len(sc.Servers) == 0 {
 			emitErr("no servers cached — login first")
@@ -1033,6 +1038,10 @@ func main() {
 		m := strings.ToLower(strings.TrimSpace(*mode))
 		if m == "warp-wg" || m == "warp" {
 			picked := &candidates[0]
+			wgIP := strings.TrimSpace(picked.WGIP)
+			if wgIP == "" {
+				wgIP = picked.EntryIP
+			}
 			// Keep inner WG MTU at 1080 so WG(32B)+IP/UDP(28B)+MASQUE(1B) = 1141B fits inside every QUIC H3 datagram without DatagramTooLargeError.
 			raw, err := buildSingBoxWarpWGConfig(*picked, cert.PrivateKeyBase64, *warpSocksPort, *socksPort, 1080, *sbSchema)
 			if err != nil {
@@ -1050,7 +1059,7 @@ func main() {
 				"server":    picked.Name,
 				"country":   picked.Country,
 				"city":      picked.City,
-				"entry_ip":  picked.EntryIP,
+				"entry_ip":  wgIP,
 			})
 			return
 		}
@@ -1080,7 +1089,7 @@ func main() {
 				"server":    picked.Name,
 				"country":   picked.Country,
 				"city":      picked.City,
-				"entry_ip":  picked.EntryIP,
+				"entry_ip":  wgIP,
 			})
 			return
 		}
@@ -1107,6 +1116,12 @@ func main() {
 		for idx, cand := range candidates {
 			i := idx
 			c := cand
+			if strings.TrimSpace(c.StealthIP) == "" {
+				c.StealthIP = c.EntryIP
+			}
+			if c.StealthPort <= 0 {
+				c.StealthPort = 443
+			}
 			cCtx, cCancel := context.WithCancel(ctx)
 			cancels[i] = cCancel
 			go func() {

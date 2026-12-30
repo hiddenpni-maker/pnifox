@@ -245,7 +245,7 @@ class PniVpnService : VpnService() {
             val profile = appSettings.activeProfileId?.let { dataRepo.getProfile(it) }
             notifIsFa = appSettings.language == AppLanguage.PERSIAN
 
-            val missing = binaryRegistry.verifyRequiredBinaries(section, appSettings, aetherSettings, profile, dnsSettings, gamingSettings)
+            val missing = binaryRegistry.verifyRequiredBinaries(section, appSettings, aetherSettings, profile, dnsSettings, gamingSettings, mhrSettings)
             if (missing != null) {
                 logs.append("VpnService", LogLevel.ERROR, "Missing binary: ${missing.expectedAbiPath}")
                 vpnStateHolder.updateState(TunnelState.Error(section, missing))
@@ -308,7 +308,10 @@ class PniVpnService : VpnService() {
                 )
             }
             val onEndpointDiscovered: (String, Int) -> Unit = { ip, port ->
-                val safePort = if (aetherSettings.masqueTransport == ir.pnifox.core.model.MasqueTransport.HTTP2 && port !in setOf(443, 8443)) {
+                val isMasqueProto = aetherSettings.protocol == ir.pnifox.core.model.AetherProtocol.MASQUE ||
+                    aetherSettings.protocol == ir.pnifox.core.model.AetherProtocol.MASQUE_IN_MASQUE ||
+                    aetherSettings.protocol == ir.pnifox.core.model.AetherProtocol.WIREGUARD_OVER_MASQUE
+                val safePort = if (isMasqueProto && aetherSettings.masqueTransport == ir.pnifox.core.model.MasqueTransport.HTTP2 && port !in setOf(443, 8443)) {
                     443
                 } else {
                     port
@@ -596,7 +599,11 @@ class PniVpnService : VpnService() {
                     "openrung" -> "Mozilla Fastly (via OpenRung)"
                     else -> "Mozilla Fastly (HTTP/2-3)"
                 }
-                ActiveSectionEngine.PNIFOX_CORE -> if (appSettings.pnifoxCoreTurboDualExit) "PNIFOX Core v1.0.1 (Turbo 3-Lane)" else "PNIFOX Core v1.0.1 (Auto-Pilot)"
+                ActiveSectionEngine.PNIFOX_CORE -> when {
+                    appSettings.pnifoxCoreCleanExitEngine.equals("NONE", ignoreCase = true) -> "PNIFOX Core v1.0.1 (Direct MASQUE)"
+                    appSettings.pnifoxCoreTurboDualExit -> "PNIFOX Core v1.0.1 (Turbo 3-Lane)"
+                    else -> "PNIFOX Core v1.0.1 (Auto-Pilot)"
+                }
                 ActiveSectionEngine.OPENRUNG -> processManager.lastOpenRungSnapshot?.displayEndpointLabel() ?: "OpenRung (VLESS Reality)"
                 ActiveSectionEngine.PROTON -> processManager.lastProtonSnapshot?.displayEndpointLabel() ?: "Proton VPN (WARP UDP)"
                 ActiveSectionEngine.TUNNELBEAR -> processManager.lastTunnelBearSnapshot?.displayEndpointLabel() ?: "TunnelBear (OpenVPN)"

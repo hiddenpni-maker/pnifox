@@ -295,9 +295,9 @@ object OpenVpnConfigBuilder {
         // Respect explicit TCP/UDP user selection; when chaining over TCP-only SOCKS5 default to TCP,
         // but preserve server.proto (e.g., TunnelBear UDP 443) when upstream SOCKS5 supports UDP ASSOCIATE (WARP).
         val effectiveNetwork = when {
+            upstreamSocksPort != null && !upstreamSupportsUdp -> "tcp"
             protocolOverride.equals("tcp", ignoreCase = true) -> "tcp"
             protocolOverride.equals("udp", ignoreCase = true) -> "udp"
-            upstreamSocksPort != null && !upstreamSupportsUdp -> "tcp"
             else -> if (server.proto.equals("tcp", ignoreCase = true)) "tcp" else "udp"
         }
 
@@ -381,6 +381,10 @@ object OpenVpnConfigBuilder {
                         put("tag", "upstream-socks")
                         put("server", "127.0.0.1")
                         put("server_port", upstreamSocksPort)
+                        if (upstreamSupportsUdp) {
+                            put("version", "5")
+                            put("udp_fragment", true)
+                        }
                     },
                 )
             }
@@ -442,20 +446,15 @@ object OpenVpnConfigBuilder {
                         "servers",
                         buildJsonArray {
                             add(bootstrapDnsServer)
+                            // Inside the encrypted OpenVPN tunnel, stateless UDP/53 avoids shared HTTP/2
+                            // DoH ClientConn.Close / EOF stalls on lossy Wi-Fi UDP while keeping DNS fully
+                            // encrypted by the outer OpenVPN tunnel (bootstrap-dns stays DoH outside).
                             add(
                                 buildJsonObject {
-                                    put("type", "https")
+                                    put("type", "udp")
                                     put("tag", "ovpn-dns")
                                     put("server", "1.1.1.1")
-                                    put("server_port", 443)
-                                    put("path", "/dns-query")
-                                    put(
-                                        "tls",
-                                        buildJsonObject {
-                                            put("enabled", true)
-                                            put("server_name", "cloudflare-dns.com")
-                                        },
-                                    )
+                                    put("server_port", 53)
                                     put("detour", "ovpn-out")
                                 },
                             )

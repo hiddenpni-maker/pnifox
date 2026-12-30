@@ -982,8 +982,8 @@ fun FirefoxVpnRoute(
                         )
                         Text(
                             text = tr(
-                                "Tip: If Mozilla sign-in fails on your ISP, connect via Unblock or PNIFOX Core briefly, sign in here, then switch back to Firefox VPN.",
-                                "نکته: اگر ورود موزیلا روی اینترنت شما باز نشد، لحظه‌ای «رفع فیلتر» یا «هسته PNIFOX» را وصل کنید، اینجا لاگین شوید و سپس به فایرفاکس VPN متصل شوید.",
+                                "Sign-in & Chaining Tip: First test signup/login without any VPN to see if Mozilla opens directly on your network; if blocked, sign in using any working VPN (or another section in this app). If Direct connection fails after login, open 'Chain Mode (Upstream Bridge)' below and switch to 'Chain via WARP' or 'Chain via OpenRung'.",
+                                "نکته ورود و زنجیر کردن (Chain): اول بدون فیلترشکن تست کنید ببینید ثبت‌نام و ورود موزیلا روی اینترنت شما باز می‌شود یا نه؛ اگر باز نشد با هر فیلترشکن دیگری (یا بخش‌های دیگر همین برنامه) لاگین شوید. بعد از ورود هم اگر اتصال مستقیم (Direct) روی اپراتور شما وصل نشد، از بخش «اتصال زنجیره‌ای (پل عبوری)» پایین گزینه «زنجیره با WARP» یا «زنجیره با OpenRung» را انتخاب کنید.",
                             ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
@@ -1645,103 +1645,22 @@ fun FirefoxVpnRoute(
                         textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                     )
 
-                    Spacer(Modifier.height(10.dp))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
-                    Spacer(Modifier.height(10.dp))
-                    var relayUrlInput by remember(state.coreSettings.apiRelay) { mutableStateOf(state.coreSettings.apiRelay) }
-                    Text(
-                        text = tr("Personal Relay (Optional • Advanced)", "رله شخصی موزیلا (اختیاری • پیشرفته)"),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = tr(
-                            "Routes only the small Mozilla login/token request through your Cloudflare Worker or PHP relay; actual VPN traffic still goes directly via Fastly.",
-                            "فقط درخواست کوتاه تایید حساب به vpn.mozilla.org را از طریق Cloudflare Worker یا رله شخصی شما رد می‌کند؛ ترافیک اصلی مستقیم از Fastly می‌رود.",
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    OutlinedTextField(
-                        value = relayUrlInput,
-                        onValueChange = { relayUrlInput = it },
-                        label = { Text(tr("Relay URL (https://.../?secret=...)", "آدرس رله شخصی (Cloudflare Worker / PHP)")) },
-                        singleLine = true,
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        enabled = !state.isSavingSettings,
+                        onClick = {
+                            viewModel.updateRelaySettings(
+                                apiRelay = "",
+                                apiRelayEnabled = false,
+                                sharedRelayEnabled = false,
+                                apiRelayEch = "off",
+                                edge = edgeIpInput,
+                            )
+                        },
                         modifier = Modifier.fillMaxWidth(),
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = state.coreSettings.apiRelayEnabled,
-                            enabled = !state.isSavingSettings,
-                            onClick = {
-                                viewModel.updateRelaySettings(
-                                    apiRelay = relayUrlInput,
-                                    apiRelayEnabled = !state.coreSettings.apiRelayEnabled,
-                                    sharedRelayEnabled = state.coreSettings.sharedRelayEnabled,
-                                    apiRelayEch = state.coreSettings.apiRelayEch,
-                                    edge = edgeIpInput,
-                                )
-                            },
-                            label = { Text(tr("Personal Relay: ${if (state.coreSettings.apiRelayEnabled) "ON" else "OFF"}", "رله شخصی: ${if (state.coreSettings.apiRelayEnabled) "روشن" else "خاموش"}")) },
-                        )
-                        FilterChip(
-                            selected = state.coreSettings.sharedRelayEnabled,
-                            enabled = !state.isSavingSettings,
-                            onClick = {
-                                viewModel.updateRelaySettings(
-                                    apiRelay = relayUrlInput,
-                                    apiRelayEnabled = state.coreSettings.apiRelayEnabled,
-                                    sharedRelayEnabled = !state.coreSettings.sharedRelayEnabled,
-                                    apiRelayEch = state.coreSettings.apiRelayEch,
-                                    edge = edgeIpInput,
-                                )
-                            },
-                            label = { Text(tr("Shared Relay: ${if (state.coreSettings.sharedRelayEnabled) "ON" else "OFF"}", "رله مشترک: ${if (state.coreSettings.sharedRelayEnabled) "روشن" else "خاموش"}")) },
-                        )
-                        val echIsOn = !state.coreSettings.apiRelayEch.equals("off", ignoreCase = true)
-                        FilterChip(
-                            selected = echIsOn,
-                            enabled = !state.isSavingSettings,
-                            onClick = {
-                                viewModel.updateRelaySettings(
-                                    apiRelay = relayUrlInput,
-                                    apiRelayEnabled = state.coreSettings.apiRelayEnabled,
-                                    sharedRelayEnabled = state.coreSettings.sharedRelayEnabled,
-                                    apiRelayEch = if (echIsOn) "off" else "on",
-                                    edge = edgeIpInput,
-                                )
-                            },
-                            label = { Text(tr("Relay ECH: ${if (echIsOn) "ON" else "OFF"}", "رمزنگاری ECH رله: ${if (echIsOn) "روشن" else "خاموش"}")) },
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        Button(
-                            enabled = !state.isSavingSettings,
-                            onClick = {
-                                viewModel.updateRelaySettings(
-                                    apiRelay = relayUrlInput,
-                                    apiRelayEnabled = relayUrlInput.isNotBlank(),
-                                    sharedRelayEnabled = state.coreSettings.sharedRelayEnabled,
-                                    apiRelayEch = state.coreSettings.apiRelayEch,
-                                    edge = edgeIpInput,
-                                )
-                            },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(10.dp),
-                        ) {
-                            Text(tr("Save Advanced", "ذخیره رله و آی‌پی"))
-                        }
-                        OutlinedButton(
-                            enabled = !state.isSavingSettings && relayUrlInput.isNotBlank(),
-                            onClick = { viewModel.testPersonalRelay(relayUrlInput) },
-                            shape = RoundedCornerShape(10.dp),
-                        ) {
-                            Text(tr("Test Relay", "تست رله"))
-                        }
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text(tr("Save Fastly IP", "ذخیره آی‌پی Fastly"))
                     }
                 }
             }

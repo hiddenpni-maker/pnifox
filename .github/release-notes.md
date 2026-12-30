@@ -1,3 +1,42 @@
+## pnifox v3.3.4 — MHR-Tunnel, TunnelBear Desktop, Windows 10/11, Lighter Footprint, Battery/Data & RTL Fixes
+
+> **سیستم‌عامل‌های پشتیبانی‌شده:**
+> - **ویندوز:** مخصوص **Windows 10 و Windows 11 (۶۴ بیتی / x64)** — نصب مستقیم روی نسخه‌های قبلی (`pnifox-v3.3.4-windows-10-11-x64-setup.exe`) یا نسخه پورتابل (`pnifox-v3.3.4-windows-10-11-x64-portable.zip`)
+> - **اندروید:** اندروید ۷.۰ به بالا (`arm64-v8a` برای اکثر گوشی‌های جدید، `armeabi-v7a` برای گوشی‌های قدیمی‌تر، `x86_64` برای شبیه‌سازها و `universal` همه‌منظوره) — آپدیت مستقیم روی `v3.3.3` با همان امضا
+> - **لینوکس:** ۶۴ بیتی (`x64`) — پکیج `.deb` و نسخه پورتابل `.tar.gz`
+
+### تغییرات نسخه ۳.۳.۴ (فارسی)
+
+#### موتور جدید MHR-Tunnel، تانل‌بیر دسکتاپ و راهنمای بخش‌های اکانت‌دار
+- افزودن موتور **`MHR-Tunnel`** (کانال رمزنگاری‌شده بدون نیاز به گواهی CA روی Cloudflare Worker و Google Apps Script) همراه با فایل‌های آماده `MhrTunnelWorker.js`، `MhrTunnelWrangler.toml` و `MhrTunnelCode.gs` و آموزش داخل برنامه در اندروید و دسکتاپ.
+- افزودن پشتیبانی کامل **TunnelBear** در **ویندوز ۱۰/۱۱ و لینوکس** (`TunnelBearDesktopTab` + هسته‌ی `pnisingbox` با پشتیبانی OpenVPN).
+- به‌روزرسانی راهنمای فارسی و انگلیسی در تمام ۶ صفحه‌ی اکانت‌دار (**Proton VPN**، **TunnelBear** و **Firefox VPN** روی اندروید و دسکتاپ): حذف اجبار به WARP برای ثبت‌نام/ورود و اضافه شدن توضیح واضح زنجیر کردن (Chain با WARP یا OpenRung در صورت محدودیت حالت Direct).
+
+#### بهینه‌سازی مصرف اینترنت، باتری/CPU و سبک‌سازی حافظه
+- غیرفعال شدن پیش‌فرض `pnifoxCoreTurboDualExit` (قابل روشن‌سازی دستی در UI)، کاهش پروب Observatory در OpenRung (`12s → 90s` و استخر `5 → 3`)، بهینه‌سازی اسکن و `KeepAlive` در MASQUE/Proton/STUN، افزودن ۲۰ دامنه‌ی ایرانی جدید به `smart_router.go` و اعمال سقف حافظه (`GOGC=50`, `GOMEMLIMIT`) و تنظیمات سبک‌تر JVM روی دسکتاپ.
+- حذف `PARTIAL_WAKE_LOCK` شش‌ساعته‌ی بی‌قیدوشرط در `PniProxyService` (فقط وقتی `allowLan` روشن است)، توقف آمار و پولینگ با صفحه خاموش یا عدم فوکوس پنجره، تجمیع `LogRingBuffer` و `TrafficTelemetryBatcher`، نوشتن غیرهمگام `WindowsStore` (هر `5 MB` یا `60s` به‌جای `64 KB`) و بستن تمیز سوکت‌های معلق در `TcpOnlySocks5Sanitizer`، `LocalDpiDesyncServer` و `SniSpoofServer`.
+
+#### اصلاح فونت، متن‌های فارسی/RTL، وایرگارد و کاهش حجم نصاب‌ها
+- رفع بیرون‌زدگی و بریده‌شدن متن‌های فارسی در هدرها، داک آپدیت، دیالوگ‌ها، کارت‌ها، دراپ‌داون‌ها و ویجت اندروید؛ اصلاح جهت فیلدهای ورودی فارسی و بهبود بارگذاری فونت **Vazirmatn** روی دسکتاپ.
+- پاک‌سازی خودکار اندپوینت‌های کش‌شده‌ی MASQUE هنگام سوییچ به **WireGuard / WARP-in-WARP** در Aether و اصلاحات نهایی **Proton VPN** و `OpenRung` WSS.
+- فعال‌سازی R8 (`isMinifyEnabled` + `isShrinkResources`) با قواعد `-keep` کامل (شامل `ir.pni.**` و `ir.pnifox.**`)، محدودسازی ماژول‌های `jlink` دسکتاپ، فشرده‌سازی `lzma2/ultra64` در نصاب ویندوز ۱۰/۱۱، `7z -mx=9` و `GZIP=-9`.
+
+---
+
+### What's New in v3.3.4 (English)
+
+> **Supported Platforms:**
+> - **Windows:** **Windows 10 & Windows 11 (x64)** — in-place upgrade supported (`pnifox-v3.3.4-windows-10-11-x64-setup.exe`) and portable zip (`pnifox-v3.3.4-windows-10-11-x64-portable.zip`)
+> - **Android:** Android 7.0+ (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `universal`) — seamless in-place update over `v3.3.3`
+> - **Linux:** x64 (`.deb` and portable `.tar.gz`)
+
+- **MHR-Tunnel & TunnelBear Desktop:** Added zero-CA encrypted TCP mux **`MHR-Tunnel`** (Cloudflare Worker + Apps Script assets and in-app guide) across Android & Desktop, plus full **TunnelBear Desktop** support (`TunnelBearDesktopTab` + `pnisingbox` with OpenVPN) on Windows 10/11 and Linux.
+- **Updated Account Guides (6 Screens, EN/FA):** Removed mandatory WARP wording for **Proton VPN**, **TunnelBear**, and **Firefox VPN** signup/login and added clear Direct → Chain (WARP / OpenRung) troubleshooting notes on Android & Desktop.
+- **Lower Data, Battery & Memory Usage:** Turned `pnifoxCoreTurboDualExit` off by default (toggleable), relaxed OpenRung Observatory (`12s → 90s`, pool `5 → 3`), tuned MASQUE/STUN/Proton retries & keepalives, added 20 Iranian direct-bypass domains in `smart_router.go`, scoped Android Proxy WakeLock to `allowLan`, paused screen-off/unfocused telemetry & loops, batched `LogRingBuffer` / `TrafficTelemetryBatcher`, debounced `WindowsStore` writes (`5 MB / 60s`), closed leaked local proxy sockets, and applied `GOGC=50` / `GOMEMLIMIT` + compact JVM heap flags.
+- **Persian RTL UI, Font, WireGuard & Size Optimizations:** Fixed Persian/RTL clipping and overflow across Android screens & widget, bundled **Vazirmatn** byte-loading on Desktop, cleared auto-cached MASQUE endpoints when switching Aether to WireGuard/WARP-in-WARP, enabled Android R8 + resource shrinking with full keep rules, trimmed Desktop `jlink` modules, and upgraded Windows/Linux archive compression (`lzma2/ultra64`, `7z -mx=9`, `GZIP=-9`).
+
+---
+
 ## pnifox v3.3.3 — No Fake-Connect, Saved WARP Hop-1, Compact Aether Links & TunnelBear mTLS
 
 ### تغییرات نسخه ۳.۳.۳ (فارسی)

@@ -81,7 +81,7 @@ build_openrung arm64-v8a arm64 aarch64-linux-android
 build_openrung armeabi-v7a arm armv7a-linux-androideabi 7
 build_openrung x86_64 amd64 x86_64-linux-android
 
-echo "[5/5] Building libprotonbridge.so (Proton VPN SRP + WARP-UDP WG Bridge)..."
+echo "[5/6] Building libprotonbridge.so (Proton VPN SRP + WARP-UDP WG Bridge)..."
 cd "$ROOT_DIR/core-go/proton-bridge"
 go test ./...
 
@@ -98,5 +98,22 @@ build_proton arm64-v8a arm64 aarch64-linux-android
 build_proton armeabi-v7a arm armv7a-linux-androideabi 7
 build_proton x86_64 amd64 x86_64-linux-android
 
+echo "[6/6] Building libmhrtunnel.so (MHR-Tunnel Zero-CA Encrypted TCP Mux)..."
+cd "$ROOT_DIR/core-go/mhr-tunnel"
+go test ./...
+
+build_mhr_tunnel() {
+  local abi="$1" goarch="$2" clang_target="$3" goarm="${4:-}"
+  mkdir -p "$JNI_OUT/$abi"
+  echo "  -> libmhrtunnel.so for $abi"
+  CGO_ENABLED=1 GOOS=android GOARCH="$goarch" GOARM="$goarm" CC="$BIN/${clang_target}24-clang$EXT" \
+    go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" \
+    -o "$JNI_OUT/$abi/libmhrtunnel.so" ./cmd/mhr-tunnel
+}
+
+build_mhr_tunnel arm64-v8a arm64 aarch64-linux-android
+build_mhr_tunnel armeabi-v7a arm armv7a-linux-androideabi 7
+build_mhr_tunnel x86_64 amd64 x86_64-linux-android
+
 echo "Done building Go cores!"
-ls -lh "$JNI_OUT"/*/libxray.so "$JNI_OUT"/*/libpnisingbox.so "$JNI_OUT"/*/libpnifoxcore.so "$JNI_OUT"/*/libopenrung.so "$JNI_OUT"/*/libprotonbridge.so
+ls -lh "$JNI_OUT"/*/libxray.so "$JNI_OUT"/*/libpnisingbox.so "$JNI_OUT"/*/libpnifoxcore.so "$JNI_OUT"/*/libopenrung.so "$JNI_OUT"/*/libprotonbridge.so "$JNI_OUT"/*/libmhrtunnel.so

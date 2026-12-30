@@ -103,6 +103,18 @@ class OpenVpnConfigBuilderTest {
         assertTrue(chainedJson.contains("\"domain_resolver\": \"bootstrap-dns\""))
         assertTrue(chainedJson.contains("\"default_domain_resolver\": \"bootstrap-dns\""))
 
+        val warpUdpJson = OpenVpnConfigBuilder.buildSingBoxOpenVpnConfig(
+            server = parsed,
+            username = "bear@example.com",
+            password = "secret",
+            localSocksPort = 10820,
+            upstreamSocksPort = 10872,
+            caPath = "/data/user/0/ir.pnifox.app/files/tunnelbear/ca.pem",
+            upstreamSupportsUdp = true,
+        )
+        assertTrue(warpUdpJson.contains("\"network\": \"udp\""))
+        assertTrue(warpUdpJson.contains("\"udp_fragment\": true"))
+
         // Direct mode uses IP-literal DoH bootstrap-dns (no empty direct detour) and drops unpaired client_certificate_path
         val directJson = OpenVpnConfigBuilder.buildSingBoxOpenVpnConfig(
             server = parsed,
@@ -118,6 +130,9 @@ class OpenVpnConfigBuilderTest {
         assertTrue(directJson.contains("\"server_name\": \"cloudflare-dns.com\""))
         assertTrue(!directJson.contains("\"detour\": \"direct\""))
         assertTrue(directJson.contains("\"tag\": \"bootstrap-dns\""))
+        assertTrue(directJson.contains("\"tag\": \"ovpn-dns\""))
+        assertTrue(directJson.contains("\"type\": \"udp\""))
+        assertTrue(directJson.contains("\"server_port\": 53"))
         assertTrue(!directJson.contains("client_certificate_path"))
         assertTrue(directJson.contains("AES-256-CBC"))
         assertTrue(directJson.contains("\"level\": \"warn\""))

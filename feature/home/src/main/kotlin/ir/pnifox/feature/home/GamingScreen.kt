@@ -267,14 +267,14 @@ fun GamingRoute(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = tr("How to Connect & Tune Gaming (4 Steps)", "راهنمای قدم‌به‌قدم گیمینگ (از کجا شروع کنم؟)"),
+                                text = tr("Honest Gaming & DNS Guide + FAQ", "راهنمای صادقانه گیمینگ و DNS + سوالات پرتکرار"),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = tr("1. Scan DNS -> 2. Pick Method -> 3. Connect & Verify", "۱. اسکن DNS -> ۲. انتخاب روش -> ۳. اتصال و تست پینگ"),
+                                text = tr("What DNS really does (and doesn't do), every tool explained + FAQ", "واقعیت DNS و پینگ، توضیح تک‌تک ابزارها با مثال واقعی + پرسش و پاسخ"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 2,
@@ -467,13 +467,13 @@ fun GamingRoute(
                 var customGameHost by remember { mutableStateOf("") }
                 PnifoxCard(contentPadding = metrics.cardPadding) {
                     PnifoxSectionLabel(
-                        title = tr("pnifox Gaming Optimizer (DNS Spy & 1x-RTT Ping)", "بهینه‌ساز گیمینگ pnifox (DNS Spy و پینگ واقعی)"),
+                        title = tr("pnifox Gaming Diagnostics (DNS Spy & Lobby/Region Check — Not Match Ping)", "تست و تشخیص گیمینگ pnifox (DNS Spy و تست لاگین/لابی — نه پینگ وسط مچ)"),
                         trailing = {
                             PnifoxInfoPopupButton(
                                 title = tr("How to Use Game Optimizer", "راهنمای استفاده از بهینه‌ساز بازی"),
                                 body = tr(
-                                    "1. Tap 'DNS Spy' to test UDP/53 + RFC8484 DoH + TLS sanction unlock.\n2. Tap 'Auto Best DNS' to scan and apply the fastest non-hijacked gaming DNS.\n3. Tap 'Test Games' to measure real 1x TCP/SOCKS5 RTT + Jitter + Packet Loss (or enter any custom server IP:port below).\n4. While connected, tests automatically route through your active VPN/Gaming tunnel.",
-                                    "۱. «اسکن DNS Spy» تست واقعی UDP/53، DoH و باز شدن تحریم TLS را بررسی می‌کند.\n۲. «خودکار بهترین DNS» سریع‌ترین DNS ضدتحریم سالم را پیدا و اعمال می‌کند.\n۳. «تست بازی‌ها» پینگ ۱x RTT واقعی + جیتر + Packet Loss سرورهای منطقه‌ای و بازی‌ها را می‌سنجد.\n۴. وقتی VPN/گیم متصل باشد، تست‌ها دقیقاً از داخل تونل عبور می‌کنند.",
+                                    "1. 'DNS Spy' checks UDP/53, DoH, ISP DNS poisoning, and whether a DNS actually unlocks sanctions.\n2. 'Auto Best DNS' picks the fastest clean Anti-Sanction DNS (remember: DNS unlocks login/lobby sanctions, it does NOT lower in-match ping).\n3. 'Test Games & Regions' checks login/lobby reachability & TCP RTT + Jitter — it is NOT live in-match UDP ping.\n4. 'NAT Type (STUN)' tests whether your line is healthy for P2P lobbies and in-game voice chat.",
+                                    "۱. «اسکن DNS Spy» سلامت UDP/53، DoH، جعل DNS اپراتور و باز شدن واقعی تحریم را بررسی می‌کند.\n۲. «بهترین DNS خودکار» سریع‌ترین DNS ضدتحریم سالم را انتخاب می‌کند (یادآوری صادقانه: DNS برای رفع تحریم لاگین/لابی است و پینگ وسط مچ را کم نمی‌کند).\n۳. «تست بازی‌ها و سرورها» فقط دسترس‌پذیری و تاخیر TCP سرورهای لاگین/لابی را می‌سنجد و تست پینگ وسط مچ واقعی نیست!\n۴. «تست NAT Type» وضعیت نت شما برای پارتی و ویس‌چت را نشان می‌دهد.",
                                 ),
                             )
                         },

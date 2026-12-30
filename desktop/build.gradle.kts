@@ -27,6 +27,14 @@ compose.desktop {
     application {
         mainClass = "ir.pnifox.desktop.MainKt"
 
+        jvmArgs(
+            "-Xms32m",
+            "-Xmx256m",
+            "-XX:+UseG1GC",
+            "-XX:MaxHeapFreeRatio=25",
+            "-XX:MinHeapFreeRatio=10",
+        )
+
         buildTypes.release.proguard {
             isEnabled.set(false)
         }
@@ -34,7 +42,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "pnifox"
-            packageVersion = "3.3.3"
+            packageVersion = "3.3.4"
             description = "pnifox — Multi-Engine Censorship Circumvention Client (AETHER, Xray, Sing-box, MHR, DNSTT)"
             vendor = "pnifox"
             modules(
@@ -42,18 +50,11 @@ compose.desktop {
                 "java.desktop",
                 "java.logging",
                 "java.management",
-                "java.naming",
                 "java.net.http",
                 "java.prefs",
-                "java.security.jgss",
-                "java.security.sasl",
-                "java.sql",
                 "java.xml",
                 "jdk.charsets",
                 "jdk.crypto.ec",
-                "jdk.crypto.cryptoki",
-                "jdk.httpserver",
-                "jdk.localedata",
                 "jdk.unsupported",
             )
 

@@ -1052,7 +1052,17 @@ fun HomeRoute(
                                     selectedItem = state.aetherSettings.protocol,
                                     optionLabel = { it.label },
                                     onSelect = { proto ->
-                                        viewModel.updateAether { it.copy(protocol = proto) }
+                                        viewModel.updateAether { cur ->
+                                            val curWg = cur.protocol == AetherProtocol.WIREGUARD || cur.protocol == AetherProtocol.WARP_IN_WARP
+                                            val nextWg = proto == AetherProtocol.WIREGUARD || proto == AetherProtocol.WARP_IN_WARP
+                                            val clearAutoCache = curWg != nextWg && cur.endpointIp.isNotBlank() && cur.endpointIp == cur.lastScannedEndpointIp
+                                            cur.copy(
+                                                protocol = proto,
+                                                endpointIp = if (clearAutoCache) "" else cur.endpointIp,
+                                                lastScannedEndpointIp = if (clearAutoCache) "" else cur.lastScannedEndpointIp,
+                                                scanForEndpoint = if (clearAutoCache) true else cur.scanForEndpoint,
+                                            )
+                                        }
                                         val nextPreset = when (proto) {
                                             AetherProtocol.WIREGUARD_OVER_MASQUE -> OneTapPreset.WG_OVER_MASQUE
                                             AetherProtocol.WARP_IN_WARP -> OneTapPreset.WARP_IN_WARP_UDP

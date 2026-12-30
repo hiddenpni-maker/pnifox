@@ -1,5 +1,5 @@
 ﻿#ifndef MyAppVersion
-  #define MyAppVersion "3.3.3"
+  #define MyAppVersion "3.3.4"
 #endif
 #ifndef MySourceDir
   #define MySourceDir "..\..\desktop\build\compose\binaries\main-release\app\pnifox"
@@ -15,7 +15,7 @@
 AppId={{9a1c4f0d-61b2-4e7a-9b25-8304c92a7b11}
 AppName=pnifox
 AppVersion={#MyAppVersion}
-AppVerName=pnifox {#MyAppVersion}
+AppVerName=pnifox v{#MyAppVersion} (Windows 10/11 x64)
 AppPublisher=pnifox
 AppPublisherURL=https://github.com/hiddenpni-maker/pnifox
 AppSupportURL=https://t.me/otaqe_pni
@@ -24,6 +24,7 @@ DefaultGroupName=pnifox
 DisableProgramGroupPage=yes
 DisableWelcomePage=no
 PrivilegesRequired=admin
+MinVersion=10.0
 ArchitecturesAllowed={#Arch64}
 ArchitecturesInstallIn64BitMode={#Arch64}
 WizardStyle=modern
@@ -38,7 +39,7 @@ Compression=lzma2/ultra64
 LZMAUseSeparateProcess=yes
 SolidCompression=yes
 OutputDir={#MyOutputDir}
-OutputBaseFilename=pnifox-{#MyAppVersion}-setup
+OutputBaseFilename=pnifox-v{#MyAppVersion}-windows-10-11-x64-setup
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"

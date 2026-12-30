@@ -50,6 +50,11 @@ enum class NativeBinaryId(
         displayTitle = "MasterHttpRelay (libmhrv_rs.so)",
         requiredFor = "Google Apps Script / SNI Front HTTP Relay → 127.0.0.1:10820",
     ),
+    MHR_TUNNEL(
+        fileName = "libmhrtunnel.so",
+        displayTitle = "MHR-Tunnel (libmhrtunnel.so)",
+        requiredFor = "Zero-CA Encrypted TCP Mux over Google Apps Script / Worker → 127.0.0.1:10820",
+    ),
     FIREFOX_VPN(
         fileName = "libfirefoxvpn.so",
         displayTitle = "Firefox VPN Core (libfirefoxvpn.so)",

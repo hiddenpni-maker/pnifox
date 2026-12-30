@@ -78,7 +78,7 @@ Write-Host "Verified embedded requireAdministrator UAC manifest on pnifox.exe."
 # 2. Prepare release-windows output folder & portable zip (with Admin-enabled pnifox.exe)
 $outReleaseDir = Join-Path $repoRoot "release-windows"
 New-Item -ItemType Directory -Force -Path $outReleaseDir | Out-Null
-$portableZip = Join-Path $outReleaseDir "pnifox-windows-x64-portable.zip"
+$portableZip = Join-Path $outReleaseDir "pnifox-v$appVersion-windows-10-11-x64-portable.zip"
 if (Test-Path $portableZip) { Remove-Item $portableZip -Force }
 $sevenZip = Get-Command "7z.exe" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue
 if (-not $sevenZip -and (Test-Path "C:\Program Files\7-Zip\7z.exe")) { $sevenZip = "C:\Program Files\7-Zip\7z.exe" }
@@ -118,16 +118,16 @@ if ($LASTEXITCODE -ne 0) {
     throw "ISCC compilation failed with exit code $LASTEXITCODE"
 }
 
-$builtSetup = Join-Path $issOutDir "pnifox-$appVersion-setup.exe"
+$builtSetup = Join-Path $issOutDir "pnifox-v$appVersion-windows-10-11-x64-setup.exe"
 if (-not (Test-Path $builtSetup)) {
     throw "Expected Inno Setup output not found: $builtSetup"
 }
-$finalSetup = Join-Path $outReleaseDir "pnifox-windows-x64-setup.exe"
+$finalSetup = Join-Path $outReleaseDir "pnifox-v$appVersion-windows-10-11-x64-setup.exe"
 Copy-Item $builtSetup $finalSetup -Force
 
-# 4. Generate SHA256SUMS-windows.txt
+# 4. Generate SHA256SUMS-pnifox-v<ver>-windows.txt
 Get-FileHash $finalSetup, $portableZip -Algorithm SHA256 | ForEach-Object {
     "$($_.Hash.ToLowerInvariant())  $([System.IO.Path]::GetFileName($_.Path))"
-} | Set-Content -Path (Join-Path $outReleaseDir "SHA256SUMS-windows.txt") -Encoding ASCII
+} | Set-Content -Path (Join-Path $outReleaseDir "SHA256SUMS-pnifox-v$appVersion-windows.txt") -Encoding ASCII
 
 Get-ChildItem $outReleaseDir | Format-Table Name, Length -AutoSize

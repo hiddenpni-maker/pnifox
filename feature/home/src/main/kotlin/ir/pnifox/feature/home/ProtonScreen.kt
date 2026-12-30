@@ -440,22 +440,22 @@ fun ProtonRoute(
                         if (showGuide) {
                             Text(
                                 text = tr(
-                                    "1. Create a free Proton account at account.proton.me/signup?plan=free (if blocked in Iran, first connect with WARP/MASQUE or OpenRung in this app, then open the signup page).",
-                                    "۱. یک اکانت رایگان پروتون در سایت account.proton.me/signup?plan=free بسازید (اگر سایت فیلتر بود، اول با WARP/MASQUE یا OpenRung همین برنامه وصل شوید و بعد ثبت‌نام کنید).",
+                                    "1. Create a free Proton account at account.proton.me/signup?plan=free. First try without any VPN to see if signup/login works directly on your network; if blocked, use any working VPN (or another section in PNI Fox) to register and sign in.",
+                                    "۱. یک اکانت رایگان پروتون در سایت account.proton.me/signup?plan=free بسازید. اول بدون فیلترشکن تست کنید ببینید ثبت‌نام و ورود مستقیم روی اینترنت شما باز می‌شود یا نه؛ اگر فیلتر بود با هر فیلترشکن دیگری (یا بخش‌های دیگر همین برنامه) وصل شوید و ثبت‌نام/ورود را انجام دهید.",
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             Text(
                                 text = tr(
-                                    "2. Enter your Proton username & password below (plus 6-digit 2FA code if enabled) and tap Sign In. PNI Fox automatically tunnels login through WARP so it works inside Iran; your WireGuard key stays only on your device.",
-                                    "۲. نام کاربری و رمز اکانت پروتون (و در صورت فعال بودن، کد ۶ رقمی 2FA) را پایین وارد کنید و دکمه ورود را بزنید. برنامه به صورت خودکار لاگین را از طریق WARP انجام می‌دهد تا داخل ایران بدون خطا وارد شوید و کلید WireGuard فقط روی دستگاه خودتان ذخیره می‌شود.",
+                                    "2. Enter your Proton username & password below (plus 6-digit 2FA code if enabled) and tap Sign In. Your WireGuard key is generated and stored locally on your device only.",
+                                    "۲. نام کاربری و رمز اکانت پروتون (و در صورت فعال بودن، کد ۶ رقمی 2FA) را پایین وارد کنید و دکمه ورود را بزنید. کلید WireGuard فقط روی دستگاه خودتان ساخته و ذخیره می‌شود.",
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             Text(
                                 text = tr(
-                                    "3. Pick any free country (NL, US, JP, SG, RO, NO, PL, CH, CA, MX) and tap Connect. Traffic uses a fast 2-layer UDP path: WARP MASQUE UDP → Proton WireGuard 51820.",
-                                    "۳. کشور دلخواه را از سرورهای رایگان انتخاب کنید و دکمه اتصال را بزنید. اتصال با روش پرسرعت ۲ لایه UDP (ابتدا WARP MASQUE برای عبور از فیلترینگ و سپس Proton WireGuard 51820 برای آی‌پی تمیز) برقرار می‌شود.",
+                                    "3. Pick any free country (NL, US, JP, SG, RO, NO, PL, CH, CA, MX) and tap Connect. Chaining Guide: If Direct mode fails or times out on your ISP, open 'Chain / Upstream Bridge (Hop 1)' below and switch to 'Chain via WARP' or 'Chain via OpenRung' so traffic bypasses filtering first and exits with Proton's clean IP.",
+                                    "۳. کشور دلخواه را از سرورهای رایگان انتخاب کنید و دکمه اتصال را بزنید. راهنمای زنجیر کردن (Chain): اگر حالت مستقیم (Direct) روی اینترنت شما وصل نشد یا تایم‌اوت خورد، از بخش «چین / پل عبوری (لایه اول)» پایین، حالت را روی «زنجیره با WARP» یا «زنجیره با OpenRung» بگذارید تا اول از فیلترینگ رد شود و بعد آی‌پی تمیز پروتون بگیرید.",
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                             )

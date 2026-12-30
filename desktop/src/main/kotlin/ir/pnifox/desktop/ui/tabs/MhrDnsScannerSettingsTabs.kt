@@ -138,6 +138,7 @@ import ir.pnifox.core.vpn.DnsLeakStatus
 import ir.pnifox.core.vpn.DnsRangePresetId
 import ir.pnifox.core.vpn.DnsScanGoal
 import ir.pnifox.core.vpn.DnsScanProtocol
+import ir.pnifox.core.vpn.MhrConfigBuilder
 import ir.pnifox.core.vpn.TelegramProxyToolkit
 import ir.pnifox.desktop.ui.DesktopUiState
 import ir.pnifox.desktop.ui.LocalDesktopLanguage
@@ -212,21 +213,29 @@ fun MhrDesktopTab(
                         Spacer(Modifier.width(6.dp))
                         Text(dtr("Copy Share Link", "کپی لینک اشتراک"))
                     }
-                    DesktopBadgePill(
-                        text = if (state.isMhrCaInstalled) dtr("MITM CA Installed ✓", "گواهی CA نصب است ✓") else dtr("CA Not Installed", "گواهی نصب نیست"),
-                        containerColor = if (state.isMhrCaInstalled) Color(0xFF10B981).copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = if (state.isMhrCaInstalled) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Button(onClick = { holder.installMhrCaCert() }, enabled = !state.isCaActionRunning, shape = RoundedCornerShape(10.dp)) {
-                        if (state.isCaActionRunning) CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
-                        else Icon(Icons.Rounded.LockOpen, null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(dtr("Install CA Cert", "نصب گواهی CA"))
-                    }
-                    OutlinedButton(onClick = { holder.removeMhrCaCert() }, enabled = !state.isCaActionRunning, shape = RoundedCornerShape(10.dp)) {
-                        Icon(Icons.Rounded.DeleteOutline, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
-                        Spacer(Modifier.width(6.dp))
-                        Text(dtr("Remove CA Cert", "حذف گواهی CA"), color = MaterialTheme.colorScheme.error)
+                    if (mhr.mode == MhrMode.TUNNEL) {
+                        DesktopBadgePill(
+                            text = dtr("Zero-CA Encrypted Tunnel ✓", "تونل رمزنگاری‌شده بدون گواهی CA ✓"),
+                            containerColor = Color(0xFF10B981).copy(alpha = 0.16f),
+                            contentColor = Color(0xFF10B981),
+                        )
+                    } else {
+                        DesktopBadgePill(
+                            text = if (state.isMhrCaInstalled) dtr("MITM CA Installed ✓", "گواهی CA نصب است ✓") else dtr("CA Not Installed", "گواهی نصب نیست"),
+                            containerColor = if (state.isMhrCaInstalled) Color(0xFF10B981).copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = if (state.isMhrCaInstalled) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Button(onClick = { holder.installMhrCaCert() }, enabled = !state.isCaActionRunning, shape = RoundedCornerShape(10.dp)) {
+                            if (state.isCaActionRunning) CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
+                            else Icon(Icons.Rounded.LockOpen, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(dtr("Install CA Cert", "نصب گواهی CA"))
+                        }
+                        OutlinedButton(onClick = { holder.removeMhrCaCert() }, enabled = !state.isCaActionRunning, shape = RoundedCornerShape(10.dp)) {
+                            Icon(Icons.Rounded.DeleteOutline, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
+                            Spacer(Modifier.width(6.dp))
+                            Text(dtr("Remove CA Cert", "حذف گواهی CA"), color = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
             }
@@ -364,13 +373,56 @@ fun MhrDesktopTab(
                         }
                     }
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = mhr.authKey,
-                        onValueChange = { v -> holder.updateMhr { it.copy(authKey = v) } },
-                        label = { Text(dtr("auth_key (shared secret inside Code.gs)", "کلید امنیتی (auth_key داخل اسکریپت)")) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    if (mhr.mode == MhrMode.TUNNEL) {
+                        OutlinedTextField(
+                            value = mhr.tunnelAppKey,
+                            onValueChange = { v -> holder.updateMhr { it.copy(tunnelAppKey = v) } },
+                            label = { Text(dtr("APP_KEY (Worker secret encryption key)", "کلید APP_KEY (رمز مشترک Worker)")) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        val derivedGateKey = remember(mhr.tunnelAppKey) {
+                            MhrConfigBuilder.deriveTunnelGateKey(mhr.tunnelAppKey)
+                        }
+                        if (derivedGateKey.isNotBlank()) {
+                            val gateCopiedMsg = dtr("Copied GATE_KEY: $derivedGateKey", "کلید GATE_KEY کپی شد: $derivedGateKey")
+                            Spacer(Modifier.height(8.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                DesktopBadgePill(
+                                    text = "GATE_KEY (Code.gs): $derivedGateKey",
+                                    containerColor = Color(0xFF10B981).copy(alpha = 0.16f),
+                                    contentColor = Color(0xFF10B981),
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching { clipboard.setText(AnnotatedString(derivedGateKey)) }
+                                        holder.setBanner(gateCopiedMsg)
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                ) {
+                                    Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(dtr("Copy GATE_KEY", "کپی GATE_KEY"))
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = mhr.tunnelDirectWorker,
+                            onValueChange = { v -> holder.updateMhr { it.copy(tunnelDirectWorker = v) } },
+                            label = { Text(dtr("Direct Worker URL (optional — leave blank for Google Apps Script)", "لینک مستقیم Worker (اختیاری — برای عبور از گوگل خالی بگذارید)")) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        OutlinedTextField(
+                            value = mhr.authKey,
+                            onValueChange = { v -> holder.updateMhr { it.copy(authKey = v) } },
+                            label = { Text(dtr("auth_key (shared secret inside Code.gs)", "کلید امنیتی (auth_key داخل اسکریپت)")) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
         }
@@ -483,52 +535,181 @@ fun MhrDesktopTab(
                     }
                 }
                 Spacer(Modifier.height(10.dp))
+                var desktopGuideCloudflare by remember(mhr.mode) {
+                    mutableStateOf(mhr.mode == MhrMode.TUNNEL)
+                }
                 Text(
                     text = dtr(
-                        "Step 1: Click 'Copy Code.gs (Auto Key)' below — your unique random AUTH_KEY is embedded automatically.\nStep 2: Click 'Open script.google.com' -> New project -> Paste -> Deploy -> New deployment -> Web app -> Who has access: Anyone -> Deploy.\nStep 3: Paste the generated /exec URL into the field above (AUTH_KEY is already filled!) and hit Connect.",
-                        "قدم ۱: روی «کپی Code.gs با کلید رندوم» بزنید — کلید امن یکتا خودکار داخل کد و همین برنامه ست می‌شود.\nقدم ۲: روی «باز کردن script.google.com» بزنید ← New project ← کل کد را پیست کنید ← Deploy ← New deployment ← Web app ← Who has access: Anyone ← Deploy.\nقدم ۳: لینک خروجی (/exec) را در کادر بالا پیست کنید (AUTH_KEY از قبل پر شده!) و وصل شوید.",
+                        "You don't need a Cloudflare account to use MHR — choose the simple Google-only path below, or switch to the optional Cloudflare MHR-Tunnel tab for a zero-CA full-device encrypted tunnel.",
+                        "برای استفاده از MHR اصلاً نیازی به ساخت اکانت کلادفلر نیست! می‌توانید از مسیر ساده «بدون کلادفلر» استفاده کنید، یا هر وقت خواستید از آپشن اختیاری «با کلادفلر (MHR-Tunnel)» برای تانل کامل بدون گواهی CA بهره ببرید.",
                     ),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(10.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = {
-                            val (key, code) = holder.generateAndCopyMhrScript(fullTunnel = false)
-                            runCatching { clipboard.setText(AnnotatedString(code)) }
-                            holder.setBanner(
-                                if (isFa) "کد Code.gs با کلید رندوم ($key) کپی و ذخیره شد!"
-                                else "Copied Code.gs with fresh random AUTH_KEY ($key)!"
-                            )
-                        },
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !desktopGuideCloudflare,
+                        onClick = { desktopGuideCloudflare = false },
+                        label = { Text(dtr("Without Cloudflare (Simple & Free)", "بدون کلادفلر (ساده و سریع)")) },
+                    )
+                    FilterChip(
+                        selected = desktopGuideCloudflare,
+                        onClick = { desktopGuideCloudflare = true },
+                        label = { Text(dtr("With Cloudflare (Optional Pro • MHR-Tunnel)", "با کلادفلر (آپشن پیشرفته MHR-Tunnel)")) },
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                if (desktopGuideCloudflare) {
+                    Surface(
                         shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(dtr("Copy Code.gs (Auto Random Key)", "کپی Code.gs با کلید رندوم"))
+                        Text(
+                            text = dtr(
+                                "Optional Pro Upgrade (MHR-Tunnel — ZERO CA cert, full E2E encrypted tunnel for Telegram, WhatsApp & all apps):\n" +
+                                    "1. Click 'Copy MHR-Tunnel Code.gs' below — your unique APP_KEY is saved and GATE_KEY is embedded automatically.\n" +
+                                    "2. Create folder `mhr-worker` with subfolder `src`. Save `wrangler.toml` in `mhr-worker/` and `Worker index.js` in `mhr-worker/src/index.js`.\n" +
+                                    "3. Open a terminal inside `mhr-worker` (requires Node.js) and run: `npx wrangler login` then `npx wrangler deploy`. Copy your `workers.dev` URL.\n" +
+                                    "4. Open Cloudflare Dash -> Workers & Pages -> your Worker -> Settings -> Variables and Secrets -> Add -> Secret named `APP_KEY` with the exact APP_KEY from above -> Deploy.\n" +
+                                    "5. Open `script.google.com` -> New project -> paste Code.gs -> set `WORKER_URL` to your `workers.dev` URL -> Deploy -> New deployment -> Web app (Who has access: Anyone) -> Authorize (Advanced -> Allow).\n" +
+                                    "6. Select 'MHR-Tunnel' mode above, paste the Google `/exec` URL (or `workers.dev` in Direct Worker URL) and hit Connect!",
+                                "آپشن اختیاری و حرفه‌ای (MHR-Tunnel — بدون نیاز به گواهی CA، تانل کامل رمزنگاری‌شده برای تلگرام، واتساپ و همه برنامه‌ها):\n" +
+                                    "۱. روی «کپی Code.gs (MHR-Tunnel)» زیر بزنید تا کلید APP_KEY خودکار ساخته و ذخیره شود (کد Code.gs هم آماده کپی می‌شود).\n" +
+                                    "۲. یک پوشه `mhr-worker` و داخل آن پوشه `src` بسازید؛ فایل `wrangler.toml` را در `mhr-worker` و کد `Worker index.js` را در `src/index.js` ذخیره کنید.\n" +
+                                    "۳. در پوشه `mhr-worker` ترمینال (CMD/PowerShell) باز کنید (با Node.js) و بزنید: اول `npx wrangler login` و بعد `npx wrangler deploy` — لینک خروجی `workers.dev` را کپی کنید.\n" +
+                                    "۴. وارد «داشبورد کلادفلر» شوید ← Workers & Pages ← Worker خودتان ← Settings ← Variables and Secrets ← Add ← نوع Secret، نام `APP_KEY` و مقدار همان کلید بالا ← Deploy.\n" +
+                                    "۵. وارد `script.google.com` شوید ← New project ← کد Code.gs مرحله ۱ را پیست کنید و در خط `WORKER_URL` لینک `workers.dev` را بگذارید ← Deploy ← New deployment ← Web app ← Who has access: Anyone ← Deploy (اگر اجازه خواست: Authorize ← Advanced ← Allow).\n" +
+                                    "۶. حالت بالا را روی «MHR-Tunnel» بگذارید، لینک `/exec` گوگل را اضافه کنید (یا لینک Worker را در Direct Worker URL بگذارید) و وصل شوید!",
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(10.dp),
+                        )
                     }
-                    OutlinedButton(
-                        onClick = {
-                            val (key, code) = holder.generateAndCopyMhrScript(fullTunnel = true)
-                            runCatching { clipboard.setText(AnnotatedString(code)) }
-                            holder.setBanner(
-                                if (isFa) "کد CodeFull.gs با کلید رندوم ($key) کپی و ذخیره شد!"
-                                else "Copied CodeFull.gs with fresh random AUTH_KEY ($key)!"
-                            )
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                    ) {
-                        Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(dtr("Copy CodeFull.gs (No Cert)", "کپی CodeFull.gs (بدون گواهی)"))
+                    Spacer(Modifier.height(10.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                val (appKey, gateKey, code) = holder.generateAndCopyMhrTunnelCodeGs()
+                                runCatching { clipboard.setText(AnnotatedString(code)) }
+                                holder.setBanner(
+                                    if (isFa) "کد MHR-Tunnel Code.gs با GATE_KEY=$gateKey کپی شد (APP_KEY=$appKey)"
+                                    else "Copied MHR-Tunnel Code.gs (GATE_KEY=$gateKey, APP_KEY=$appKey)"
+                                )
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(dtr("Copy MHR-Tunnel Code.gs (Auto Keys)", "کپی Code.gs (MHR-Tunnel) با کلید خودکار"))
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                runCatching { clipboard.setText(AnnotatedString(holder.readMhrTunnelAsset("MhrTunnelWorker.js"))) }
+                                holder.setBanner(if (isFa) "کد Cloudflare Worker (src/index.js) کپی شد!" else "Copied Cloudflare Worker (src/index.js)!")
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(dtr("Copy Worker index.js", "کپی کد Worker"))
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                runCatching { clipboard.setText(AnnotatedString(holder.readMhrTunnelAsset("MhrTunnelWrangler.toml"))) }
+                                holder.setBanner(if (isFa) "فایل wrangler.toml کپی شد!" else "Copied wrangler.toml!")
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("wrangler.toml")
+                        }
+                        FilledTonalButton(
+                            onClick = { holder.openExternal("https://dash.cloudflare.com/") },
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(dtr("Cloudflare Dash", "داشبورد کلادفلر"))
+                        }
+                        FilledTonalButton(
+                            onClick = { holder.openExternal("https://script.google.com/home/start") },
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(dtr("Open script.google.com", "باز کردن script.google.com"))
+                        }
                     }
-                    FilledTonalButton(
-                        onClick = { holder.openExternal("https://script.google.com/home/start") },
+                } else {
+                    Surface(
                         shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFF10B981).copy(alpha = 0.09f),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(dtr("Open script.google.com", "باز کردن script.google.com"))
+                        Text(
+                            text = dtr(
+                                "Simple & Free (No Cloudflare Needed — ready in 2 minutes with Gmail only, or zero scripts in Direct mode):\n" +
+                                    "1. Click 'Copy Code.gs (Auto Random Key)' below — your secret AUTH_KEY is embedded and saved automatically (use CodeFull.gs for Full Tunnel without CA cert).\n" +
+                                    "2. Click 'Open script.google.com' (try directly first; if blocked, use any working VPN or Direct mode) and sign in with Gmail.\n" +
+                                    "3. Click New project -> clear existing code -> Paste the copied script.\n" +
+                                    "4. Click Deploy -> New deployment -> gear icon -> Web app -> set Who has access to Anyone -> Deploy.\n" +
+                                    "5. If Google asks for permission: Authorize access -> Advanced -> Go to ... (unsafe) -> Allow.\n" +
+                                    "6. Copy the `/exec` URL and paste it above (AUTH_KEY is already filled!). For MITM mode install the CA cert once, then hit Connect!",
+                                "مسیر ساده و رایگان (بدون نیاز به کلادفلر — در ۲ دقیقه فقط با جیمیل، یا حتی بدون اسکریپت در حالت مستقیم):\n" +
+                                    "۱. روی «کپی Code.gs با کلید رندوم» زیر بزنید تا کلید امن شما یک‌جا داخل کد و برنامه ذخیره شود (برای حالت بدون گواهی CA از CodeFull.gs استفاده کنید).\n" +
+                                    "۲. روی «باز کردن script.google.com» بزنید و با جیمیل وارد شوید (ابتدا بدون فیلترشکن تست کنید؛ اگر باز نشد با هر فیلترشکن دیگر یا حالت مستقیم باز کنید).\n" +
+                                    "۳. روی New project بزنید، کد قبلی صفحه را پاک کنید و کدی که کپی کردید را جایگزین (Paste) کنید.\n" +
+                                    "۴. از بالا روی Deploy ← New deployment ← آیکون چرخ‌دنده ← Web app ← گزینه Who has access روی Anyone ← Deploy بزنید.\n" +
+                                    "۵. اگر گوگل صفحه هشدار نشان داد: Authorize access ← Advanced ← Go to ... (unsafe) ← Allow را بزنید.\n" +
+                                    "۶. لینک خروجی (`/exec`) را در کادر بالا اضافه کنید (کلید AUTH_KEY خودکار پر شده!). در حالت MITM یک‌بار گواهی CA را نصب کنید و دکمه اتصال را بزنید!",
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                val (key, code) = holder.generateAndCopyMhrScript(fullTunnel = false)
+                                runCatching { clipboard.setText(AnnotatedString(code)) }
+                                holder.setBanner(
+                                    if (isFa) "کد Code.gs با کلید رندوم ($key) کپی و ذخیره شد!"
+                                    else "Copied Code.gs with fresh random AUTH_KEY ($key)!"
+                                )
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(dtr("Copy Code.gs (Auto Random Key)", "کپی Code.gs با کلید رندوم"))
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val (key, code) = holder.generateAndCopyMhrScript(fullTunnel = true)
+                                runCatching { clipboard.setText(AnnotatedString(code)) }
+                                holder.setBanner(
+                                    if (isFa) "کد CodeFull.gs با کلید رندوم ($key) کپی و ذخیره شد!"
+                                    else "Copied CodeFull.gs with fresh random AUTH_KEY ($key)!"
+                                )
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(dtr("Copy CodeFull.gs (No Cert)", "کپی CodeFull.gs (بدون گواهی)"))
+                        }
+                        FilledTonalButton(
+                            onClick = { holder.openExternal("https://script.google.com/home/start") },
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(dtr("Open script.google.com", "باز کردن script.google.com"))
+                        }
                     }
                 }
             }
@@ -649,8 +830,8 @@ fun DnsDesktopTab(
                             ir.pnifox.desktop.ui.DesktopInfoPopupButton(
                                 title = dtr("DNS Modes & Scanner Guide", "راهنمای بخش DNS و اسکنر"),
                                 body = dtr(
-                                    "• Auto DNS Firewall Tunnel: Connects automatically without needing a custom DNSTT key.\n\n• DNSTT Anti-Censorship Tunnel: Tunnels traffic inside encrypted DNS queries (Port 53) for severe shutdowns; adjust Multi-Frequency (1-8 channels) below for higher speed.\n\n• Anti-Sanction DNS Changer: Zero-speed-loss DNS switch for games & sanctioned services (Shecan, Electro, 403, Radar). Does NOT unblock filtered sites.\n\n• Port-53 Scanner: Ranks clean anti-sanction DNSes by real UDP/53 latency in DNS Changer mode, and detects ISP 10.10.34.x poisoning in Tunnel modes.",
-                                    "• تونل از فایروال DNS (خودکار): بدون نیاز به سرور یا کلید اختصاصی، به‌صورت خودکار متصل می‌شود.\n\n• تونل ضدفیلتر DNSTT: برای زمان‌های محدودیت شدید اینترنت؛ ترافیک را داخل کوئری‌های DNS رمزنگاری‌شده می‌فرستد. می‌توانید تعداد کانال‌های چندفرکانسه (۱ تا ۸) را برای سرعت بهتر تنظیم کنید.\n\n• فقط تغییر DNS ضدتحریم (مناسب گیم): بدون افت سرعت فقط DNS سیستم را تغییر می‌دهد تا تحریم بازی‌ها و سرویس‌ها رفع شود (برای رفع فیلتر یوتیوب/تلگرام نیست).\n\n• اسکنر پورت ۵۳: در حالت تغییر DNS، سرعت واقعی DNSهای ضدتحریم (شکن، الکترو، ۴۰۳، رادار، بگذر...) را رتبه‌بندی می‌کند؛ در حالت‌های تونل، مسموم‌سازی اپراتور (10.10.34.x) را بررسی می‌کند.",
+                                    "• Honest Note on Gaming DNS: Changing DNS will NOT magically lower your in-match ping! Once you're inside a match, game packets travel directly over your ISP's route. In gaming, Anti-Sanction DNS is specifically for bypassing region blocks on logins, launchers, stores, and lobbies (e.g. EA App, Valorant/Riot, Warzone, Steam, PSN/Xbox) without VPN speed loss.\n\n• Anti-Sanction DNS Changer: Switches only DNS (Shecan, Electro, 403, Radar, Begzar) for sanctioned games & dev tools — does NOT unblock filtered apps like Telegram/YouTube.\n\n• Auto DNS Firewall Tunnel & DNSTT: For severe internet restrictions; tunnels traffic over encrypted DNS queries (Port 53) with 1-8 multi-frequency channels.\n\n• Port-53 Scanner: Ranks clean anti-sanction DNSes by UDP/53 response speed and detects ISP DNS poisoning (10.10.34.x).",
+                                    "• نکته کاملاً صادقانه درباره DNS و گیم: تغییر DNS قرار نیست پینگ وسط مچ شما را پایین بیاورد! وقتی وارد مچ می‌شوید، ترافیک بازی مستقیم از مسیر اینترنت خودتان می‌رود. کاربرد واقعی DNS در گیم، دور زدن تحریم لاگین، لانچر، استور و لابی (مثل EA، ولورانت، وارزون، استیم، PSN و Xbox) بدون افت سرعت VPN است.\n\n• فقط تغییر DNS ضدتحریم: بدون VPN و بدون افت سرعت فقط DNS را عوض می‌کند تا تحریم بازی‌ها، هوش مصنوعی و سایت‌های برنامه‌نویسی باز شود (سایت‌های فیلتر مثل تلگرام و یوتیوب را باز نمی‌کند).\n\n• تونل خودکار DNS و DNSTT: مخصوص شرایط محدودیت شدید اینترنت؛ ترافیک را داخل کوئری‌های DNS رمزنگاری‌شده (پورت ۵۳) می‌فرستد.\n\n• اسکنر پورت ۵۳: سرعت پاسخ‌دهی DNSهای ضدتحریم (شکن، الکترو، ۴۰۳، رادار، بگذر...) را می‌سنجد و جعل DNS اپراتور (10.10.34.x) را تشخیص می‌دهد.",
                                 ),
                             )
                         }
@@ -2527,8 +2708,8 @@ fun FirefoxVpnDesktopTab(
                     )
                     Text(
                         text = dtr(
-                            "Tip: If Mozilla sign-in is blocked on your ISP, briefly connect via Unblock or PNIFOX Core first, sign in here, then disconnect and connect to Firefox VPN.",
-                            "نکته: اگر سایت ورود موزیلا روی اینترنت شما باز نمی‌شود، ابتدا لحظه‌ای «رفع فیلتر» یا «هسته PNIFOX» را روشن کنید، اینجا وارد حساب شوید، بعد آن را قطع کنید و به فایرفاکس VPN وصل شوید.",
+                            "Sign-in & Chaining Tip: First test Mozilla signup/login without any VPN to see if it works directly; if blocked, sign in using any working VPN (or another section in PNI Fox). After sign-in, if Direct connection fails on your ISP, switch 'Chain Mode (Upstream Bridge)' below to 'Chain via WARP' or 'Chain via OpenRung'.",
+                            "نکته ورود و زنجیر کردن (Chain): اول بدون فیلترشکن تست کنید ببینید ثبت‌نام و ورود موزیلا روی اینترنت شما باز می‌شود یا نه؛ اگر باز نشد با هر فیلترشکن دیگری (یا بخش‌های دیگر همین برنامه) لاگین شوید. بعد از ورود هم اگر اتصال مستقیم (Direct) روی اینترنت شما وصل نشد، از بخش «اتصال زنجیره‌ای (پل عبوری)» پایین گزینه «زنجیره با WARP» یا «زنجیره با OpenRung» را انتخاب کنید.",
                         ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
@@ -3024,72 +3205,11 @@ fun FirefoxVpnDesktopTab(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.height(10.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
-                Spacer(Modifier.height(10.dp))
-                var relayUrlInput by remember(ff.coreSettings.apiRelay) { mutableStateOf(ff.coreSettings.apiRelay) }
-                Text(
-                    text = dtr("Personal Relay (Optional • Advanced)", "رله شخصی موزیلا (اختیاری • پیشرفته)"),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = dtr(
-                        "Routes only the small Mozilla login/token request through your Cloudflare Worker or PHP relay; actual VPN traffic goes directly via Fastly.",
-                        "فقط درخواست کوتاه تایید حساب به vpn.mozilla.org را از طریق Cloudflare Worker یا رله شخصی شما رد می‌کند؛ ترافیک اصلی مستقیم از Fastly می‌رود.",
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(6.dp))
-                OutlinedTextField(
-                    value = relayUrlInput,
-                    onValueChange = { relayUrlInput = it },
-                    label = { Text(dtr("Relay URL (https://.../?secret=...)", "آدرس رله شخصی (Cloudflare Worker / PHP)")) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = ff.coreSettings.apiRelayEnabled,
-                        enabled = !ff.isSavingSettings,
-                        onClick = {
-                            holder.updateFirefoxRelaySettings(
-                                apiRelay = relayUrlInput,
-                                apiRelayEnabled = !ff.coreSettings.apiRelayEnabled,
-                                sharedRelayEnabled = ff.coreSettings.sharedRelayEnabled,
-                                apiRelayEch = ff.coreSettings.apiRelayEch,
-                                edge = edgeIpInput,
-                            )
-                        },
-                        label = { Text(dtr("Personal Relay: ${if (ff.coreSettings.apiRelayEnabled) "ON" else "OFF"}", "رله شخصی: ${if (ff.coreSettings.apiRelayEnabled) "روشن" else "خاموش"}")) },
-                    )
-                    FilterChip(
-                        selected = ff.coreSettings.sharedRelayEnabled,
-                        enabled = !ff.isSavingSettings,
-                        onClick = { holder.updateFirefoxRelaySettings(relayUrlInput, ff.coreSettings.apiRelayEnabled, !ff.coreSettings.sharedRelayEnabled, ff.coreSettings.apiRelayEch, edgeIpInput) },
-                        label = { Text(dtr("Shared Relay: ${if (ff.coreSettings.sharedRelayEnabled) "ON" else "OFF"}", "رله مشترک: ${if (ff.coreSettings.sharedRelayEnabled) "روشن" else "خاموش"}")) },
-                    )
-                    val echIsOn = !ff.coreSettings.apiRelayEch.equals("off", ignoreCase = true)
-                    FilterChip(
-                        selected = echIsOn,
-                        enabled = !ff.isSavingSettings,
-                        onClick = { holder.updateFirefoxRelaySettings(relayUrlInput, ff.coreSettings.apiRelayEnabled, ff.coreSettings.sharedRelayEnabled, if (echIsOn) "off" else "on", edgeIpInput) },
-                        label = { Text(dtr("Relay ECH: ${if (echIsOn) "ON" else "OFF"}", "رمزنگاری ECH رله: ${if (echIsOn) "روشن" else "خاموش"}")) },
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        enabled = !ff.isSavingSettings,
-                        onClick = { holder.updateFirefoxRelaySettings(relayUrlInput, ff.coreSettings.apiRelayEnabled, ff.coreSettings.sharedRelayEnabled, ff.coreSettings.apiRelayEch, edgeIpInput) },
-                    ) { Text(dtr("Save Advanced", "ذخیره رله و آی‌پی")) }
-                    OutlinedButton(
-                        enabled = !ff.isSavingSettings && relayUrlInput.isNotBlank(),
-                        onClick = { holder.testFirefoxRelay(relayUrlInput) },
-                    ) { Text(dtr("Test Relay", "تست رله")) }
-                }
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    enabled = !ff.isSavingSettings,
+                    onClick = { holder.updateFirefoxRelaySettings("", false, false, "off", edgeIpInput) },
+                ) { Text(dtr("Save Fastly IP", "ذخیره آی‌پی Fastly")) }
             }
         }
 

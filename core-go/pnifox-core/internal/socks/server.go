@@ -201,7 +201,7 @@ func (s *Server) handleConn(ctx context.Context, c net.Conn) {
 
 	var initialPayload []byte
 	repliedEarly := false
-	if s.SniffRawIP && net.ParseIP(host) != nil && (port == 443 || port == 80 || port == 8443 || port == 8080) {
+	if s.SniffRawIP && net.ParseIP(host) != nil && !isPublicDNSIP(host) && (port == 443 || port == 80 || port == 8443 || port == 8080) {
 		// Reply SOCKS5 success so TUN/Wintun clients transmit TLS ClientHello / HTTP headers,
 		// allowing SmartRouter to classify the real domain even when TUN only sent a raw IP.
 		if _, err := c.Write([]byte{0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0}); err != nil {
@@ -509,4 +509,18 @@ func DialViaUpstream(ctx context.Context, proxyAddr, targetAddr string) (net.Con
 		return DialViaSocks5(ctx, strings.TrimPrefix(trimmed, "socks5://"), targetAddr)
 	}
 	return DialViaSocks5(ctx, trimmed, targetAddr)
+}
+
+// isPublicDNSIP reports whether host is a well-known public DNS resolver IP literal.
+// SniffRawIP must not rewrite IP-literal DoH/DoT dials (e.g. 1.1.1.1:443 with SNI cloudflare-dns.com)
+// back into hostnames, which would force recursive DNS lookups inside the MASQUE gVisor netstack.
+func isPublicDNSIP(host string) bool {
+	switch strings.Trim(strings.TrimSpace(host), "[]") {
+	case "1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "149.112.112.112",
+		"2606:4700:4700::1111", "2606:4700:4700::1001",
+		"2001:4860:4860::8888", "2001:4860:4860::8844":
+		return true
+	default:
+		return false
+	}
 }

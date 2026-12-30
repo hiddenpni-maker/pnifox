@@ -95,6 +95,8 @@ object WindowsSecurityHelper {
             "singbox-dnstt-ssh.json",
             "xray-dnstt-vless.json",
             "proton-singbox.json",
+            "tunnelbear-singbox.json",
+            "tunnelbear-openrung-xray.json",
             "openrung-xray.json",
             "proton-openrung-xray.json",
             "proton-login-openrung-xray.json",

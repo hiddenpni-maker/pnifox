@@ -31,10 +31,18 @@ enum class MhrMode(
         descEn = "All traffic tunneled end-to-end via CodeFull.gs Apps Script without MITM certificate installation.",
         descFa = "عبور تمام ترافیک از طریق رله کامل CodeFull.gs بدون نیاز به نصب گواهی CA.",
     ),
+    TUNNEL(
+        wireValue = "tunnel",
+        labelEn = "MHR Tunnel (Apps / No CA)",
+        labelFa = "تونل MHR (اپ‌ها / بدون گواهی)",
+        descEn = "Encrypted TCP SOCKS5 tunnel over Google Apps Script + Cloudflare Worker — tunnels all phone/desktop apps (Telegram, Instagram, etc.) with zero CA certificate.",
+        descFa = "تونل رمزنگاری‌شده TCP/SOCKS5 از روی Google Apps Script + Cloudflare Worker — تمام برنامه‌های گوشی و سیستم (تلگرام، اینستاگرام و...) بدون نیاز به گواهی CA تونل می‌شوند.",
+    ),
 }
 
 object MhrDefaultSniPool {
     val defaults: List<String> = listOf(
+        "dl.google.com",
         "www.google.com",
         "mail.google.com",
         "drive.google.com",
@@ -88,6 +96,10 @@ data class MhrSettings(
     val passthroughHosts: List<String> = emptyList(),
     val bypassDohHosts: List<String> = emptyList(),
     val logLevel: String = "info",
+    val tunnelAppKey: String = "",
+    val tunnelDirectWorker: String = "",
+    val tunnelPollMs: Int = 18_000,
+    val tunnelBatchMs: Int = 60,
 )
 
 data class MhrStatsSnapshot(

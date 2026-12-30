@@ -36,17 +36,21 @@ class MhrEngineManager @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var monitorJob: Job? = null
+    private var tunnelPumpJob: Job? = null
 
     private val lifecycleLock = Any()
 
     @Volatile
     private var activeHandle: Long = 0L
 
+    @Volatile
+    private var activeTunnelProcess: Process? = null
+
     private val _statsFlow = MutableStateFlow<MhrStatsSnapshot?>(null)
     val statsFlow: StateFlow<MhrStatsSnapshot?> = _statsFlow.asStateFlow()
 
     val isRunning: Boolean
-        get() = activeHandle > 0L
+        get() = activeHandle > 0L || (activeTunnelProcess?.let { runCatching { it.isAlive }.getOrDefault(false) } == true)
 
     fun mhrDataDir(): File = File(context.filesDir, "mhr").apply { mkdirs() }
 
@@ -63,6 +67,10 @@ class MhrEngineManager @Inject constructor(
     ): ConnectionError? {
         synchronized(lifecycleLock) {
         stopSync()
+
+        if (mhrSettings.mode == MhrMode.TUNNEL) {
+            return startTunnelEngineLocked(appSettings, aetherSettings, mhrSettings)
+        }
 
         if (!Native.ensureLoaded()) {
             return ConnectionError.MissingBinary(
@@ -135,10 +143,91 @@ class MhrEngineManager @Inject constructor(
         }
     }
 
+    private fun startTunnelEngineLocked(
+        appSettings: AppSettings,
+        aetherSettings: AetherSettings,
+        mhrSettings: MhrSettings,
+    ): ConnectionError? {
+        val nativeDir = File(context.applicationInfo.nativeLibraryDir)
+        val tunnelBin = File(nativeDir, "libmhrtunnel.so")
+        if (!tunnelBin.exists() || !tunnelBin.isFile || tunnelBin.length() <= 1024L) {
+            return ConnectionError.MissingBinary(
+                binaryName = "libmhrtunnel.so",
+                expectedAbiPath = "app/src/main/jniLibs/arm64-v8a/libmhrtunnel.so",
+                buildHint = "Run scripts/build-cores.sh to bundle libmhrtunnel.so.",
+            )
+        }
+        val cleanIds = mhrSettings.scriptIds
+            .map { MhrDefaultSniPool.extractDeploymentId(it) }
+            .filter { it.isNotBlank() }
+        val directWorker = mhrSettings.tunnelDirectWorker.trim()
+        if (mhrSettings.tunnelAppKey.trim().isBlank()) {
+            return ConnectionError.ProcessExited(
+                -1,
+                "Enter your MHR-Tunnel APP_KEY (Worker secret) before connecting.",
+            )
+        }
+        if (cleanIds.isEmpty() && directWorker.isBlank()) {
+            return ConnectionError.ProcessExited(
+                -1,
+                "Add at least one Google Apps Script Deployment ID (or set Direct Worker URL) for MHR Tunnel mode.",
+            )
+        }
+        val listenHost = if (appSettings.allowLan || mhrSettings.shareOnLan) "0.0.0.0" else "127.0.0.1"
+        val listenPort = aetherSettings.localSocksPort
+        val args = MhrConfigBuilder.buildTunnelArgs(
+            mhr = mhrSettings,
+            listenHost = listenHost,
+            listenPort = listenPort,
+        )
+        logs.append(
+            "MHR-Tunnel",
+            LogLevel.INFO,
+            "Starting libmhrtunnel.so socks5=$listenHost:$listenPort ip=${mhrSettings.googleIp} sni=${mhrSettings.frontDomain.ifBlank { "dl.google.com" }} scripts=${cleanIds.size} directWorker=${directWorker.isNotBlank()}",
+        )
+        val proc = runCatching {
+            ProcessBuilder(listOf(tunnelBin.absolutePath) + args)
+                .directory(mhrDataDir())
+                .redirectErrorStream(true)
+                .start()
+        }.getOrElse { ex ->
+            return ConnectionError.ProcessExited(-1, "Failed to start libmhrtunnel.so: ${ex.message}")
+        }
+        activeTunnelProcess = proc
+        tunnelPumpJob = scope.launch {
+            runCatching {
+                proc.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { raw ->
+                        val line = raw.trim()
+                        if (line.isBlank()) return@forEach
+                        val lvl = when {
+                            line.contains("[ERR]", ignoreCase = true) || line.contains("FATAL", ignoreCase = true) -> LogLevel.ERROR
+                            line.contains("[WARN]", ignoreCase = true) -> LogLevel.WARN
+                            else -> LogLevel.INFO
+                        }
+                        logs.append("MHR-Tunnel", lvl, line)
+                    }
+                }
+            }
+        }
+        return null
+    }
+
     private fun stopSync() {
         val old = monitorJob
         monitorJob = null
         old?.cancel()
+        val oldPump = tunnelPumpJob
+        tunnelPumpJob = null
+        oldPump?.cancel()
+        val tp = activeTunnelProcess
+        activeTunnelProcess = null
+        if (tp != null) {
+            runCatching { tp.destroy() }
+            runCatching { tp.destroyForcibly() }
+            runCatching { tp.waitFor(250L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+            logs.append("MHR-Tunnel", LogLevel.INFO, "Stopped MHR-Tunnel engine.")
+        }
         val h = activeHandle
         activeHandle = 0L
         if (h > 0L) {
@@ -202,8 +291,11 @@ class MhrEngineManager @Inject constructor(
         resolved
     }
 
-    fun readBundledScript(fullTunnel: Boolean): String {
-        val assetPath = if (fullTunnel) "mhr/CodeFull.gs" else "mhr/Code.gs"
+    fun readBundledScript(fullTunnel: Boolean): String =
+        readBundledMhrAsset(if (fullTunnel) "CodeFull.gs" else "Code.gs")
+
+    fun readBundledMhrAsset(fileName: String): String {
+        val assetPath = "mhr/$fileName"
         return runCatching {
             context.assets.open(assetPath).bufferedReader(Charsets.UTF_8).use { it.readText() }
         }.getOrDefault("// Unable to load bundled $assetPath")

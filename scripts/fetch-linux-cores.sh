@@ -171,6 +171,16 @@ if command -v go >/dev/null 2>&1 && [ -d "$ROOT_DIR/core-go/proton-bridge" ]; th
   (cd "$ROOT_DIR/core-go/proton-bridge" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test ./... && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o "$OUT_DIR/proton-bridge" ./cmd/proton-bridge)
 fi
 
+if command -v go >/dev/null 2>&1 && [ -d "$ROOT_DIR/core-go/singbox-lantern" ]; then
+  echo "[6e/7] Building pnisingbox (sing-box with OpenVPN for TunnelBear) for Linux amd64..."
+  (cd "$ROOT_DIR/core-go/singbox-lantern" && CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -tags "with_quic,with_wireguard,with_utls,with_gvisor,with_openvpn" -trimpath -buildvcs=false -ldflags "-s -w -buildid= -checklinkname=0" -o "$OUT_DIR/pnisingbox" .)
+fi
+
+if command -v go >/dev/null 2>&1 && [ -d "$ROOT_DIR/core-go/mhr-tunnel" ]; then
+  echo "[6f/7] Building mhr-tunnel (Zero-CA Encrypted TCP Mux) for Linux amd64..."
+  (cd "$ROOT_DIR/core-go/mhr-tunnel" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test ./... && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o "$OUT_DIR/mhr-tunnel" ./cmd/mhr-tunnel)
+fi
+
 echo "[7/7] Copying shared geo/scanner/MHR assets..."
 APP_ASSETS="$ROOT_DIR/app/src/main/assets"
 cp -rf "$APP_ASSETS"/geo/* "$ASSETS_OUT"/ 2>/dev/null || true
@@ -181,7 +191,7 @@ download_if_missing "https://github.com/Chocolate4U/Iran-v2ray-rules/releases/la
 download_if_missing "https://github.com/Chocolate4U/Iran-v2ray-rules/releases/latest/download/geosite.dat" "$ASSETS_OUT/geosite.dat"
 
 chmod +x "$OUT_DIR"/* 2>/dev/null || true
-for req_bin in aether xray sing-box pnifox-core openrung-bridge proton-bridge firefox-vpn-core opera-proxy tor mhrv-rs; do
+for req_bin in aether xray sing-box pnisingbox pnifox-core openrung-bridge proton-bridge firefox-vpn-core opera-proxy tor mhrv-rs mhr-tunnel; do
   if [ ! -s "$OUT_DIR/$req_bin" ]; then
     echo "ERROR: Required Linux core missing or empty: $OUT_DIR/$req_bin" >&2
     exit 1
