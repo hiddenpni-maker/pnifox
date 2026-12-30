@@ -120,7 +120,7 @@ class OpenVpnConfigBuilderTest {
         assertTrue(directJson.contains("\"tag\": \"bootstrap-dns\""))
         assertTrue(!directJson.contains("client_certificate_path"))
         assertTrue(directJson.contains("AES-256-CBC"))
-        assertTrue(directJson.contains("\"level\": \"debug\""))
+        assertTrue(directJson.contains("\"level\": \"warn\""))
     }
 
     @Test
