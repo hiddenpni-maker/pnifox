@@ -559,7 +559,7 @@ object RealSpeedTestEngine {
             val req = baseSpeedRequestBuilder("https://speed.cloudflare.com/meta").get().build()
             shortClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use null
-                val body = resp.body?.string().orEmpty()
+                val body = resp.peekBody(64L * 1024L).string()
                 parseCloudflareMetaJson(body)
             }
         }.getOrNull()
@@ -569,7 +569,7 @@ object RealSpeedTestEngine {
         val traceReq = baseSpeedRequestBuilder("https://speed.cloudflare.com/cdn-cgi/trace").get().build()
         shortClient.newCall(traceReq).execute().use { resp ->
             if (!resp.isSuccessful) return@use null
-            parseCloudflareTraceText(resp.body?.string().orEmpty())
+            parseCloudflareTraceText(resp.peekBody(64L * 1024L).string())
         }
     }.getOrNull()
 
@@ -615,6 +615,15 @@ object RealSpeedTestEngine {
             writeTimeoutMs = 15_000L,
             maxIdleConnections = (mode.streams + 2).coerceAtLeast(4),
         )
+
+        val cancelHandle = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]?.invokeOnCompletion { cause ->
+            if (cause != null) {
+                runCatching {
+                    dataClient.dispatcher.cancelAll()
+                    probeClient.dispatcher.cancelAll()
+                }
+            }
+        }
 
         try {
             // 0. Select best live endpoint
@@ -1073,6 +1082,7 @@ object RealSpeedTestEngine {
             onProgress(finalSnap)
             finalSnap
         } finally {
+            cancelHandle?.dispose()
             runCatching {
                 dataClient.dispatcher.cancelAll()
                 probeClient.dispatcher.cancelAll()

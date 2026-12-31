@@ -190,6 +190,13 @@ object IranInternetRadarEngine {
         val directClient = buildHttpClient(socksPort = null, timeoutSec = 9L)
         val proxyClient = activeSocksPort?.takeIf { it > 0 }?.let { buildHttpClient(socksPort = it, timeoutSec = 9L) }
 
+        val cancelHandle = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]?.invokeOnCompletion { cause ->
+            if (cause != null) {
+                runCatching { directClient.dispatcher.cancelAll() }
+                runCatching { proxyClient?.dispatcher?.cancelAll() }
+            }
+        }
+
         try {
             coroutineScope {
             // Layer 2: Live on-device local probes (always direct on device network)
@@ -348,6 +355,8 @@ object IranInternetRadarEngine {
             )
             }
         } finally {
+            cancelHandle?.dispose()
+            runCatching { directClient.dispatcher.cancelAll() }
             runCatching { directClient.dispatcher.executorService.shutdown() }
             runCatching { directClient.connectionPool.evictAll() }
             proxyClient?.let { pc ->
@@ -384,7 +393,7 @@ object IranInternetRadarEngine {
             val res = runCatching {
                 client.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                    resp.body?.string().orEmpty()
+                    resp.peekBody(1024L * 1024L).string()
                 }
             }
             if (res.isSuccess && res.getOrNull()?.isNotBlank() == true) {
@@ -407,7 +416,7 @@ object IranInternetRadarEngine {
                 val res = runCatching {
                     fbClient.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                        resp.body?.string().orEmpty()
+                        resp.peekBody(1024L * 1024L).string()
                     }
                 }
                 if (res.isSuccess && res.getOrNull()?.isNotBlank() == true) {
@@ -508,7 +517,7 @@ object IranInternetRadarEngine {
                         .build()
                     radarDohBootstrapClient.newCall(req).execute().use { r ->
                         if (!r.isSuccessful) return@use emptyList()
-                        val obj = json.parseToJsonElement(r.body?.string().orEmpty()) as? JsonObject ?: return@use emptyList()
+                        val obj = json.parseToJsonElement(r.peekBody(64L * 1024L).string()) as? JsonObject ?: return@use emptyList()
                         val answers = obj["Answer"] as? JsonArray ?: return@use emptyList()
                         answers.mapNotNull { el ->
                             val ans = el as? JsonObject ?: return@mapNotNull null

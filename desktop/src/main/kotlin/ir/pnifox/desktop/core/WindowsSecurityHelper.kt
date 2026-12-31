@@ -97,11 +97,19 @@ object WindowsSecurityHelper {
             "proton-singbox.json",
             "tunnelbear-singbox.json",
             "tunnelbear-openrung-xray.json",
+            "tunnelbear-verify.json",
+            "ca.pem",
+            "client.crt",
+            "client.key",
+            "verify-ca.pem",
+            "verify-client.crt",
+            "verify-client.key",
             "openrung-xray.json",
             "proton-openrung-xray.json",
             "proton-login-openrung-xray.json",
             "firefox-openrung-xray.json",
             "xray-gaming-dns.json",
+            "aether-routes.txt",
             "config.json",
         )
         for (dir in dirs) {
@@ -130,14 +138,26 @@ object WindowsSecurityHelper {
     private val secretPatterns = listOf(
         Regex("""("auth_key"\s*:\s*")([^"]+)(")"""),
         Regex("""("password"\s*:\s*")([^"]+)(")"""),
+        Regex("""("username"\s*:\s*")([^"]+)(")"""),
+        Regex("""("key"\s*:\s*")([^"]{16,})(")"""),
         Regex("""("private_key"\s*:\s*")([^"]+)(")"""),
         Regex("""("privateKey"\s*:\s*")([^"]+)(")"""),
         Regex("""(--access-(?:secret|token)\s+)(\S+)"""),
+        Regex("""(-key\s+)(\S+)"""),
+        Regex("""((?:tunnel_app_key|APP_KEY|GATE_KEY)\s*[=:]\s*"?)([^"\s,}]+)""", RegexOption.IGNORE_CASE),
         Regex("""(Authorization:\s*Bearer\s+)(\S+)""", RegexOption.IGNORE_CASE),
         Regex("""((?:vless|vmess|trojan|hy2|hysteria2|ss|tuic|anytls|wg|wireguard|socks5h?)://)([^@\s]+)(@)""", RegexOption.IGNORE_CASE),
         Regex("""((?:password|totp|PROTON_TOTP|PROTON_PASS)\s*[=:]\s*)(\S+)""", RegexOption.IGNORE_CASE),
         Regex("""([?&](?:pbk|sid|auth|uuid|token)=)([^&\s]+)""", RegexOption.IGNORE_CASE),
         Regex("""('(?:auth_key|password|private_key|privateKey|token|secret)'\s*:\s*')([^']+)(')""", RegexOption.IGNORE_CASE),
+        Regex("""((?:PrivateKey|PresharedKey)\s*=\s*)(\S+)""", RegexOption.IGNORE_CASE),
+        Regex("""((?:AccessToken|RefreshToken|SessionToken|X-PM-Session-Id)\s*[:=]\s*"?)([^"\s,}]+)""", RegexOption.IGNORE_CASE),
+        Regex("""(--username\s+)(\S+)"""),
+        Regex("""((?:X-Local-Token|session_token|api_relay|upstream_proxy|captcha)\s*[:=]\s*"?)([^"\s,}]+)""", RegexOption.IGNORE_CASE),
+        Regex("""("(?:shortId|publicKey|ticket|pbk|sid)"\s*:\s*")([^"]+)(")""", RegexOption.IGNORE_CASE),
+        Regex("""("id"\s*:\s*")([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(")"""),
+        Regex("""((?:private_key|preshared_key|wg_private_key|access_token|license_key|endpoint_pub_key)\s*=\s*"?)([^"\s,}]+)""", RegexOption.IGNORE_CASE),
+        Regex("""(--?(?:access-secret|access-token|auth-key|token|password|private-key|license-key)=)([^\s"']+)""", RegexOption.IGNORE_CASE),
     )
 
     private val ansiRegex = Regex("""\u001B\[[0-9;?]*[a-zA-Z]""")
@@ -148,6 +168,8 @@ object WindowsSecurityHelper {
         val hasSecretHint = sanitized.indexOf(':') >= 0 ||
             sanitized.indexOf('=') >= 0 ||
             sanitized.indexOf("--access-") >= 0 ||
+            sanitized.indexOf("--username ") >= 0 ||
+            sanitized.indexOf("-key ") >= 0 ||
             sanitized.indexOf("://") >= 0
         if (!hasSecretHint) return sanitized
         secretPatterns.forEach { rx ->

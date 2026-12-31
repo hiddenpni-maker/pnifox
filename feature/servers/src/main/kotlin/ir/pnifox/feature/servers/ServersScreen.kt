@@ -83,7 +83,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ir.pnifox.core.network.ShareLinkParser
 import ir.pnifox.core.ui.PnifoxSwitchRow
@@ -99,7 +98,6 @@ import ir.pnifox.core.model.TransportMode
 import ir.pnifox.core.model.TunnelState
 import ir.pnifox.core.ui.CoreLogsModalSheet
 import ir.pnifox.core.ui.FoxConnectionMascot
-import ir.pnifox.core.ui.LiveActivityLogPanel
 import ir.pnifox.core.ui.LocalAppLanguage
 import ir.pnifox.core.ui.PnifoxBadgePill
 import ir.pnifox.core.ui.PnifoxCard
@@ -182,8 +180,6 @@ fun ServersRoute(
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     Surface(
                         shape = RoundedCornerShape(999.dp),
@@ -197,13 +193,13 @@ fun ServersRoute(
                         ) {
                             Icon(Icons.Rounded.Shield, null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.width(4.dp))
-                            Text(tr("Rules", "قوانین"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(tr("Rules", "قوانین"), style = MaterialTheme.typography.labelSmall)
                         }
                     }
                     FilterChip(
                         selected = state.appSettings.transportMode == TransportMode.FRAGMENT,
                         onClick = viewModel::toggleFragmentMode,
-                        label = { Text("Fragment", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        label = { Text("Fragment") },
                     )
                 }
             }
@@ -228,16 +224,12 @@ fun ServersRoute(
                                 text = state.activeProfile?.name ?: tr("No server selected", "هیچ سروری انتخاب نشده"),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = state.activeProfile?.let { "${it.protocol.displayName} • ${it.address}:${it.port}" }
                                     ?: tr("Import a VLESS / VMess / Trojan / Hy2 / MASQUE config below", "یک لینک یا فایل JSON کانفیگ وارد و انتخاب کنید"),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Spacer(Modifier.width(12.dp))
@@ -279,18 +271,7 @@ fun ServersRoute(
             }
 
             // Live Core Log Viewer for Servers Tab
-            item {
-                LiveActivityLogPanel(
-                    tunnelState = state.tunnelState,
-                    section = ActiveSectionEngine.SERVER,
-                    logs = state.logs,
-                    onCopy = { clipboard.setText(AnnotatedString(viewModel.exportLogs())) },
-                    onExpandAll = { showLogsSheet = true },
-                    cardPadding = metrics.cardPadding,
-                )
-            }
-
-            // Clean Labeled Action Dock (zero overlapping icon-only buttons)
+// Clean Labeled Action Dock (zero overlapping icon-only buttons)
             item {
                 PnifoxCard(contentPadding = 12.dp) {
                     val compactPad = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
@@ -338,7 +319,7 @@ fun ServersRoute(
                         ) {
                             Icon(Icons.Rounded.Link, null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr("Subscription", "اشتراک"), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            Text(tr("Subscription", "اشتراک"), style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
                         OutlinedButton(
                             onClick = viewModel::refreshAllSubscriptions,
@@ -349,7 +330,7 @@ fun ServersRoute(
                         ) {
                             Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr("Sync Subs", "بروزرسانی"), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            Text(tr("Sync Subs", "بروزرسانی"), style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
                         OutlinedButton(
                             onClick = {
@@ -366,7 +347,7 @@ fun ServersRoute(
                         ) {
                             Icon(Icons.Rounded.QrCode2, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr("Backup", "بکاپ"), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            Text(tr("Backup", "بکاپ"), style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
                     }
                     Spacer(Modifier.height(8.dp))
@@ -404,7 +385,7 @@ fun ServersRoute(
                         ) {
                             Icon(Icons.Rounded.SwapVert, null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr("Sort Fastest", "مرتب‌سازی سریع"), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            Text(tr("Sort Fastest", "مرتب‌سازی سریع"), style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
                         OutlinedButton(
                             onClick = viewModel::removeDeadProfiles,
@@ -415,7 +396,7 @@ fun ServersRoute(
                         ) {
                             Icon(Icons.Rounded.CleaningServices, null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr("Remove Dead", "حذف خراب‌ها"), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            Text(tr("Remove Dead", "حذف خراب‌ها"), style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
                     }
                     Spacer(Modifier.height(8.dp))
@@ -434,8 +415,6 @@ fun ServersRoute(
                             Spacer(Modifier.width(4.dp))
                             Text(
                                 text = if (state.isRefreshingSubs) tr("Testing...", "در حال تست...") else tr("4 Free Servers", "۴ سرور رایگان"),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelSmall,
                             )
                         }
@@ -448,7 +427,7 @@ fun ServersRoute(
                         ) {
                             Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr("Delete All", "حذف همه"), color = MaterialTheme.colorScheme.error, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                            Text(tr("Delete All", "حذف همه"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
@@ -472,7 +451,7 @@ fun ServersRoute(
                         FilterChip(
                             selected = state.selectedCategory == category,
                             onClick = { viewModel.selectCategory(category) },
-                            label = { Text(if (isFa) category.labelFa else category.labelEn, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            label = { Text(if (isFa) category.labelFa else category.labelEn) },
                         )
                     }
                 }
@@ -484,8 +463,8 @@ fun ServersRoute(
                     PnifoxCard(contentPadding = metrics.cardPadding) {
                         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("${sub.name} (${sub.profileCount})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(sub.url, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${sub.name} (${sub.profileCount})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(sub.url, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             IconButton(onClick = { viewModel.deleteSubscription(sub.id) }) {
                                 Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete")
@@ -638,8 +617,6 @@ fun ServersRoute(
                 Text(
                     text = tr("Share / Export: ${profile.name}", "اشتراک‌گذاری: ${profile.name}"),
                     fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
             },
             text = {
@@ -655,19 +632,19 @@ fun ServersRoute(
                         FilterChip(
                             selected = shareTab == 0,
                             onClick = { shareTab = 0 },
-                            label = { Text(tr("URI Link", "لینک"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall) },
+                            label = { Text(tr("URI Link", "لینک"), style = MaterialTheme.typography.labelSmall) },
                             modifier = Modifier.weight(1f),
                         )
                         FilterChip(
                             selected = shareTab == 1,
                             onClick = { shareTab = 1 },
-                            label = { Text(tr("QR Code", "کد QR"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall) },
+                            label = { Text(tr("QR Code", "کد QR"), style = MaterialTheme.typography.labelSmall) },
                             modifier = Modifier.weight(1f),
                         )
                         FilterChip(
                             selected = shareTab == 2,
                             onClick = { shareTab = 2 },
-                            label = { Text("JSON", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall) },
+                            label = { Text("JSON", style = MaterialTheme.typography.labelSmall) },
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -702,7 +679,7 @@ fun ServersRoute(
                                 ) {
                                     Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text(tr("Copy", "کپی لینک"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(tr("Copy", "کپی لینک"))
                                 }
                                 OutlinedButton(
                                     onClick = { shareTextViaIntent(profile.name, shareUri) },
@@ -711,7 +688,7 @@ fun ServersRoute(
                                 ) {
                                     Icon(Icons.Rounded.Share, null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text(tr("Send", "ارسال"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(tr("Send", "ارسال"))
                                 }
                             }
                         }
@@ -738,7 +715,7 @@ fun ServersRoute(
                                 ) {
                                     Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text(tr("Copy URI", "کپی لینک"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(tr("Copy URI", "کپی لینک"))
                                 }
                                 OutlinedButton(
                                     onClick = { shareTextViaIntent(profile.name, shareUri) },
@@ -747,7 +724,7 @@ fun ServersRoute(
                                 ) {
                                     Icon(Icons.Rounded.Share, null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text(tr("Send", "ارسال"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(tr("Send", "ارسال"))
                                 }
                             }
                         }
@@ -781,7 +758,7 @@ fun ServersRoute(
                                 ) {
                                     Icon(Icons.Rounded.Code, null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text(tr("Copy JSON", "کپی JSON"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(tr("Copy JSON", "کپی JSON"))
                                 }
                                 OutlinedButton(
                                     onClick = { shareTextViaIntent(ConfigShareExporter.suggestedFilename(profile, "json"), exportedJson.json) },
@@ -790,7 +767,7 @@ fun ServersRoute(
                                 ) {
                                     Icon(Icons.Rounded.Share, null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text(tr("Send JSON", "ارسال"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(tr("Send JSON", "ارسال"))
                                 }
                             }
                         }
@@ -960,13 +937,13 @@ private fun EditServerProfileDialog(
                         FilterChip(
                             selected = !useRawTab,
                             onClick = { useRawTab = false },
-                            label = { Text(tr("Quick Fields", "ویرایش سریع"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            label = { Text(tr("Quick Fields", "ویرایش سریع")) },
                             modifier = Modifier.weight(1f),
                         )
                         FilterChip(
                             selected = useRawTab,
                             onClick = { useRawTab = true },
-                            label = { Text("Raw JSON", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            label = { Text("Raw JSON") },
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -1140,15 +1117,13 @@ private fun ServerProfileCard(
                         text = profile.name,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     val pingLabel = when {
                         isTestingPing -> tr("Testing...", "تست...")
                         profile.lastPingMs == null -> if (selected) tr("Selected", "فعال") else tr("Select", "انتخاب")
                         profile.lastPingMs!! < 0 -> tr("Timeout", "تایم‌اوت")
-                        else -> "${profile.lastPingMs} ms"
+                        else -> "\u2066${profile.lastPingMs} ms\u2069"
                     }
                     val pingColor = when {
                         profile.lastPingMs != null && profile.lastPingMs!! in 1..250 -> PnifoxSpatialTokens.Success
@@ -1163,16 +1138,23 @@ private fun ServerProfileCard(
                     )
                 }
 
+                val hostPort = if (profile.address.contains(':') && !profile.address.startsWith("[")) {
+                    "[${profile.address}]:${profile.port}"
+                } else {
+                    "${profile.address}:${profile.port}"
+                }
                 Text(
                     text = if (profile.spoofLocalhost40443) {
-                        "127.0.0.1:40443 (SNI Spoof) <- ${profile.address}:${profile.port}"
+                        "\u2066127.0.0.1:40443 (SNI Spoof) <- $hostPort\u2069"
                     } else {
-                        "${profile.address}:${profile.port} • ${profile.transport.uppercase()}"
+                        "\u2066$hostPort • ${profile.transport.uppercase()}\u2069"
                     },
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontFeatureSettings = "tnum",
+                        textDirection = androidx.compose.ui.text.style.TextDirection.Ltr,
+                    ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
 
                 val btnPad = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
@@ -1184,7 +1166,7 @@ private fun ServerProfileCard(
                     FilterChip(
                         selected = profile.spoofLocalhost40443,
                         onClick = onToggleSpoof,
-                        label = { Text("Spoof 40443", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        label = { Text("Spoof 40443", style = MaterialTheme.typography.labelSmall) },
                     )
                     OutlinedButton(
                         onClick = onShare,
@@ -1194,7 +1176,7 @@ private fun ServerProfileCard(
                     ) {
                         Icon(Icons.Rounded.Share, null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(tr("Share", "اشتراک"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(tr("Share", "اشتراک"), style = MaterialTheme.typography.labelSmall)
                     }
                     OutlinedButton(
                         onClick = onPing,
@@ -1209,7 +1191,7 @@ private fun ServerProfileCard(
                             Icon(Icons.Rounded.Speed, null, modifier = Modifier.size(14.dp))
                         }
                         Spacer(Modifier.width(4.dp))
-                        Text(tr("Ping", "پینگ"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(tr("Ping", "پینگ"), style = MaterialTheme.typography.labelSmall)
                     }
                 }
 
@@ -1226,7 +1208,7 @@ private fun ServerProfileCard(
                     ) {
                         Icon(Icons.Rounded.Edit, null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(tr("Edit", "ویرایش"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(tr("Edit", "ویرایش"), style = MaterialTheme.typography.labelSmall)
                     }
                     OutlinedButton(
                         onClick = onTogglePin,
@@ -1244,8 +1226,6 @@ private fun ServerProfileCard(
                         Text(
                             text = if (profile.isPinned) tr("Pinned", "پین‌شده") else tr("Pin", "پین"),
                             style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     OutlinedButton(
@@ -1256,7 +1236,7 @@ private fun ServerProfileCard(
                     ) {
                         Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(tr("Delete", "حذف"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(tr("Delete", "حذف"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }

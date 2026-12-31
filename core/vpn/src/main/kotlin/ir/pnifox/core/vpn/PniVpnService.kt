@@ -173,6 +173,7 @@ class PniVpnService : VpnService() {
 
     override fun onCreate() {
         super.onCreate()
+        isScreenInteractive = runCatching { getSystemService(android.os.PowerManager::class.java)?.isInteractive }.getOrNull() ?: true
         createNotificationChannel()
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
@@ -285,10 +286,10 @@ class PniVpnService : VpnService() {
             }
 
             // 1. Start underlying SOCKS5 core daemon first (127.0.0.1:10820) and wait until ready
-            var discoveredEndpointIp: String? = null
-            var discoveredEndpointPort: Int? = null
-            var discoveredExitIp = ""
-            var discoveredExitLoc = ""
+            val discoveredEndpointIpRef = java.util.concurrent.atomic.AtomicReference<String?>(null)
+            val discoveredEndpointPortRef = java.util.concurrent.atomic.AtomicReference<Int?>(null)
+            val discoveredExitIpRef = java.util.concurrent.atomic.AtomicReference("")
+            val discoveredExitLocRef = java.util.concurrent.atomic.AtomicReference("")
             val resolvedSocksPort = if (section == ActiveSectionEngine.FIREFOX_VPN) 10810 else aetherSettings.localSocksPort
             val onStageUpdate: (String, String) -> Unit = { stageEn, stageFa ->
                 if (vpnStateHolder.tunnelState.value is TunnelState.Connecting) {
@@ -316,8 +317,8 @@ class PniVpnService : VpnService() {
                 } else {
                     port
                 }
-                discoveredEndpointIp = ip
-                discoveredEndpointPort = safePort
+                discoveredEndpointIpRef.set(ip)
+                discoveredEndpointPortRef.set(safePort)
                 logs.append("AETHER", LogLevel.INFO, "Candidate endpoint $ip:$safePort selected (caching deferred until real traffic passes)")
             }
 
@@ -347,8 +348,8 @@ class PniVpnService : VpnService() {
                         }
                     },
                     onExitInfoDiscovered = { exIp, exLoc ->
-                        discoveredExitIp = exIp
-                        discoveredExitLoc = exLoc
+                        discoveredExitIpRef.set(exIp)
+                        discoveredExitLocRef.set(exLoc)
                         vpnStateHolder.updateConnectedExitInfo(exIp, exLoc)
                     },
                     onCdnPlanSucceeded = { cdnSet, ips, sni ->
@@ -411,14 +412,20 @@ class PniVpnService : VpnService() {
                 )
             }
             if (coreErr != null) {
-                val isFatalAuthError = coreErr is ConnectionError.ProcessExited && (
+                val isNonRetryableConfigOrAuthError = coreErr is ConnectionError.ProcessExited && (
                     coreErr.lastLogLine.contains("auth_failed", ignoreCase = true) ||
                         coreErr.lastLogLine.contains("authentication failed", ignoreCase = true) ||
-                        coreErr.reasonEn.contains("AUTH_FAILED", ignoreCase = true)
+                        coreErr.reasonEn.contains("AUTH_FAILED", ignoreCase = true) ||
+                        coreErr.lastLogLine.contains("No OpenVPN / TunnelBear config imported", ignoreCase = true) ||
+                        coreErr.lastLogLine.contains("Missing TunnelBear email/password", ignoreCase = true) ||
+                        coreErr.lastLogLine.contains("Add at least one Google Apps Script Deployment ID", ignoreCase = true) ||
+                        coreErr.lastLogLine.contains("Enter your MHR-Tunnel APP_KEY", ignoreCase = true) ||
+                        coreErr.lastLogLine.contains("No server selected", ignoreCase = true) ||
+                        coreErr.lastLogLine.contains("Connection cancelled by user", ignoreCase = true)
                     )
                 val canAutoRetry = !userRequestedStop &&
                     autoReconnectEnabled &&
-                    !isFatalAuthError &&
+                    !isNonRetryableConfigOrAuthError &&
                     coreErr !is ConnectionError.MissingBinary &&
                     coreErr !is ConnectionError.PermissionDenied &&
                     reconnectAttemptCount < MAX_AUTO_RECONNECT_ATTEMPTS
@@ -459,11 +466,8 @@ class PniVpnService : VpnService() {
                 )) || section == ActiveSectionEngine.MHR ||
                 section == ActiveSectionEngine.OPENRUNG ||
                 section == ActiveSectionEngine.FIREFOX_VPN ||
-                (section == ActiveSectionEngine.PROTON && (
-                    appSettings.effectiveProtonChain() == "openrung" ||
-                        appSettings.effectiveProtonProtocol() == "stealth"
-                    )) ||
-                (section == ActiveSectionEngine.TUNNELBEAR && !appSettings.tunnelBearTransportMode.equals("direct", ignoreCase = true)) ||
+                (section == ActiveSectionEngine.PROTON && appSettings.effectiveProtonChain() == "openrung") ||
+                (section == ActiveSectionEngine.TUNNELBEAR && appSettings.tunnelBearTransportMode.equals("openrung", ignoreCase = true)) ||
                 (section == ActiveSectionEngine.DNS &&
                     dnsSettings.engineType == DnsEngineType.CUSTOM_DNSTT &&
                     dnsSettings.innerProtocol != DnsInnerProtocol.VLESS)
@@ -480,6 +484,7 @@ class PniVpnService : VpnService() {
                     section == ActiveSectionEngine.DNS ||
                     section == ActiveSectionEngine.MHR ||
                     section == ActiveSectionEngine.PROTON ||
+                    section == ActiveSectionEngine.TUNNELBEAR ||
                     section == ActiveSectionEngine.FIREFOX_VPN ||
                     section == ActiveSectionEngine.PNIFOX_CORE
                 )
@@ -490,18 +495,22 @@ class PniVpnService : VpnService() {
                 section == ActiveSectionEngine.GAMING -> cleanGamingDnsIp
                 else -> appSettings.effectiveDnsIpFor(section)
             }
+            val isDoubleEncapAether = section == ActiveSectionEngine.AETHER && (
+                aetherSettings.protocol == ir.pnifox.core.model.AetherProtocol.WARP_IN_WARP ||
+                    aetherSettings.protocol == ir.pnifox.core.model.AetherProtocol.MASQUE_IN_MASQUE ||
+                    aetherSettings.protocol == ir.pnifox.core.model.AetherProtocol.WIREGUARD_OVER_MASQUE
+                )
             val effectiveMtu = when {
                 section == ActiveSectionEngine.GAMING && gamingSettings.mode == GamingMode.AETHER_UDP_QUIC -> gamingSettings.udpMtu.coerceAtLeast(1280)
-                // Android API 33+ VpnService.Builder.establish() rejects MTU < 1280 whenever IPv6 is attached;
-                // inner Proton WireGuard MTU (1080/1200) is enforced inside proton-bridge.
-                section == ActiveSectionEngine.PROTON -> 1280
-                section == ActiveSectionEngine.TUNNELBEAR -> 1280
+                section == ActiveSectionEngine.FIREFOX_VPN && appSettings.effectiveFirefoxBridgeMode() != "direct" -> 1280
+                isDoubleEncapAether -> 1280
                 else -> appSettings.mtu.coerceAtLeast(1280)
             }
+            val effectiveIpv6 = appSettings.ipv6Enabled && section != ActiveSectionEngine.OPENRUNG
             val pfd = buildTunInterface(
                 mtu = effectiveMtu,
                 dnsServer = tunDns,
-                ipv6Enabled = appSettings.ipv6Enabled,
+                ipv6Enabled = effectiveIpv6,
                 perAppEnabled = appSettings.perAppProxyEnabled,
                 perAppWhitelist = appSettings.perAppWhitelistMode,
                 packages = appSettings.perAppPackages,
@@ -544,8 +553,8 @@ class PniVpnService : VpnService() {
                 vpnInterface = pfd,
                 mtu = effectiveMtu,
                 socksPort = tunTargetSocksPort,
-                // TUN always attaches fd00:233::1/126 (either for routing or leak-capture), so keep TProxy IPv6 aligned.
-                ipv6Enabled = true,
+                // Keep TProxy IPv6 aligned with user preference and TUN (IPv6 still captured in TUN to prevent leaks).
+                ipv6Enabled = effectiveIpv6,
                 useMapDns = useMapDns,
                 mapDnsAddress = "10.233.233.2",
                 enableUdp = enableUdp,
@@ -573,10 +582,10 @@ class PniVpnService : VpnService() {
             )
 
             val engine = binaryRegistry.resolveEngineForSection(section, appSettings, aetherSettings, profile, dnsSettings, gamingSettings)
-            val resolvedAetherIp = discoveredEndpointIp ?: aetherSettings.endpointIp
-            val resolvedAetherPort = discoveredEndpointPort ?: aetherSettings.endpointPort
+            val resolvedAetherIp = discoveredEndpointIpRef.get() ?: aetherSettings.endpointIp
+            val resolvedAetherPort = discoveredEndpointPortRef.get() ?: aetherSettings.endpointPort
             val endpointLabel = when (section) {
-                ActiveSectionEngine.AETHER -> if (discoveredEndpointIp != null || !aetherSettings.scanForEndpoint) {
+                ActiveSectionEngine.AETHER -> if (discoveredEndpointIpRef.get() != null || !aetherSettings.scanForEndpoint) {
                     "$resolvedAetherIp:$resolvedAetherPort"
                 } else {
                     "Auto-Scanned WARP"
@@ -584,7 +593,7 @@ class PniVpnService : VpnService() {
                 ActiveSectionEngine.GAMING -> when (gamingSettings.mode) {
                     GamingMode.DNS_ANTI_SANCTION -> "Game DNS • $cleanGamingDnsIp"
                     GamingMode.LOCAL_DPI_DESYNC -> "Local DPI Desync (0-Server)"
-                    GamingMode.AETHER_UDP_QUIC -> "Game WARP • ${discoveredEndpointIp ?: resolvedAetherIp}"
+                    GamingMode.AETHER_UDP_QUIC -> "Game WARP • ${discoveredEndpointIpRef.get() ?: resolvedAetherIp}"
                     GamingMode.CUSTOM_SERVER -> "Game Server • ${profile?.name ?: "-"}"
                 }
                 ActiveSectionEngine.SERVER -> "${profile!!.address}:${profile.port}"
@@ -605,7 +614,8 @@ class PniVpnService : VpnService() {
                     else -> "PNIFOX Core v1.0.1 (Auto-Pilot)"
                 }
                 ActiveSectionEngine.OPENRUNG -> processManager.lastOpenRungSnapshot?.displayEndpointLabel() ?: "OpenRung (VLESS Reality)"
-                ActiveSectionEngine.PROTON -> processManager.lastProtonSnapshot?.displayEndpointLabel() ?: "Proton VPN (WARP UDP)"
+                ActiveSectionEngine.PROTON -> processManager.lastProtonSnapshot?.displayEndpointLabel()
+                    ?: ir.pnifox.core.model.ProtonConnectSnapshot(transport = appSettings.protonTransportMode).displayEndpointLabel()
                 ActiveSectionEngine.TUNNELBEAR -> processManager.lastTunnelBearSnapshot?.displayEndpointLabel() ?: "TunnelBear (OpenVPN)"
             }
 
@@ -643,12 +653,15 @@ class PniVpnService : VpnService() {
                     resolvedIp = when (section) {
                         ActiveSectionEngine.SERVER -> profile!!.address
                         ActiveSectionEngine.MHR -> mhrSettings.googleIp
+                        ActiveSectionEngine.PROTON -> processManager.lastProtonSnapshot?.entryIp.orEmpty()
+                        ActiveSectionEngine.FIREFOX_VPN -> discoveredExitIpRef.get()
+                        ActiveSectionEngine.OPENRUNG -> discoveredExitIpRef.get().ifBlank { processManager.lastOpenRungSnapshot?.relayId.orEmpty() }
                         else -> resolvedAetherIp
                     },
                     pingMs = profile?.lastPingMs,
                     connectedAtEpochMs = notifConnectedAtMs,
-                    exitIp = discoveredExitIp,
-                    exitLocation = discoveredExitLoc.ifBlank {
+                    exitIp = discoveredExitIpRef.get(),
+                    exitLocation = discoveredExitLocRef.get().ifBlank {
                         ir.pnifox.core.model.CountryFlagHelper.extractCountryCode(endpointLabel).orEmpty()
                     },
                     activeDnsSummary = activeDnsLabel,
@@ -720,11 +733,27 @@ class PniVpnService : VpnService() {
                 if (userRequestedStop || !processManager.isPrimaryDaemonAlive() || vpnStateHolder.tunnelState.value !is TunnelState.Connected) {
                     return@launch
                 }
-                val measured = realDelayProber.measureActiveTunnelDelayMs(
+                var measured = realDelayProber.measureActiveTunnelDelayMs(
                     engine = engine,
                     localSocksPort = effectiveSocksPort,
                     dnsSettings = probeDnsSettings,
                 )
+                if (measured == null && section == ActiveSectionEngine.PNIFOX_CORE &&
+                    !userRequestedStop && processManager.isPrimaryDaemonAlive() &&
+                    vpnStateHolder.tunnelState.value is TunnelState.Connected
+                ) {
+                    // pnifox-core opens SOCKS5 immediately while MASQUE H3->H2 fallback warms up in background.
+                    delay(6_000L)
+                    if (!userRequestedStop && processManager.isPrimaryDaemonAlive() &&
+                        vpnStateHolder.tunnelState.value is TunnelState.Connected
+                    ) {
+                        measured = realDelayProber.measureActiveTunnelDelayMs(
+                            engine = engine,
+                            localSocksPort = effectiveSocksPort,
+                            dnsSettings = probeDnsSettings,
+                        )
+                    }
+                }
                 if (userRequestedStop || !processManager.isPrimaryDaemonAlive() || vpnStateHolder.tunnelState.value !is TunnelState.Connected) {
                     return@launch
                 }
@@ -733,8 +762,8 @@ class PniVpnService : VpnService() {
                     notifLatestPingMs = measured
                     vpnStateHolder.updateConnectedPing(measured)
                     logs.append("RealDelay", LogLevel.INFO, "Measured active tunnel delay: ${measured}ms")
-                    val verifiedIp = discoveredEndpointIp
-                    val verifiedPort = discoveredEndpointPort
+                    val verifiedIp = discoveredEndpointIpRef.get()
+                    val verifiedPort = discoveredEndpointPortRef.get()
                     if (section == ActiveSectionEngine.AETHER && !verifiedIp.isNullOrBlank() && verifiedPort != null) {
                         serviceScope.launch {
                             preferencesRepo.updateAetherSettings { cur ->
@@ -809,9 +838,10 @@ class PniVpnService : VpnService() {
                         processManager.markAetherFreshScanNeeded()
                         logs.append("AETHER", LogLevel.WARN, "Evicted unresponsive endpoint after data-plane timeout (--no-quick-reconnect armed).")
                     }
+                    val maxDeadRetries = if (section == ActiveSectionEngine.OPENRUNG) 2 else 3
                     if (!anyRawTcpOk && !userRequestedStop &&
-                        (section == ActiveSectionEngine.AETHER || section == ActiveSectionEngine.PNIFOX_CORE) &&
-                        deadDataPlaneRetryCount < 3
+                        (section == ActiveSectionEngine.AETHER || section == ActiveSectionEngine.PNIFOX_CORE || section == ActiveSectionEngine.OPENRUNG) &&
+                        deadDataPlaneRetryCount < maxDeadRetries
                     ) {
                         deadDataPlaneRetryCount++
                         val attempt = deadDataPlaneRetryCount
@@ -831,14 +861,16 @@ class PniVpnService : VpnService() {
                                 targetLabel = "127.0.0.1:$effectiveSocksPort",
                             ),
                         )
-                        launchTunnelAttempt(requestedSection = section, isAutoRetry = true)
+                        serviceScope.launch {
+                            launchTunnelAttempt(requestedSection = section, isAutoRetry = true)
+                        }
                         return@launch
                     }
                 }
-                if (discoveredExitIp.isBlank() && !isDnsChangerOnly) {
+                if (discoveredExitIpRef.get().isBlank() && !isDnsChangerOnly) {
                     RealDelaySocketProber.fetchExitIpViaSocks5("127.0.0.1", effectiveSocksPort)?.let { (ip, loc) ->
-                        discoveredExitIp = ip
-                        discoveredExitLoc = loc
+                        discoveredExitIpRef.set(ip)
+                        discoveredExitLocRef.set(loc)
                         vpnStateHolder.updateConnectedExitInfo(ip, loc)
                         logs.append("ExitIP", LogLevel.INFO, "Connected Exit IP: $ip ($loc)")
                     }
@@ -1117,13 +1149,11 @@ class PniVpnService : VpnService() {
             var wasScreenOffPaused = false
             try {
                 while (isActive && !userRequestedStop) {
-                    delay(1500L)
                     val screenOffPaused = pauseOnScreenOff && !isScreenInteractive
-                    if (screenOffPaused) {
+                    delay(if (screenOffPaused) 6_000L else 1_500L)
+                    val screenOffNow = pauseOnScreenOff && !isScreenInteractive
+                    if (screenOffNow) {
                         wasScreenOffPaused = true
-                        idleDaemonTick++
-                        if (idleDaemonTick < 4) continue
-                        idleDaemonTick = 0
                     }
                     if (!processManager.isPrimaryDaemonAlive() && !userRequestedStop) {
                         val deadWho = processManager.describeDeadDaemon()
@@ -1142,7 +1172,7 @@ class PniVpnService : VpnService() {
                         }
                         break
                     }
-                    if (screenOffPaused) continue
+                    if (screenOffNow) continue
                     val resumedFromScreenOff = wasScreenOffPaused
                     if (resumedFromScreenOff) wasScreenOffPaused = false
                     val curUidRx = android.net.TrafficStats.getUidRxBytes(myUid).coerceAtLeast(0L)
@@ -1160,7 +1190,7 @@ class PniVpnService : VpnService() {
                         val txTotal = raw[1]
                         val rxTotal = raw[3]
                         ticks++
-                        if (!isDnsOnly && !zeroRxWarned && ticks >= 6 && txTotal > 6144L && rxTotal == 0L && uidRxAccumulated == 0L) {
+                        if (!isDnsOnly && !zeroRxWarned && ticks >= 8 && txTotal > 6144L && rxTotal == 0L && uidRxAccumulated == 0L) {
                             zeroRxWarned = true
                             logs.append(
                                 "TProxy",
@@ -1339,16 +1369,27 @@ class PniVpnService : VpnService() {
         }
     }
 
+    private val statsBatcherLock = Any()
     private val statsFlushScope = CoroutineScope(
         SupervisorJob() + Dispatchers.IO + kotlinx.coroutines.CoroutineExceptionHandler { _, _ -> },
     )
 
-    private fun flushPendingStatsAsync() {
-        val remaining = statsBatcher?.popRemainingDb() ?: return
-        statsBatcher = null
-        if (!::dataRepo.isInitialized) return
+    private fun flushPendingStatsAsync(cancelScopeAfter: Boolean = false) {
+        val remaining = synchronized(statsBatcherLock) {
+            val popped = statsBatcher?.popRemainingDb()
+            statsBatcher = null
+            popped
+        }
+        if (remaining == null || !::dataRepo.isInitialized) {
+            if (cancelScopeAfter) statsFlushScope.cancel()
+            return
+        }
         statsFlushScope.launch {
-            runCatching { dataRepo.recordTrafficDelta(rxDelta = remaining.first, txDelta = remaining.second) }
+            try {
+                runCatching { dataRepo.recordTrafficDelta(rxDelta = remaining.first, txDelta = remaining.second) }
+            } finally {
+                if (cancelScopeAfter) statsFlushScope.cancel()
+            }
         }
     }
 
@@ -1411,7 +1452,7 @@ class PniVpnService : VpnService() {
         postConnectProbeJob?.cancel()
         reconnectJob?.cancel()
         statsJob?.cancel()
-        flushPendingStatsAsync()
+        flushPendingStatsAsync(cancelScopeAfter = true)
         runCatching { tProxyService?.stop() }
         runCatching { tcpOnlySanitizer?.stop() }
         tcpOnlySanitizer = null

@@ -22,6 +22,9 @@ function doPost(e) {
     if (!raw || raw.length < 10) {
       return jsonOut({ ok: false, err: "empty body" });
     }
+    if (!GATE_KEY || GATE_KEY === "PASTE_16_CHAR_GATE_KEY_HERE" || !WORKER_URL || WORKER_URL.indexOf("YOUR-SUBDOMAIN") !== -1) {
+      return jsonOut({ ok: false, err: "bridge not configured" });
+    }
     var parsed = JSON.parse(raw);
     if (!parsed || parsed.k !== GATE_KEY) {
       return jsonOut({ ok: false, err: "invalid gate key" });
@@ -32,7 +35,7 @@ function doPost(e) {
       contentType: "application/json",
       payload: raw,
       muteHttpExceptions: true,
-      followRedirects: true
+      followRedirects: false
     });
 
     var code = resp.getResponseCode();

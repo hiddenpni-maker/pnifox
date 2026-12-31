@@ -66,10 +66,17 @@ object WindowsTunConfigBuilder {
         )
         val ipv4Regex = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
         val ipv6Regex = Regex("""^[0-9a-fA-F:]+(%[^/\s]+)?$""")
-        bypassTargetIps.map { it.trim().removePrefix("[").removeSuffix("]") }.forEach { ip ->
+        bypassTargetIps.map { raw ->
+            val t = raw.trim()
+            when {
+                t.startsWith("[") -> t.substringAfter("[").substringBefore("]")
+                t.count { it == ':' } == 1 -> t.substringBefore(':')
+                else -> t
+            }
+        }.forEach { ip ->
             when {
                 ipv4Regex.matches(ip) -> excludeCidrs += "$ip/32"
-                appSettings.ipv6Enabled && ip.contains(':') && ipv6Regex.matches(ip) ->
+                ip.contains(':') && ipv6Regex.matches(ip) ->
                     excludeCidrs += "${ip.substringBefore('%')}/128"
             }
         }
@@ -506,6 +513,10 @@ object WindowsTunConfigBuilder {
                         "8.8.8.8", "8.8.4.4",
                         "9.9.9.9", "149.112.112.112",
                         "94.140.14.14", "94.140.15.15",
+                        "208.67.222.222", "208.67.220.220",
+                        "76.76.2.0", "76.76.10.0",
+                        "45.90.28.0", "45.90.30.0",
+                        "194.242.2.2",
                     )
                 ) {
                     dohPath = "/dns-query"
@@ -515,6 +526,7 @@ object WindowsTunConfigBuilder {
                 }
             }
         }
+        val isIpLiteral = Regex("""^\d{1,3}(\.\d{1,3}){3}$""").matches(host) || host.contains(':')
         return buildJsonObject {
             put("tag", "dns-remote")
             put("type", type)
@@ -523,6 +535,9 @@ object WindowsTunConfigBuilder {
             if (port != 443 && type == "https") put("server_port", port)
             if (port != 853 && (type == "tls" || type == "quic")) put("server_port", port)
             if (!dohPath.isNullOrBlank() && type == "https") put("path", dohPath)
+            if (!isIpLiteral && (type == "https" || type == "tls" || type == "quic")) {
+                put("domain_resolver", "dns-direct")
+            }
             if (detourTag != null) put("detour", detourTag)
         }
     }
@@ -563,7 +578,9 @@ object WindowsTunConfigBuilder {
             "dnstt-client",
             "tor",
             "psiphon-tunnel-core",
+            "psiphon-tunnel-",
             "firefox-vpn-core",
+            "firefox-vpn-cor",
             "pnifox-core",
             "openrung-bridge",
             "proton-bridge",
@@ -624,7 +641,14 @@ object WindowsTunConfigBuilder {
         val ipv6Regex = Regex("""^[0-9a-fA-F:]+(%[^/\s]+)?$""")
         val directHosts = mutableListOf<String>()
         val directCidrs = mutableListOf<String>()
-        bypassTargetIps.map { it.trim().removePrefix("[").removeSuffix("]") }.filter { it.isNotBlank() }.forEach { target ->
+        bypassTargetIps.map { raw ->
+            val t = raw.trim()
+            when {
+                t.startsWith("[") -> t.substringAfter("[").substringBefore("]")
+                t.count { it == ':' } == 1 -> t.substringBefore(':')
+                else -> t
+            }
+        }.filter { it.isNotBlank() }.forEach { target ->
             when {
                 ipv4Regex.matches(target) -> directCidrs += "$target/32"
                 target.contains(':') && ipv6Regex.matches(target) -> directCidrs += "${target.substringBefore('%')}/128"

@@ -39,7 +39,6 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.pnifox.core.network.IranInternetRadarEngine
@@ -119,8 +118,6 @@ internal fun IranRadarAndroidContent(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = accent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             if (snap.lastUpdatedEpochMs > 0L) {
@@ -145,8 +142,6 @@ internal fun IranRadarAndroidContent(
             ),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
 
         Spacer(Modifier.height(10.dp))
@@ -163,9 +158,6 @@ internal fun IranRadarAndroidContent(
                 } else {
                     tr("Run Live Scan", "بررسی زنده رادار")
                 },
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
             )
         }
 
@@ -255,8 +247,6 @@ internal fun IranRadarAndroidContent(
                 text = tr("Domestic (Iran)", "سایت‌های داخلی"),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(4.dp))
             snap.domesticProbes.forEach { p ->
@@ -267,8 +257,6 @@ internal fun IranRadarAndroidContent(
                 text = tr("International (TCP + TLS)", "سرویس‌های خارجی"),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(4.dp))
             snap.internationalProbes.forEach { p ->
@@ -334,8 +322,6 @@ internal fun IranRadarAndroidContent(
                     text = tr("6-Hour Reachability Trend (Merit-NT %)", "روند ۶ ساعته دسترسی ایران"),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(6.dp))
                 IodaSparklineChart(
@@ -428,9 +414,6 @@ private fun RadarMiniPill(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(3.dp))
             Text(
@@ -439,9 +422,6 @@ private fun RadarMiniPill(
                 fontWeight = FontWeight.Bold,
                 color = color,
                 textAlign = TextAlign.Center,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -466,8 +446,6 @@ private fun LocalProbeRow(probe: LocalSiteProbeResult, isFa: Boolean) {
                 text = if (isFa) probe.nameFa else probe.nameEn,
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             val subText = if (!probe.resolvedIp.isNullOrBlank()) {
                 "${probe.host} • ${probe.resolvedIp}"
@@ -478,8 +456,6 @@ private fun LocalProbeRow(probe: LocalSiteProbeResult, isFa: Boolean) {
                 text = subText,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
         Row(
@@ -491,8 +467,6 @@ private fun LocalProbeRow(probe: LocalSiteProbeResult, isFa: Boolean) {
                     text = "${probe.latencyMs}ms",
                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    softWrap = false,
                 )
             }
             Surface(
@@ -504,8 +478,6 @@ private fun LocalProbeRow(probe: LocalSiteProbeResult, isFa: Boolean) {
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = c,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    softWrap = false,
                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                 )
             }
@@ -538,15 +510,11 @@ private fun OperatorBgpRow(op: OperatorBgpSnapshot, isFa: Boolean) {
                 text = if (isFa) op.nameFa else op.nameEn,
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = "AS${op.asn}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                softWrap = false,
             )
         }
         Text(
@@ -558,8 +526,6 @@ private fun OperatorBgpRow(op: OperatorBgpSnapshot, isFa: Boolean) {
             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.SemiBold,
             color = color,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-            softWrap = false,
         )
     }
 }
@@ -589,8 +555,6 @@ private fun OoniServiceRow(svc: OoniServiceSnapshot, isFa: Boolean) {
                 text = if (isFa) svc.labelFa else svc.labelEn,
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = if (isFa) {
@@ -600,8 +564,6 @@ private fun OoniServiceRow(svc: OoniServiceSnapshot, isFa: Boolean) {
                 },
                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
         Surface(
@@ -613,8 +575,6 @@ private fun OoniServiceRow(svc: OoniServiceSnapshot, isFa: Boolean) {
                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.Bold,
                 color = color,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                softWrap = false,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
             )
         }

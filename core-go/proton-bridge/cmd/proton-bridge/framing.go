@@ -19,10 +19,11 @@ const (
 )
 
 type tunSafeState struct {
-	sendPrefix []byte
-	sendCount  uint64
-	recvPrefix []byte
-	recvCount  uint64
+	sendPrefix    []byte
+	sendCount     uint64
+	recvPrefix    []byte
+	recvCount     uint64
+	hasRecvPrefix bool
 }
 
 func newTunSafeState() *tunSafeState {
@@ -33,7 +34,8 @@ func newTunSafeState() *tunSafeState {
 }
 
 func (ts *tunSafeState) wgToTunSafe(wgPacket []byte) []byte {
-	if len(wgPacket) < wgDataHeaderSize {
+	// Guard <= wgDataHeaderSize so 16-byte WG header packets never emit 0-length TunSafe data frames.
+	if len(wgPacket) <= wgDataHeaderSize {
 		return ts.wgToTunSafeNormal(wgPacket)
 	}
 	wgPrefix := wgPacket[:wgDataPrefixSize]
@@ -75,6 +77,7 @@ func (ts *tunSafeState) onRecvPacket(t byte, wgPacket []byte) {
 			copy(ts.recvPrefix, wgPacket[:wgDataPrefixSize])
 			_ = binary.Read(bytes.NewReader(wgPacket[wgDataPrefixSize:wgDataHeaderSize]), binary.LittleEndian, &ts.recvCount)
 			ts.recvCount++
+			ts.hasRecvPrefix = true
 		}
 		return
 	}
@@ -88,6 +91,9 @@ func (ts *tunSafeState) prepareWgPacket(t byte, payloadSize int) ([]byte, int, e
 	case tunSafeNormalType:
 		return make([]byte, payloadSize), 0, nil
 	case tunSafeDataType:
+		if !ts.hasRecvPrefix {
+			return nil, 0, fmt.Errorf("unexpected TunSafe data frame before normal prefix initialization")
+		}
 		offset := wgDataHeaderSize
 		pkt := make([]byte, payloadSize+offset)
 		copy(pkt[:wgDataPrefixSize], ts.recvPrefix)
@@ -110,16 +116,7 @@ func NewFrameWriter(w io.Writer) *FrameWriter {
 }
 
 func (fw *FrameWriter) WritePacket(pkt []byte) error {
-	fw.mu.Lock()
-	defer fw.mu.Unlock()
-	if len(pkt) == 0 || len(pkt) > 0x3FFF {
-		return fmt.Errorf("proton framing: invalid packet length %d (must be 1..16383)", len(pkt))
-	}
-	framed := fw.tunsafe.wgToTunSafe(pkt)
-	if len(framed) > 0 {
-		fw.lastFrameType = framed[0] >> 6
-	}
-	_, err := fw.w.Write(framed)
+	_, err := fw.WritePacketWithMeta(pkt)
 	return err
 }
 
@@ -129,14 +126,22 @@ func (fw *FrameWriter) WritePacketWithMeta(pkt []byte) (byte, error) {
 	if len(pkt) == 0 || len(pkt) > 0x3FFF {
 		return 0, fmt.Errorf("proton framing: invalid packet length %d (must be 1..16383)", len(pkt))
 	}
+	prevPrefix := make([]byte, len(fw.tunsafe.sendPrefix))
+	copy(prevPrefix, fw.tunsafe.sendPrefix)
+	prevCount := fw.tunsafe.sendCount
 	framed := fw.tunsafe.wgToTunSafe(pkt)
 	var ft byte
 	if len(framed) > 0 {
 		ft = framed[0] >> 6
-		fw.lastFrameType = ft
 	}
-	_, err := fw.w.Write(framed)
-	return ft, err
+	if _, err := fw.w.Write(framed); err != nil {
+		// Roll back TunSafe send state so a failed write never desyncs header compression.
+		copy(fw.tunsafe.sendPrefix, prevPrefix)
+		fw.tunsafe.sendCount = prevCount
+		return ft, err
+	}
+	fw.lastFrameType = ft
+	return ft, nil
 }
 
 type FrameReader struct {
@@ -174,12 +179,12 @@ func (fr *FrameReader) ReadPacketWithMeta(buf []byte) (int, byte, error) {
 	if _, err := io.ReadFull(fr.r, wgPacket[offset:]); err != nil {
 		return 0, t, err
 	}
-	fr.tunsafe.onRecvPacket(t, wgPacket)
-	fr.lastFrameType = t
 	if len(wgPacket) > len(buf) {
 		return 0, t, fmt.Errorf("buffer too small: %d > %d", len(wgPacket), len(buf))
 	}
 	copy(buf, wgPacket)
+	fr.tunsafe.onRecvPacket(t, wgPacket)
+	fr.lastFrameType = t
 	return len(wgPacket), t, nil
 }
 

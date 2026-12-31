@@ -70,13 +70,14 @@ class SubscriptionClient @Inject constructor(
                     } else if (!resp.isSuccessful) {
                         error("HTTP ${resp.code}")
                     } else {
-                        resp.body?.string().orEmpty()
+                        resp.peekBody(4L * 1024L * 1024L).string()
                     }
                 }
                 if (!retryableCode && bodyOrNull != null) return bodyOrNull
             } catch (t: Throwable) {
                 lastError = t
-                if (t is javax.net.ssl.SSLException) break
+                if (t is javax.net.ssl.SSLException || t is java.net.SocketTimeoutException || t is java.io.InterruptedIOException) break
+                if (t is IllegalStateException && t.message?.startsWith("HTTP 5") == true) break
             }
         }
         throw lastError ?: IllegalStateException("Failed to fetch subscription")
@@ -124,7 +125,7 @@ class SubscriptionClient @Inject constructor(
                         .build()
                     dohClient.newCall(req).execute().use { r ->
                         if (!r.isSuccessful) return@use emptyList()
-                        val obj = dnsJson.parseToJsonElement(r.body?.string().orEmpty()) as? JsonObject
+                        val obj = dnsJson.parseToJsonElement(r.peekBody(64L * 1024L).string()) as? JsonObject
                             ?: return@use emptyList()
                         val answers = obj["Answer"] as? JsonArray ?: return@use emptyList()
                         answers.mapNotNull { el ->

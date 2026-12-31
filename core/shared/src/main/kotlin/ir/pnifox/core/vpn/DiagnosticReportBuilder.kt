@@ -11,7 +11,7 @@ object DiagnosticReportBuilder {
 
     private val bearerRegex = Regex("""(?i)\b((?:Bearer|Basic)\s+)[A-Za-z0-9._\-+/=]+""")
     private val keyValueRegex = Regex(
-        """(?i)("?(?:secret|auth_?key|private_?key|preshared_?key|api_?key|access_?token|refresh_?token|client_?secret|ssh_?password|socks_?pass|x-local-token|x-auth-token|authorization|set-cookie|cookie|passphrase|jwt|password|token|apiRelay|clipboard)"?\s*[:=]\s*"?)([^\s"',}]+)""",
+        """(?i)("?(?:secret|auth_?key|private_?key|preshared_?key|api_?key|access_?token|refresh_?token|client_?secret|ssh_?password|socks_?pass|x-local-token|x-auth-token|authorization|set-cookie|cookie|passphrase|jwt|password|token|api_?relay|upstream_?proxy|session_?token|captcha|clipboard)"?\s*[:=]\s*"?)([^\s"',}]+)""",
     )
     private val userInfoUriRegex = Regex("""([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s@]+)@""")
 

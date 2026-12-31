@@ -158,6 +158,9 @@ function _decoyOrError(jsonBody) {
 
 function doPost(e) {
   try {
+    if (!AUTH_KEY || AUTH_KEY === "CHANGE_ME_TO_A_STRONG_SECRET") {
+      return _decoyOrError({ e: "auth key not configured" });
+    }
     var req = JSON.parse(e.postData.contents);
     if (req.k !== AUTH_KEY) return _decoyOrError({ e: "unauthorized" });
 
@@ -321,11 +324,15 @@ function _doBatch(items) {
       if (!resp) {
         results.push({ e: "fetch failed" });
       } else {
-        results.push({
-          s: resp.getResponseCode(),
-          h: _respHeaders(resp),
-          b: Utilities.base64Encode(resp.getContent()),
-        });
+        try {
+          results.push({
+            s: resp.getResponseCode(),
+            h: _respHeaders(resp),
+            b: Utilities.base64Encode(resp.getContent()),
+          });
+        } catch (encErr) {
+          results.push({ e: "encode failed: " + String(encErr) });
+        }
       }
     }
   }
@@ -564,9 +571,10 @@ function _parseMaxAge(cacheControlHeader) {
     return 0;
   }
 
-  var match = lower.match(/max-age=(\d+)/);
+  var match = lower.match(/(?:^|,|\s)max-age=(\d+)/);
   if (match) {
     var ttl = parseInt(match[1], 10);
+    if (ttl === 0) return 0;
     return Math.max(60, Math.min(ttl, 2592000));
   }
 

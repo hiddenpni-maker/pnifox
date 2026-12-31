@@ -9,8 +9,10 @@ const FRAME_CLOSE = 0x04;
 const FRAME_PING = 0x05;
 
 const MAX_RESPONSE_BYTES = 384 * 1024; // 384 KB per HTTP response
+const MAX_DOWN_QUEUE_BYTES = 4 * 1024 * 1024; // 4 MB backpressure cap (safe under 128 MB DO limit)
 const MAX_WAIT_MS = 22000;             // Keep well under Apps Script 60s UrlFetch timeout
 const IDLE_SESSION_MS = 65000;         // Auto-close idle sockets to save Free Plan GB-s
+const PLACEHOLDER_APP_KEY = "CHANGE-ME-TO-A-LONG-RANDOM-SECRET-KEY-32CHARS";
 
 // Fallback ProxyIPs used only when Cloudflare Workers refuses direct connect()
 // to Cloudflare-fronted hosts/IPs (loop-prevention). Override via env.PROXY_IP
@@ -18,13 +20,30 @@ const IDLE_SESSION_MS = 65000;         // Auto-close idle sockets to save Free P
 const DEFAULT_PROXY_IPS = ["proxyip.us.cmliussss.net", "proxyip.sg.cmliussss.net"];
 const CF_PROXY_PORTS = new Set([80, 443, 2052, 2053, 2082, 2083, 2086, 2087, 2095, 2096, 8080, 8443, 8880]);
 
+function isValidAppKey(raw) {
+  const clean = String(raw || "").trim();
+  return clean.length >= 8 && clean !== PLACEHOLDER_APP_KEY;
+}
+
+function constantTimeEqual(a, b) {
+  const s1 = String(a || "");
+  const s2 = String(b || "");
+  if (s1.length !== s2.length) return false;
+  let diff = 0;
+  for (let i = 0; i < s1.length; i++) {
+    diff |= s1.charCodeAt(i) ^ s2.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
 function isNonRoutableIp(host) {
-  const h = host.toLowerCase();
+  const h = String(host || "").trim().toLowerCase();
   const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
   if (ipv4) {
     const a = Number(ipv4[1]);
     const b = Number(ipv4[2]);
     if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // RFC 6598 CGNAT
     if (a === 169 && b === 254) return true;
     if (a === 172 && b >= 16 && b <= 31) return true;
     if (a === 192 && b === 168) return true;
@@ -32,7 +51,25 @@ function isNonRoutableIp(host) {
     if (a >= 224) return true;
     return false;
   }
-  if (h === "::1" || h === "::" || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80:")) {
+  if (!h.includes(":")) {
+    return h === "localhost" || h.endsWith(".localhost");
+  }
+  const v4MappedDot = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(h);
+  if (v4MappedDot) return isNonRoutableIp(v4MappedDot[1]);
+  const v4MappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
+  if (v4MappedHex) {
+    const hi = parseInt(v4MappedHex[1], 16);
+    const lo = parseInt(v4MappedHex[2], 16);
+    return isNonRoutableIp(`${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`);
+  }
+  if (
+    h === "::1" ||
+    h === "::" ||
+    h.startsWith("fc") ||
+    h.startsWith("fd") ||
+    h.startsWith("fe80:") ||
+    h.startsWith("ff")
+  ) {
     return true;
   }
   return false;
@@ -186,9 +223,12 @@ export class TunnelSession extends DurableObject {
     super(ctx, env);
     this.env = env;
     this.streams = new Map();       // streamId -> { socket, writer, downSeq, closed }
+    this.pendingStreams = new Set(); // streamIds currently awaiting socket.opened
+    this.cancelledStreams = new Set(); // streamIds closed before socket.opened resolved
     this.downQueue = [];            // queued downlink frames
     this.downBytes = 0;
     this.waiters = [];              // pending long-poll resolvers
+    this.spaceWaiters = [];         // pending backpressure resolvers
     this.lastActivity = Date.now();
     this.cryptoKeyPromise = null;
     this.cleanupTimer = null;
@@ -197,7 +237,8 @@ export class TunnelSession extends DurableObject {
 
   getCryptoKey() {
     if (!this.cryptoKeyPromise) {
-      this.cryptoKeyPromise = deriveAesKey(this.env.APP_KEY || "");
+      const cleanKey = String((this.env && this.env.APP_KEY) || "").trim();
+      this.cryptoKeyPromise = deriveAesKey(cleanKey);
     }
     return this.cryptoKeyPromise;
   }
@@ -216,6 +257,10 @@ export class TunnelSession extends DurableObject {
   }
 
   closeAllStreams() {
+    for (const id of this.pendingStreams) {
+      this.cancelledStreams.add(id);
+    }
+    this.pendingStreams.clear();
     for (const [id, st] of this.streams.entries()) {
       st.closed = true;
       try { st.writer?.close(); } catch {}
@@ -223,6 +268,7 @@ export class TunnelSession extends DurableObject {
       this.streams.delete(id);
     }
     this.notifyWaiters();
+    this.notifySpaceWaiters();
   }
 
   enqueueDown(frame) {
@@ -238,6 +284,32 @@ export class TunnelSession extends DurableObject {
     }
   }
 
+  notifySpaceWaiters() {
+    while (this.spaceWaiters.length > 0) {
+      const fn = this.spaceWaiters.shift();
+      try { fn(); } catch {}
+    }
+  }
+
+  waitForDownSpace() {
+    if (this.downBytes < MAX_DOWN_QUEUE_BYTES) return Promise.resolve();
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(t);
+        resolve();
+      };
+      const t = setTimeout(() => {
+        const idx = this.spaceWaiters.indexOf(finish);
+        if (idx >= 0) this.spaceWaiters.splice(idx, 1);
+        finish();
+      }, 2000);
+      this.spaceWaiters.push(finish);
+    });
+  }
+
   drainDownFrames() {
     const out = [];
     let bytes = 0;
@@ -246,9 +318,12 @@ export class TunnelSession extends DurableObject {
       const sz = 13 + next.payload.length;
       if (out.length > 0 && bytes + sz > MAX_RESPONSE_BYTES) break;
       this.downQueue.shift();
-      this.downBytes -= sz;
+      this.downBytes = Math.max(0, this.downBytes - sz);
       out.push(next);
       bytes += sz;
+    }
+    if (this.downBytes < MAX_DOWN_QUEUE_BYTES) {
+      this.notifySpaceWaiters();
     }
     return out;
   }
@@ -293,6 +368,15 @@ export class TunnelSession extends DurableObject {
       return;
     }
 
+    const existing = this.streams.get(streamId);
+    if (existing) {
+      existing.closed = true;
+      this.streams.delete(streamId);
+      try { existing.writer?.close(); } catch {}
+      try { existing.socket?.close(); } catch {}
+    }
+    this.cancelledStreams.delete(streamId);
+    this.pendingStreams.add(streamId);
     try {
       let socket;
       try {
@@ -309,6 +393,11 @@ export class TunnelSession extends DurableObject {
         socket = connect({ hostname: proxy.hostname, port: proxy.port });
         await socket.opened;
       }
+      this.pendingStreams.delete(streamId);
+      if (this.cancelledStreams.delete(streamId)) {
+        try { socket.close(); } catch {}
+        return;
+      }
       const writer = socket.writable.getWriter();
       const st = { socket, writer, downSeq: 1, closed: false };
       this.streams.set(streamId, st);
@@ -319,13 +408,17 @@ export class TunnelSession extends DurableObject {
         const reader = socket.readable.getReader();
         try {
           while (!st.closed) {
+            while (!st.closed && this.downBytes >= MAX_DOWN_QUEUE_BYTES) {
+              await this.waitForDownSpace();
+            }
+            if (st.closed) break;
             const { value, done } = await reader.read();
             if (done) break;
             if (value && value.length > 0) {
               this.touch();
               // Split into max 64 KB frames for smooth multiplexing
               let off = 0;
-              while (off < value.length) {
+              while (off < value.length && !st.closed) {
                 const end = Math.min(off + 65536, value.length);
                 const slice = value.slice(off, end);
                 this.enqueueDown({ type: FRAME_DATA, streamId, seq: st.downSeq++, payload: slice });
@@ -347,6 +440,8 @@ export class TunnelSession extends DurableObject {
         }
       })();
     } catch (err) {
+      this.pendingStreams.delete(streamId);
+      if (this.cancelledStreams.delete(streamId)) return;
       const msg = (err && err.message ? err.message : String(err)).slice(0, 120);
       this.enqueueDown({ type: FRAME_CLOSE, streamId, seq: 0, payload: encoder.encode(msg) });
     }
@@ -366,10 +461,15 @@ export class TunnelSession extends DurableObject {
           } catch (err) {
             st.closed = true;
             this.streams.delete(f.streamId);
+            try { st.writer?.close(); } catch {}
+            try { st.socket?.close(); } catch {}
             this.enqueueDown({ type: FRAME_CLOSE, streamId: f.streamId, seq: st.downSeq++, payload: encoder.encode("write failed") });
           }
         }
       } else if (f.type === FRAME_CLOSE) {
+        if (this.pendingStreams.has(f.streamId)) {
+          this.cancelledStreams.add(f.streamId);
+        }
         const st = this.streams.get(f.streamId);
         if (st) {
           st.closed = true;
@@ -387,7 +487,7 @@ export class TunnelSession extends DurableObject {
     this.touch();
     try {
       const body = await request.json();
-      const sessionId = String(body.s || "");
+      const sessionId = String(body.s || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32);
       const mode = body.m === "poll" ? "poll" : "push";
       const waitMs = Math.max(0, Math.min(Number(body.w || 0), MAX_WAIT_MS));
       const cryptoKey = await this.getCryptoKey();
@@ -424,10 +524,13 @@ export default {
       return new Response("Method Not Allowed", { status: 405 });
     }
     try {
+      if (!isValidAppKey(env && env.APP_KEY)) {
+        return Response.json({ ok: false, err: "worker APP_KEY is not configured" }, { status: 503 });
+      }
       const rawText = await request.text();
       const body = JSON.parse(rawText);
-      const expectedGate = await deriveGateKey(env.APP_KEY || "");
-      if (!body.k || body.k !== expectedGate) {
+      const expectedGate = await deriveGateKey(String(env.APP_KEY).trim());
+      if (!body.k || !constantTimeEqual(body.k, expectedGate)) {
         return Response.json({ ok: false, err: "unauthorized" }, { status: 403 });
       }
       const sessionId = String(body.s || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32);

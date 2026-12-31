@@ -13,7 +13,7 @@ export CGO_LDFLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 ${C
 # Remove any legacy pni-core.aar so ca.psiphon.aar has exclusive ownership of go.Seq + libgojni.so
 rm -f "$ROOT_DIR/app/libs/pni-core.aar" "$ROOT_DIR/app/libs/pni-core-sources.jar"
 
-echo "[1/5] Building libxray.so (Xray + SNI Spoof standalone binary)..."
+echo "[1/6] Building libxray.so (Xray + SNI Spoof standalone binary)..."
 cd "$ROOT_DIR/core-go/xray-scanner"
 go mod verify
 go test -tags PSIPHON_DISABLE_QUIC ./...
@@ -31,7 +31,7 @@ build_xray arm64-v8a arm64 aarch64-linux-android
 build_xray armeabi-v7a arm armv7a-linux-androideabi 7
 build_xray x86_64 amd64 x86_64-linux-android
 
-echo "[2/5] Building libpnisingbox.so (Lantern sing-box-minimal + outline-sdk)..."
+echo "[2/6] Building libpnisingbox.so (Lantern sing-box-minimal + outline-sdk)..."
 cd "$ROOT_DIR/core-go/singbox-lantern"
 go mod verify
 
@@ -49,7 +49,7 @@ build_sb arm64-v8a arm64 aarch64-linux-android
 build_sb armeabi-v7a arm armv7a-linux-androideabi 7
 build_sb x86_64 amd64 x86_64-linux-android
 
-echo "[3/5] Building libpnifoxcore.so (pnifox-core proprietary Go engine)..."
+echo "[3/6] Building libpnifoxcore.so (pnifox-core proprietary Go engine)..."
 cd "$ROOT_DIR/core-go/pnifox-core"
 go test -tags PSIPHON_DISABLE_QUIC ./...
 
@@ -64,8 +64,9 @@ build_pnifox_core arm64-v8a arm64 aarch64-linux-android
 build_pnifox_core armeabi-v7a arm armv7a-linux-androideabi 7
 build_pnifox_core x86_64 amd64 x86_64-linux-android
 
-echo "[4/5] Building libopenrung.so (OpenRung Bridge for Xray)..."
+echo "[4/6] Building libopenrung.so (OpenRung Bridge for Xray)..."
 cd "$ROOT_DIR/core-go/openrung-bridge"
+go mod verify
 go test ./...
 
 build_openrung() {
@@ -116,4 +117,9 @@ build_mhr_tunnel armeabi-v7a arm armv7a-linux-androideabi 7
 build_mhr_tunnel x86_64 amd64 x86_64-linux-android
 
 echo "Done building Go cores!"
+for abi in arm64-v8a armeabi-v7a x86_64; do
+  if [ ! -s "$JNI_OUT/$abi/libaether.so" ]; then
+    echo "WARN: Prebuilt $JNI_OUT/$abi/libaether.so is missing (Aether Rust core must be bundled separately)." >&2
+  fi
+done
 ls -lh "$JNI_OUT"/*/libxray.so "$JNI_OUT"/*/libpnisingbox.so "$JNI_OUT"/*/libpnifoxcore.so "$JNI_OUT"/*/libopenrung.so "$JNI_OUT"/*/libprotonbridge.so "$JNI_OUT"/*/libmhrtunnel.so

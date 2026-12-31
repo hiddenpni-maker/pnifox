@@ -74,7 +74,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -160,15 +159,13 @@ fun StatsRoute(
                         },
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .weight(1f)
                             .padding(end = 8.dp),
                     )
                     if (!showIranRadar) {
                         OutlinedButton(onClick = { confirmReset = true }) {
-                            Text(tr("Reset", "بازنشانی"), maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
+                            Text(tr("Reset", "بازنشانی"))
                         }
                     }
                 }
@@ -183,14 +180,14 @@ fun StatsRoute(
                         FilterChip(
                             selected = !showIranRadar,
                             onClick = { showIranRadar = false },
-                            label = { Text(tr("Speed & Traffic", "تست سرعت و آمار"), maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
+                            label = { Text(tr("Speed & Traffic", "تست سرعت و آمار")) },
                         )
                     }
                     item {
                         FilterChip(
                             selected = showIranRadar,
                             onClick = { showIranRadar = true },
-                            label = { Text(tr("Iran Radar", "رادار اینترنت"), maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
+                            label = { Text(tr("Iran Radar", "رادار اینترنت")) },
                         )
                     }
                 }
@@ -245,16 +242,16 @@ fun StatsRoute(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val tfLabel = if (isFa) state.timeframe.labelFa else state.timeframe.labelEn
                         PnifoxCard(modifier = Modifier.weight(1f), contentPadding = metrics.cardPadding) {
-                            Text(tr("Download ($tfLabel)", "دانلود ($tfLabel)"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(tr("Download ($tfLabel)", "دانلود ($tfLabel)"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.height(6.dp))
-                            Text(formatBytes(selectedRx), style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold, color = SpeedGreen)
-                            Text("Rate: ${formatSpeedBps(state.summary.rxSpeedBps)}", style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("\u2066${formatBytes(selectedRx)}\u2069", style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold, color = SpeedGreen)
+                            Text(tr("Rate: \u2066${formatSpeedBps(state.summary.rxSpeedBps)}\u2069", "سرعت: \u2066${formatSpeedBps(state.summary.rxSpeedBps)}\u2069"), style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         PnifoxCard(modifier = Modifier.weight(1f), contentPadding = metrics.cardPadding) {
-                            Text(tr("Upload ($tfLabel)", "آپلود ($tfLabel)"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(tr("Upload ($tfLabel)", "آپلود ($tfLabel)"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.height(6.dp))
-                            Text(formatBytes(selectedTx), style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold, color = SpeedCyan)
-                            Text("Rate: ${formatSpeedBps(state.summary.txSpeedBps)}", style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("\u2066${formatBytes(selectedTx)}\u2069", style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold, color = SpeedCyan)
+                            Text(tr("Rate: \u2066${formatSpeedBps(state.summary.txSpeedBps)}\u2069", "سرعت: \u2066${formatSpeedBps(state.summary.txSpeedBps)}\u2069"), style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -379,8 +376,6 @@ private fun OoklaStyleSpeedTestCard(
                             fontWeight = FontWeight.Black,
                             letterSpacing = 2.sp,
                             style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                         Surface(
                             shape = RoundedCornerShape(999.dp),
@@ -613,8 +608,6 @@ private fun OoklaStyleSpeedTestCard(
                                     color = if (selected) SpeedCyan else Color(0xFFCBD5E1),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -628,7 +621,7 @@ private fun OoklaStyleSpeedTestCard(
                             selected = snap.mode == m,
                             onClick = { onSelectMode(m) },
                             enabled = !snap.isRunning,
-                            label = { Text(if (isFa) m.labelFa else m.labelEn, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            label = { Text(if (isFa) m.labelFa else m.labelEn, style = MaterialTheme.typography.labelSmall) },
                         )
                     }
                 }
@@ -659,8 +652,6 @@ private fun OoklaStyleSpeedTestCard(
                                         color = Color.White,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                                 if (snap.protocolLabel.isNotBlank()) {
@@ -669,7 +660,7 @@ private fun OoklaStyleSpeedTestCard(
                             }
 
                             if (snap.ispName.isNotBlank()) {
-                                Text(snap.ispName, color = Color(0xFF94A3B8), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(snap.ispName, color = Color(0xFF94A3B8), style = MaterialTheme.typography.labelSmall)
                             }
 
                             Text(
@@ -757,8 +748,6 @@ private fun OoklaStyleSpeedTestCard(
                                 color = Color.White,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         IconButton(onClick = onClearHistory, modifier = Modifier.size(28.dp)) {
@@ -786,8 +775,6 @@ private fun OoklaStyleSpeedTestCard(
                                     text = "$timeStr • ${if (isFa) item.routeMode.labelFa else item.routeMode.labelEn}",
                                     color = Color(0xFFCBD5E1),
                                     style = MaterialTheme.typography.labelSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -816,7 +803,6 @@ private fun MobileTagPill(text: String, accent: Color) {
             color = accent,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
         )
     }
@@ -848,8 +834,8 @@ private fun MobileQualityPill(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Icon(icon, contentDescription = null, tint = tierColor, modifier = Modifier.size(15.dp))
-            Text(label, color = Color(0xFF94A3B8), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(tier?.let { if (isFa) it.labelFa else it.labelEn } ?: "—", color = tierColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, color = Color(0xFF94A3B8), style = MaterialTheme.typography.labelSmall)
+            Text(tier?.let { if (isFa) it.labelFa else it.labelEn } ?: "—", color = tierColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -868,7 +854,6 @@ private fun OoklaHeaderMetric(
             color = if (active) accent else Color(0xFF94A3B8),
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(2.dp))
         Text(
@@ -876,7 +861,6 @@ private fun OoklaHeaderMetric(
             color = if (value == "—" || value == "N/A") Color(0xFF64748B) else Color.White,
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.ExtraBold,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -944,7 +928,7 @@ private fun TrafficSevenDayChart(points: List<TrafficChartPoint>) {
         Spacer(Modifier.height(6.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             points.forEach { pt ->
-                Text(text = pt.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(text = pt.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

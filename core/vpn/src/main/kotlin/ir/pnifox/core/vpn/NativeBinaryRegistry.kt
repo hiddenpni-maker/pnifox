@@ -191,7 +191,22 @@ class NativeBinaryRegistry @Inject constructor(
                         add(NativeBinaryId.MHR)
                     }
                 }
-                ActiveSectionEngine.FIREFOX_VPN -> add(NativeBinaryId.FIREFOX_VPN)
+                ActiveSectionEngine.FIREFOX_VPN -> {
+                    add(NativeBinaryId.FIREFOX_VPN)
+                    when (appSettings.effectiveFirefoxBridgeMode()) {
+                        "warp" -> {
+                            if (appSettings.chainBridgeSettings.warpManualMode) {
+                                add(NativeBinaryId.PNIFOX_CORE)
+                            } else {
+                                add(NativeBinaryId.AETHER)
+                            }
+                        }
+                        "openrung" -> {
+                            add(NativeBinaryId.OPENRUNG)
+                            add(NativeBinaryId.XRAY)
+                        }
+                    }
+                }
                 ActiveSectionEngine.PNIFOX_CORE -> add(NativeBinaryId.PNIFOX_CORE)
                 ActiveSectionEngine.PROTON -> {
                     add(NativeBinaryId.PROTON)
@@ -211,6 +226,14 @@ class NativeBinaryRegistry @Inject constructor(
                 }
                 ActiveSectionEngine.TUNNELBEAR -> {
                     add(NativeBinaryId.SING_BOX)
+                    when (appSettings.tunnelBearTransportMode.trim().lowercase()) {
+                        "warp" -> add(NativeBinaryId.PNIFOX_CORE)
+                        "direct" -> Unit
+                        else -> {
+                            add(NativeBinaryId.OPENRUNG)
+                            add(NativeBinaryId.XRAY)
+                        }
+                    }
                 }
             }
         }

@@ -407,7 +407,7 @@ class LocalDpiDesyncServer(
             val ipStr = runCatching {
                 dohClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@use null
-                    val body = resp.body?.string().orEmpty()
+                    val body = resp.peekBody(64L * 1024L).string()
                     val obj = dohJson.parseToJsonElement(body) as? JsonObject ?: return@use null
                     val answers = obj["Answer"] as? JsonArray ?: return@use null
                     for (elem in answers) {

@@ -70,6 +70,7 @@ import ir.pnifox.desktop.model.DesktopTab
 import ir.pnifox.desktop.model.WindowsBinaryStatus
 import ir.pnifox.desktop.model.WindowsTunnelMode
 import ir.pnifox.desktop.storage.WindowsStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -851,9 +852,11 @@ class DesktopStateHolder {
         }
         scope.launch {
             controller.connectOrToggle(section)
-            if (section == ActiveSectionEngine.FIREFOX_VPN) {
+            if (section == ActiveSectionEngine.FIREFOX_VPN && controller.tunnelState.value is TunnelState.Connected) {
                 kotlinx.coroutines.delay(1500L)
-                refreshFirefoxInternal()
+                if (controller.tunnelState.value is TunnelState.Connected) {
+                    refreshFirefoxInternal()
+                }
             }
         }
     }
@@ -896,13 +899,13 @@ class DesktopStateHolder {
     fun registerAetherKeys(target: AetherIdentityTarget = AetherIdentityTarget.ALL) {
         if (flags.value.isRegisteringWarp) return
         scope.launch {
-            flags.value = flags.value.copy(isRegisteringWarp = true, statusBanner = "Registering WARP identity via aether.exe...")
+            flags.update { it.copy(isRegisteringWarp = true, statusBanner = "Registering WARP identity via Aether...") }
             controller.registerAetherKeys(target)
                 .onSuccess {
-                    flags.value = flags.value.copy(isRegisteringWarp = false, statusBanner = "WARP account registered successfully ✓")
+                    flags.update { it.copy(isRegisteringWarp = false, statusBanner = "WARP account registered successfully ✓") }
                 }
                 .onFailure { err ->
-                    flags.value = flags.value.copy(isRegisteringWarp = false, statusBanner = "WARP registration failed: ${err.message}")
+                    flags.update { it.copy(isRegisteringWarp = false, statusBanner = "WARP registration failed: ${err.message}") }
                 }
         }
     }
@@ -1764,6 +1767,33 @@ class DesktopStateHolder {
     fun readMhrTunnelAsset(fileName: String): String =
         controller.coreLocator.readBundledResourceText("mhr/$fileName")
 
+    fun exportReadyMhrWorkerBundle(): Result<java.io.File> = runCatching {
+        val cur = store.stateFlow.value.mhrSettings
+        val appKey = cur.tunnelAppKey.trim().ifBlank {
+            val fresh = MhrConfigBuilder.generateRandomAuthKey()
+            store.updateMhrSettings { it.copy(tunnelAppKey = fresh) }
+            fresh
+        }
+        val home = java.io.File(System.getProperty("user.home", "."))
+        val desktop = java.io.File(home, "Desktop")
+        val parentDir = if (desktop.exists() && desktop.isDirectory) desktop else home
+        val outDir = java.io.File(parentDir, "pnifox-mhr-worker").apply { mkdirs() }
+        val srcDir = java.io.File(outDir, "src").apply { mkdirs() }
+        val rawToml = controller.coreLocator.readBundledResourceText("mhr/MhrTunnelWrangler.toml")
+        val readyToml = MhrConfigBuilder.injectTunnelWranglerToml(rawToml, appKey)
+        val workerJs = controller.coreLocator.readBundledResourceText("mhr/MhrTunnelWorker.js")
+        java.io.File(outDir, "wrangler.toml").writeText(readyToml, Charsets.UTF_8)
+        java.io.File(srcDir, "index.js").writeText(workerJs, Charsets.UTF_8)
+        java.io.File(outDir, "DEPLOY.bat").writeText(MhrConfigBuilder.buildWorkerDeployBat(), Charsets.UTF_8)
+        val deploySh = java.io.File(outDir, "deploy.sh").apply {
+            writeText(MhrConfigBuilder.buildWorkerDeploySh(), Charsets.UTF_8)
+            setExecutable(true)
+        }
+        runCatching { deploySh.setExecutable(true) }
+        ir.pnifox.desktop.core.WindowsSecurityHelper.openLocalPath(outDir.absolutePath)
+        outDir
+    }
+
     fun importMhrShareLink(raw: String) {
         MhrShareCodec.decode(raw, store.stateFlow.value.mhrSettings)
             .onSuccess { s ->
@@ -1984,11 +2014,18 @@ class DesktopStateHolder {
             val sniCandidates = ir.pnifox.core.vpn.CdnEdgeAutoResolver.buildSniCandidatesForSet(aether.psiphonCdnSets, snis)
             val expanded = ir.pnifox.core.vpn.JvmCdnScanner.expandCidrs(rawIps.split(',', ';', '\n', ' '), 60)
             val results = try {
-                ir.pnifox.core.vpn.CdnEdgeAutoResolver.verifyEdgeListWithTls(
-                    ips = expanded,
-                    sniCandidates = sniCandidates,
-                    timeoutMs = 1900,
-                )
+                withContext(Dispatchers.IO) {
+                    ir.pnifox.core.vpn.CdnEdgeAutoResolver.verifyEdgeListWithTls(
+                        ips = expanded,
+                        sniCandidates = sniCandidates,
+                        timeoutMs = 1900,
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                setBanner("CDN TLS verification failed: ${t.message ?: "unexpected error"}")
+                return@launch
             } finally {
                 flags.update { it.copy(isScanning = false) }
             }
@@ -2027,13 +2064,20 @@ class DesktopStateHolder {
                         } ?: emptyList()
                     }.getOrDefault(emptyList())
                 }
-                ir.pnifox.core.vpn.CdnEdgeAutoResolver.resolveCascadePlans(
-                    cdnSets = aether.psiphonCdnSets,
-                    akamaiCidrs = akamaiCidrs,
-                    preferredSnis = snis,
-                    maxIpsPerBatch = 10,
-                    onLog = { msg -> logs.append("Akamai-Scan", LogLevel.INFO, msg) },
-                )
+                withContext(Dispatchers.IO) {
+                    ir.pnifox.core.vpn.CdnEdgeAutoResolver.resolveCascadePlans(
+                        cdnSets = aether.psiphonCdnSets,
+                        akamaiCidrs = akamaiCidrs,
+                        preferredSnis = snis,
+                        maxIpsPerBatch = 10,
+                        onLog = { msg -> logs.append("Akamai-Scan", LogLevel.INFO, msg) },
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                setBanner("Akamai deep scan failed: ${t.message ?: "unexpected error"}")
+                return@launch
             } finally {
                 flags.update { it.copy(isScanning = false) }
             }
@@ -2313,6 +2357,8 @@ class DesktopStateHolder {
         }
     }
 
+    private val firefoxStateGen = java.util.concurrent.atomic.AtomicLong(0L)
+
     private fun updateFirefox(transform: (DesktopFirefoxState) -> DesktopFirefoxState) {
         flags.update { it.copy(firefox = transform(it.firefox)) }
     }
@@ -2353,13 +2399,16 @@ class DesktopStateHolder {
     }
 
     private suspend fun refreshFirefoxInternal() {
+        val gen = firefoxStateGen.incrementAndGet()
         val st = firefoxClient.getStatus().getOrNull()
         val accs = firefoxClient.getAccounts().getOrNull()
         val locs = firefoxClient.getLocations().getOrNull()
         val cfg = firefoxClient.getSettings().getOrNull()
+        if (firefoxStateGen.get() != gen) return
+        val anyOk = st != null || accs != null || locs != null || cfg != null
         updateFirefox { cur ->
             cur.copy(
-                daemonReady = st != null || accs != null || locs != null || cur.daemonReady,
+                daemonReady = anyOk,
                 isLoading = false,
                 status = st ?: cur.status,
                 accounts = accs ?: cur.accounts,
@@ -2498,6 +2547,13 @@ class DesktopStateHolder {
                     "need_email_code", "need_totp", "need_unblock_code", "need_captcha" -> return@launch
                 }
             }
+            updateFirefox {
+                it.copy(
+                    isSubmittingSignIn = false,
+                    bannerMessage = "مهلت انتظار برای ورود به حساب موزیلا تمام شد؛ دوباره تلاش کنید.",
+                    bannerIsError = true,
+                )
+            }
         }
     }
 
@@ -2609,16 +2665,25 @@ class DesktopStateHolder {
         scope.launch(Dispatchers.IO) {
             updateFirefox { it.copy(isSavingSettings = true) }
             firefoxClient.updateSettings(transport, ipVersion, helloSplit).onSuccess {
+                val ffActive = (controller.tunnelState.value as? TunnelState.Connected)?.section == ActiveSectionEngine.FIREFOX_VPN
                 updateFirefox {
                     it.copy(
                         isSavingSettings = false,
                         coreSettings = it.coreSettings.copy(transport = transport, ipVersion = ipVersion, helloSplit = helloSplit),
-                        bannerMessage = "تنظیمات اتصال فایرفاکس ذخیره و اعمال شد.",
+                        bannerMessage = if (ffActive) {
+                            "تنظیمات اتصال فایرفاکس ذخیره شد — در حال اتصال مجدد..."
+                        } else {
+                            "تنظیمات اتصال فایرفاکس ذخیره و اعمال شد."
+                        },
                         bannerIsError = false,
                     )
                 }
-                kotlinx.coroutines.delay(300L)
-                refreshFirefoxInternal()
+                if (ffActive) {
+                    controller.reconnectActive()
+                } else {
+                    kotlinx.coroutines.delay(300L)
+                    refreshFirefoxInternal()
+                }
             }.onFailure { err ->
                 updateFirefox {
                     it.copy(
@@ -2638,8 +2703,9 @@ class DesktopStateHolder {
         apiRelayEch: String = flags.value.firefox.coreSettings.apiRelayEch,
         edge: String = flags.value.firefox.coreSettings.edge,
     ) {
-        val cur = flags.value.firefox.coreSettings
+        if (flags.value.firefox.isSavingSettings) return
         scope.launch(Dispatchers.IO) {
+            val cur = flags.value.firefox.coreSettings
             updateFirefox { it.copy(isSavingSettings = true) }
             firefoxClient.updateSettings(
                 transport = cur.transport,
@@ -2661,12 +2727,20 @@ class DesktopStateHolder {
                             apiRelayEch = apiRelayEch.trim().ifBlank { "on" },
                             edge = edge.trim(),
                         ),
-                        bannerMessage = "تنظیمات رله و آی‌پی تمیز ذخیره شد.",
+                        bannerMessage = if ((controller.tunnelState.value as? TunnelState.Connected)?.section == ActiveSectionEngine.FIREFOX_VPN) {
+                            "تنظیمات رله و آی‌پی تمیز ذخیره شد — در حال اتصال مجدد..."
+                        } else {
+                            "تنظیمات رله و آی‌پی تمیز ذخیره شد."
+                        },
                         bannerIsError = false,
                     )
                 }
-                kotlinx.coroutines.delay(300L)
-                refreshFirefoxInternal()
+                if ((controller.tunnelState.value as? TunnelState.Connected)?.section == ActiveSectionEngine.FIREFOX_VPN) {
+                    controller.reconnectActive()
+                } else {
+                    kotlinx.coroutines.delay(300L)
+                    refreshFirefoxInternal()
+                }
             }.onFailure { err ->
                 updateFirefox {
                     it.copy(
@@ -2713,32 +2787,57 @@ class DesktopStateHolder {
                 setBanner("پنل حساب موزیلا روی 127.0.0.1:10820 باز شد")
                 openExternal("http://127.0.0.1:10820/app/")
             } else {
-                setBanner("هسته firefox-vpn-core.exe در پوشه باینری‌ها پیدا نشد")
+                setBanner("هسته ${if (WindowsPrivilegeHelper.isWindows()) "firefox-vpn-core.exe" else "firefox-vpn-core"} در پوشه باینری‌ها پیدا نشد")
             }
         }
     }
 
+    private val protonStateGen = java.util.concurrent.atomic.AtomicLong(0L)
+    private var protonAsyncJob: Job? = null
+
     fun refreshProtonStatus() {
-        scope.launch {
+        val gen = protonStateGen.incrementAndGet()
+        protonAsyncJob?.cancel()
+        protonAsyncJob = scope.launch {
             val st = controller.getProtonAccountStatus()
             val srvs = if (st.loggedIn) {
                 controller.fetchProtonServers(store.stateFlow.value.appSettings.protonCountry).getOrDefault(emptyList())
             } else {
                 emptyList()
             }
-            flags.update { it.copy(protonStatus = st, protonServers = srvs) }
+            if (protonStateGen.get() == gen) {
+                flags.update { it.copy(protonStatus = st, protonServers = srvs) }
+            }
         }
     }
 
     fun loginProton(username: String, password: String, totp: String = "") {
         if (flags.value.isLoggingInProton) return
-        scope.launch {
+        val cleanUser = username.trim()
+        val cleanTotp = totp.trim()
+        if (cleanUser.isBlank() || password.isBlank()) {
+            flags.update { it.copy(protonLoginError = "Username and password are required.") }
+            return
+        }
+        if (cleanTotp.isNotEmpty() && (cleanTotp.length != 6 || !cleanTotp.all { it.isDigit() })) {
+            flags.update { it.copy(protonLoginError = "2FA code must be exactly 6 digits.") }
+            return
+        }
+        val gen = protonStateGen.incrementAndGet()
+        protonAsyncJob?.cancel()
+        protonAsyncJob = scope.launch {
             flags.update { it.copy(isLoggingInProton = true, protonLoginError = "") }
-            val res = controller.loginProtonAccount(username, password, totp)
+            val res = controller.loginProtonAccount(cleanUser, password, cleanTotp)
+            if (protonStateGen.get() != gen) {
+                flags.update { it.copy(isLoggingInProton = false) }
+                return@launch
+            }
             res.fold(
                 onSuccess = { st ->
                     val srvs = controller.fetchProtonServers(store.stateFlow.value.appSettings.protonCountry).getOrDefault(emptyList())
-                    flags.update { it.copy(isLoggingInProton = false, protonStatus = st, protonServers = srvs, protonLoginError = "") }
+                    if (protonStateGen.get() == gen) {
+                        flags.update { it.copy(isLoggingInProton = false, protonStatus = st, protonServers = srvs, protonLoginError = "") }
+                    }
                 },
                 onFailure = { err ->
                     flags.update { it.copy(isLoggingInProton = false, protonLoginError = err.message ?: "Login failed") }
@@ -2748,10 +2847,13 @@ class DesktopStateHolder {
     }
 
     fun logoutProton() {
+        protonStateGen.incrementAndGet()
+        protonAsyncJob?.cancel()
         scope.launch {
             controller.logoutProtonAccount()
             flags.update {
                 it.copy(
+                    isLoggingInProton = false,
                     protonStatus = ir.pnifox.core.model.ProtonAccountStatus(),
                     protonServers = emptyList(),
                     protonLoginError = "",
@@ -2761,12 +2863,16 @@ class DesktopStateHolder {
     }
 
     fun setProtonCountry(code: String) {
-        val cc = code.trim().uppercase().ifBlank { "NL" }
+        val cc = code.trim().uppercase().ifBlank { "AUTO" }
         store.updateAppSettings { it.copy(protonCountry = cc, protonServerName = "") }
         if (flags.value.protonStatus.loggedIn) {
-            scope.launch {
+            val gen = protonStateGen.incrementAndGet()
+            protonAsyncJob?.cancel()
+            protonAsyncJob = scope.launch {
                 val srvs = controller.fetchProtonServers(cc).getOrDefault(emptyList())
-                flags.update { it.copy(protonServers = srvs) }
+                if (protonStateGen.get() == gen) {
+                    flags.update { it.copy(protonServers = srvs) }
+                }
             }
         }
     }
@@ -2870,8 +2976,8 @@ class DesktopStateHolder {
                 connectedState.section != ActiveSectionEngine.DNS &&
                 connectedState.section != ActiveSectionEngine.GAMING
             ) {
-                connectedState.localSocksPort.takeIf { it > 0 }
-                    ?: store.stateFlow.value.aetherSettings.localSocksPort
+                connectedState.localSocksPort.takeIf { it in 1024..65535 }
+                    ?: store.stateFlow.value.aetherSettings.localSocksPort.takeIf { it in 1024..65535 }
             } else {
                 null
             }
@@ -2888,10 +2994,16 @@ class DesktopStateHolder {
                     }
                 },
                 onFailure = { err ->
+                    val rawMsg = err.message.orEmpty()
+                    val friendly = if (activeSocksPort == null) {
+                        "دانلود مستقیم ناموفق بود (${rawMsg.ifBlank { "Timeout / DNS فیلتر" }}). ابتدا یکی از تب‌های VPN (مثل Firefox VPN یا Aether) را وصل کنید و دوباره بزنید، یا فایل openvpn.zip را دستی ایمپورت کنید."
+                    } else {
+                        rawMsg.ifBlank { "Download failed via 127.0.0.1:$activeSocksPort. Retry or import openvpn.zip manually." }
+                    }
                     flags.update {
                         it.copy(
                             tunnelBearBusy = false,
-                            tunnelBearError = err.message ?: "Download failed. Try connecting to a VPN first or import openvpn.zip manually.",
+                            tunnelBearError = friendly,
                         )
                     }
                 },
@@ -2955,24 +3067,54 @@ class DesktopStateHolder {
     }
 
 
+    private var openRungProbeJob: Job? = null
+    private val openRungProbeGen = java.util.concurrent.atomic.AtomicLong(0L)
+
     fun setOpenRungCountry(code: String) {
-        store.updateAppSettings { it.copy(openRungCountry = code.trim().uppercase().ifBlank { "AUTO" }, openRungRelayId = "") }
+        val normalized = code.trim().uppercase().ifBlank { "AUTO" }
+        openRungProbeJob?.cancel()
+        openRungProbeGen.incrementAndGet()
+        flags.update { it.copy(isProbingOpenRung = false, openRungRelays = emptyList(), openRungProbeError = "") }
+        store.updateAppSettings { it.copy(openRungCountry = normalized, openRungRelayId = "") }
+        val cur = controller.tunnelState.value
+        if (cur is TunnelState.Connected && cur.section == ActiveSectionEngine.OPENRUNG) {
+            setBanner("OpenRung country updated to $normalized — reconnect to apply.")
+        }
     }
 
     fun setOpenRungRelayId(relayId: String) {
-        store.updateAppSettings { it.copy(openRungRelayId = relayId.trim()) }
+        val clean = ir.pnifox.core.vpn.ChainBridgeArgBuilder.sanitizeCliValue(relayId)
+        store.updateAppSettings { it.copy(openRungRelayId = clean) }
+        val cur = controller.tunnelState.value
+        if (cur is TunnelState.Connected && cur.section == ActiveSectionEngine.OPENRUNG) {
+            setBanner("OpenRung relay selection updated — reconnect to apply.")
+        }
     }
 
     fun setOpenRungTransportMode(mode: String) {
-        store.updateAppSettings { it.copy(openRungTransportMode = mode.trim().lowercase().ifBlank { "auto" }, openRungRelayId = "") }
+        val normalized = when (mode.trim().lowercase()) {
+            "reality", "direct" -> "direct"
+            "wss" -> "wss"
+            else -> "auto"
+        }
+        openRungProbeJob?.cancel()
+        openRungProbeGen.incrementAndGet()
+        flags.update { it.copy(isProbingOpenRung = false, openRungRelays = emptyList(), openRungProbeError = "") }
+        store.updateAppSettings { it.copy(openRungTransportMode = normalized, openRungRelayId = "") }
+        val cur = controller.tunnelState.value
+        if (cur is TunnelState.Connected && cur.section == ActiveSectionEngine.OPENRUNG) {
+            setBanner("OpenRung transport updated to $normalized — reconnect to apply.")
+        }
     }
 
     fun refreshOpenRungRelays() {
-        if (flags.value.isProbingOpenRung) return
+        openRungProbeJob?.cancel()
+        val gen = openRungProbeGen.incrementAndGet()
         val country = store.stateFlow.value.appSettings.openRungCountry
-        scope.launch {
+        openRungProbeJob = scope.launch {
             flags.update { it.copy(isProbingOpenRung = true, openRungProbeError = "") }
             val res = controller.fetchOpenRungRelays(country)
+            if (openRungProbeGen.get() != gen) return@launch
             flags.update { cur ->
                 res.fold(
                     onSuccess = { list -> cur.copy(isProbingOpenRung = false, openRungRelays = list, openRungProbeError = "") },

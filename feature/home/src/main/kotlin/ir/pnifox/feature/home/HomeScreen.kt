@@ -88,7 +88,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -109,7 +108,6 @@ import ir.pnifox.core.model.PsiphonChainMode
 import ir.pnifox.core.model.TunnelState
 import ir.pnifox.core.ui.CoreLogsModalSheet
 import ir.pnifox.core.ui.FoxConnectionMascot
-import ir.pnifox.core.ui.LiveActivityLogPanel
 import ir.pnifox.core.ui.LocalAppLanguage
 import ir.pnifox.core.network.ShareLinkParser
 import ir.pnifox.core.ui.PnifoxBadgePill
@@ -200,15 +198,11 @@ private fun HomeBeginnerGoalTile(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = if (selected) accent else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -356,8 +350,6 @@ fun HomeRoute(
                                     text = friendlyHeadline,
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             Spacer(Modifier.height(4.dp))
@@ -370,8 +362,6 @@ fun HomeRoute(
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
                             )
                             Spacer(Modifier.height(8.dp))
                             FlowRow(
@@ -394,8 +384,6 @@ fun HomeRoute(
                                             Text(
                                                 text = regionTitle,
                                                 style = MaterialTheme.typography.labelMedium,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
                                             )
                                             Icon(Icons.Rounded.KeyboardArrowDown, null, modifier = Modifier.size(16.dp))
                                         }
@@ -414,7 +402,7 @@ fun HomeRoute(
                                         ) {
                                             Icon(Icons.Rounded.Clear, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(14.dp))
                                             Spacer(Modifier.width(4.dp))
-                                            Text(tr("Clear IP", "حذف IP دستی"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(tr("Clear IP", "حذف IP دستی"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
                                         }
                                     }
                                 }
@@ -435,7 +423,7 @@ fun HomeRoute(
                                     ) {
                                         Icon(Icons.Rounded.Shield, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text(text = rulesBadge, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(text = rulesBadge, style = MaterialTheme.typography.labelMedium)
                                     }
                                 }
                                 var aetherCopied by remember { mutableStateOf(false) }
@@ -466,8 +454,6 @@ fun HomeRoute(
                                             text = if (aetherCopied) tr("Copied ✓", "کپی شد ✓") else tr("Share Link", "اشتراک لینک"),
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.primary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }
@@ -497,8 +483,6 @@ fun HomeRoute(
                                             text = if (aetherSaved) tr("Saved ✓", "ذخیره شد ✓") else tr("Save to Servers", "ذخیره در سرورها"),
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.secondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }
@@ -542,7 +526,6 @@ fun HomeRoute(
                                     Text(
                                         text = if (state.isRegisteringKeys) tr("Wait...", "صبر...") else tr("Create Key", "ساخت کلید"),
                                         style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
@@ -734,8 +717,6 @@ fun HomeRoute(
                                 text = tr("Exit Country", "انتخاب کشور خروجی"),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                             val aetherConn = state.tunnelState as? TunnelState.Connected
                             val liveExitIp = aetherConn?.exitIp.orEmpty()
@@ -747,8 +728,6 @@ fun HomeRoute(
                                         text = ir.pnifox.core.model.CountryFlagHelper.formatExitIpPlain(liveExitIp, liveExitLoc),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = PnifoxSpatialTokens.Success,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
@@ -758,8 +737,6 @@ fun HomeRoute(
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable { showRegionPicker = true }
@@ -810,7 +787,6 @@ fun HomeRoute(
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                         color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
@@ -834,7 +810,7 @@ fun HomeRoute(
                         Icon(Icons.Rounded.Tune, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = tr("Pro Tools, Logs & Manual Controls", "تنظیمات تخصصی، لاگ زنده و کنترل دستی"),
+                                text = tr("Pro Tools & Manual Controls", "تنظیمات تخصصی و کنترل دستی"),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -842,7 +818,14 @@ fun HomeRoute(
                                 if (isAkamaiStandalone) {
                                     add("Akamai CDN • Auto Edge")
                                 } else {
-                                    add("${state.aetherSettings.protocol.label} (${state.aetherSettings.masqueTransport.label})")
+                                    val usesMasque = state.aetherSettings.protocol == AetherProtocol.MASQUE ||
+                                        state.aetherSettings.protocol == AetherProtocol.MASQUE_IN_MASQUE ||
+                                        state.aetherSettings.protocol == AetherProtocol.WIREGUARD_OVER_MASQUE
+                                    if (usesMasque) {
+                                        add("${state.aetherSettings.protocol.label} (${state.aetherSettings.masqueTransport.label})")
+                                    } else {
+                                        add("${state.aetherSettings.protocol.label} (UDP)")
+                                    }
                                     if (state.aetherSettings.fragmentEnabled) add("Fragment")
                                     if (state.aetherSettings.sni.isNotBlank()) add("SNI: ${state.aetherSettings.sni.trim()}")
                                     if (state.aetherSettings.endpointIp.isNotBlank()) add(if (isFa) "IP دستی" else "Manual IP")
@@ -852,8 +835,6 @@ fun HomeRoute(
                                 text = advSummary,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Icon(
@@ -866,30 +847,7 @@ fun HomeRoute(
 
             if (showHomeAdvanced) {
                 // Live Inline Scan & Connection Progress Log Panel
-                item {
-                    LiveActivityLogPanel(
-                        tunnelState = state.tunnelState,
-                        section = ActiveSectionEngine.AETHER,
-                        logs = state.logs,
-                        onCopy = { clipboard.setText(AnnotatedString(viewModel.exportLogs())) },
-                        onExpandAll = { showLogsSheet = true },
-                        cardPadding = metrics.cardPadding,
-                    )
-                }
-
-                // Compact Preset & Protocol Guide Bar
-                item {
-                    ScenarioPresetsCard(
-                        selectedScenario = state.selectedScenario,
-                        cardPadding = metrics.cardPadding,
-                        onApplyScenario = { profile, connect ->
-                            viewModel.applyScenario(profile, connect, onNavigateSection)
-                        },
-                        onOpenProtocolGuide = { showProtocolGuide = true },
-                    )
-                }
-
-                // CORE ENGINE CONFIGURATION (Cleanly Separated: WARP vs Akamai)
+// CORE ENGINE CONFIGURATION (Cleanly Separated: WARP vs Akamai)
                 item {
                     val activeChain = when {
                         state.aetherSettings.torEnabled || state.appSettings.exitNode == ExitNode.TOR -> HomeExitChainOption.CHAIN_TOR
@@ -909,8 +867,6 @@ fun HomeRoute(
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                             PnifoxInfoPopupButton(
                                 title = tr("AETHER vs Akamai", "توضیحات پروتکل‌ها و Akamai"),
@@ -932,7 +888,7 @@ fun HomeRoute(
                                     viewModel.updateAether { it.copy(protocol = AetherProtocol.MASQUE, masqueTransport = MasqueTransport.HTTP3, noizeProfile = AetherNoizeProfile.FIREWALL, psiphonEnabled = true, psiphonMode = PsiphonChainMode.WARP_TO_PSIPHON, torEnabled = false) }
                                 },
                                 leadingIcon = { ir.pnifox.core.ui.AnimatedProtocolBrandLogo(ir.pnifox.core.ui.BrandLogoKind.MASQUE, size = 18.dp) },
-                                label = { Text(tr("Unblock", "رفع فیلتر"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text(tr("Unblock", "رفع فیلتر")) },
                                 modifier = Modifier.weight(1f),
                             )
                             FilterChip(
@@ -948,7 +904,7 @@ fun HomeRoute(
                                     }
                                 },
                                 leadingIcon = { ir.pnifox.core.ui.AnimatedProtocolBrandLogo(ir.pnifox.core.ui.BrandLogoKind.AKAMAI_CDN, size = 18.dp) },
-                                label = { Text(tr("Akamai / CDN", "اکامای / CDN"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text(tr("Akamai / CDN", "اکامای / CDN")) },
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -969,28 +925,27 @@ fun HomeRoute(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             Spacer(Modifier.height(8.dp))
+                            val isCdnScanning = state.isScanningAkamai || state.isScanningCdnEdges
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
                                     onClick = viewModel::deepScanAkamaiForModem,
-                                    enabled = !state.isFetchingEch,
+                                    enabled = !isCdnScanning,
                                     modifier = Modifier.weight(1.25f),
                                     shape = RoundedCornerShape(10.dp),
                                 ) {
                                     Text(
-                                        text = if (state.isFetchingEch) tr("Scanning TLS...", "در حال اسکن TLS...") else tr("Deep Modem Scan", "اسکن عمیق مودم/نت ملی"),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                        text = if (isCdnScanning) tr("Scanning TLS...", "در حال اسکن TLS...") else tr("Deep Modem Scan", "اسکن عمیق مودم/نت ملی"),
                                         style = MaterialTheme.typography.labelSmall,
                                     )
                                 }
                                 if (state.aetherSettings.psiphonCdnFrontingIps.isNotBlank()) {
                                     OutlinedButton(
                                         onClick = viewModel::testAndSortPsiphonCdnEdges,
-                                        enabled = !state.isFetchingEch,
+                                        enabled = !isCdnScanning,
                                         modifier = Modifier.weight(1f),
                                         shape = RoundedCornerShape(10.dp),
                                     ) {
-                                        Text(tr("Verify TLS", "تست TLS من"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                                        Text(tr("Verify TLS", "تست TLS من"), style = MaterialTheme.typography.labelSmall)
                                     }
                                 } else {
                                     OutlinedButton(
@@ -998,7 +953,7 @@ fun HomeRoute(
                                         modifier = Modifier.weight(1f),
                                         shape = RoundedCornerShape(10.dp),
                                     ) {
-                                        Text(tr("Full Scanner", "اسکنر کامل"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                                        Text(tr("Full Scanner", "اسکنر کامل"), style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
                             }
@@ -1086,16 +1041,18 @@ fun HomeRoute(
                                         options = MasqueTransport.entries,
                                         selectedItem = state.aetherSettings.masqueTransport,
                                         optionLabel = { it.label },
-                                        onSelect = { tr -> viewModel.updateAether { it.copy(masqueTransport = tr) } },
+                                        onSelect = { tr ->
+                                            viewModel.updateAether { it.copy(masqueTransport = tr) }
+                                        },
                                         optionIcon = { tr -> ir.pnifox.core.ui.AnimatedProtocolBrandLogo(ir.pnifox.core.ui.logoForTransport(tr), size = 18.dp) },
-                                        modifier = Modifier.weight(0.9f),
+                                        modifier = Modifier.weight(1f),
                                     )
                                 }
                             }
                             Spacer(Modifier.height(8.dp))
-                            Row(
+                            Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 PnifoxDropdownField(
                                     label = tr("Chain", "زنجیره"),
@@ -1131,16 +1088,19 @@ fun HomeRoute(
                                         }
                                         ir.pnifox.core.ui.AnimatedProtocolBrandLogo(kind, size = 18.dp)
                                     },
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
                                 if (activeChain == HomeExitChainOption.CHAIN_PSIPHON || activeChain == HomeExitChainOption.REVERSE_PSIPHON) {
                                     OutlinedButton(
                                         onClick = { showRegionPicker = true },
                                         shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth(),
                                     ) {
                                         PnifoxCountryFlag(locationOrCode = activeRegion.code, width = 20.dp, height = 14.dp)
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(if (isFa) activeRegion.nameFa else activeRegion.code, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            if (isFa) "کشور خروجی سایفون: ${activeRegion.nameFa}" else "Psiphon Exit Region: ${activeRegion.nameEn}",
+                                        )
                                     }
                                 }
                             }
@@ -1184,10 +1144,9 @@ fun HomeRoute(
                                 )
                             }
                             Spacer(Modifier.height(8.dp))
-                            Row(
+                            Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 PnifoxDropdownField(
                                     label = tr("Key", "نوع کلید"),
@@ -1196,21 +1155,20 @@ fun HomeRoute(
                                     selectedItem = state.selectedKeyTarget,
                                     optionLabel = { it.label },
                                     onSelect = viewModel::selectKeyTarget,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
                                 Button(
                                     onClick = viewModel::generateAetherKeys,
                                     enabled = !state.isRegisteringKeys,
                                     shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Icon(Icons.Rounded.Key, null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
+                                    Spacer(Modifier.width(6.dp))
                                     Text(
                                         if (state.isRegisteringKeys) tr("Working...", "در حال ساخت...")
-                                        else tr("Generate", "ساخت کلید"),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.labelSmall,
+                                        else tr("Generate Key", "ساخت کلید"),
+                                        style = MaterialTheme.typography.labelMedium,
                                     )
                                 }
                             }
@@ -1225,8 +1183,6 @@ fun HomeRoute(
                                 Spacer(Modifier.width(6.dp))
                                 Text(
                                     tr("Reset WARP / MASQUE Key", "ریست کلید WARP / MASQUE"),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.labelSmall,
                                 )
                             }
@@ -1371,7 +1327,7 @@ fun HomeRoute(
                                             epPortDraft = digits
                                             digits.toIntOrNull()?.coerceIn(1, 65535)?.let { p -> viewModel.updateAether { it.copy(endpointPort = p) } }
                                         },
-                                        label = { Text(tr("Port", "پورت"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        label = { Text(tr("Port", "پورت")) },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         singleLine = true,
                                         modifier = Modifier.weight(1f),
@@ -1392,8 +1348,6 @@ fun HomeRoute(
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
                                 Icon(if (expandStep3Advanced) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
@@ -1415,7 +1369,10 @@ fun HomeRoute(
                                     )
                                     OutlinedTextField(
                                         value = state.aetherSettings.sni,
-                                        onValueChange = { v -> viewModel.updateAether { it.copy(sni = v) } },
+                                        onValueChange = { v ->
+                                            val clean = v.replace(Regex("[\\r\\n\\t ]+"), "").take(253)
+                                            viewModel.updateAether { it.copy(sni = clean) }
+                                        },
                                         label = { Text("MASQUE SNI (--masque-sni)") },
                                         placeholder = { Text(tr("Blank = default (or Auto-Test)", "خالی = پیش‌فرض (یا تست خودکار)")) },
                                         trailingIcon = if (state.aetherSettings.sni.isNotBlank()) {
@@ -1429,6 +1386,8 @@ fun HomeRoute(
                                         modifier = Modifier.fillMaxWidth(),
                                         textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                                     )
+                                    val isMasqueH2 = state.aetherSettings.masqueTransport == MasqueTransport.HTTP2
+                                    val transportTag = if (isMasqueH2) "HTTP/2" else "HTTP/3"
                                     OutlinedButton(
                                         onClick = viewModel::scanBestMasqueSnis,
                                         enabled = !sniScanning,
@@ -1438,21 +1397,45 @@ fun HomeRoute(
                                         if (sniScanning) {
                                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                                             Spacer(Modifier.width(8.dp))
-                                            Text(tr("Testing MASQUE SNIs...", "در حال تست SNIها..."), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(tr("Live-testing SNIs on $transportTag...", "در حال تست زنده SNI روی $transportTag..."))
                                         } else {
                                             Icon(Icons.Rounded.Radar, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(8.dp))
-                                            Text(tr("Auto-Test Best MASQUE SNI", "تست خودکار بهترین SNI"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(tr("Auto-Test Live SNI ($transportTag)", "تست زنده بهترین SNI روی $transportTag"))
+                                        }
+                                    }
+                                    if (sniResults.isEmpty()) {
+                                        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                                        FlowRow(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            ir.pnifox.core.vpn.MasqueSniScanner.quickSniSuggestions.forEach { presetSni ->
+                                                FilterChip(
+                                                    selected = state.aetherSettings.sni.equals(presetSni, ignoreCase = true),
+                                                    onClick = { viewModel.updateAether { it.copy(sni = presetSni) } },
+                                                    label = { Text(presetSni, style = MaterialTheme.typography.labelSmall) },
+                                                )
+                                            }
                                         }
                                     }
                                     if (sniStatusMsg != null) {
                                         val isBlocked = sniStatusMsg == "BLOCKED"
                                         Text(
                                             text = if (isBlocked) {
-                                                tr(
-                                                    "No clean IPv4 SNI responded — try Fragment or leave SNI blank.",
-                                                    "هیچ SNI بازی روی IPv4 جواب نداد — تکه‌سازی TLS را بزنید یا SNI را خالی بگذارید.",
-                                                )
+                                                val isH3 = state.aetherSettings.masqueTransport != ir.pnifox.core.model.MasqueTransport.HTTP2
+                                                if (isH3) {
+                                                    tr(
+                                                        "No clean H3 (QUIC) SNI responded — try HTTP/2 (TCP) or leave SNI blank.",
+                                                        "هیچ SNI بازی روی H3 (QUIC) جواب نداد — HTTP/2 (TCP) را امتحان کنید یا SNI را خالی بگذارید.",
+                                                    )
+                                                } else {
+                                                    tr(
+                                                        "No clean H2 (TCP) SNI responded — try Fragment or leave SNI blank.",
+                                                        "هیچ SNI بازی روی H2 (TCP) جواب نداد — تکه‌سازی TLS را بزنید یا SNI را خالی بگذارید.",
+                                                    )
+                                                }
                                             } else {
                                                 tr("Best SNI applied: $sniStatusMsg", "بهترین SNI اعمال شد: $sniStatusMsg")
                                             },
@@ -1467,12 +1450,14 @@ fun HomeRoute(
                                                     selected = state.aetherSettings.sni.equals(item.sni, ignoreCase = true),
                                                     onClick = { viewModel.updateAether { it.copy(sni = item.sni) } },
                                                     label = {
+                                                        val protoTag = if (item.transport == ir.pnifox.core.vpn.MasqueProbeTransport.HTTP3) "H3" else "H2"
                                                         val tag = when {
-                                                            item.reachable -> "${item.sni} ✓ ${item.latencyMs}ms"
+                                                            item.reachable -> "${item.sni} ✓ $protoTag ${item.latencyMs}ms"
+                                                            item.connectStatusCode != null -> "${item.sni} ✕ CONNECT ${item.connectStatusCode}"
                                                             item.tlsOnlyReachable -> "${item.sni} ⚠ فقط TLS"
                                                             else -> "${item.sni} ✕"
                                                         }
-                                                        Text(tag, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                        Text(tag, style = MaterialTheme.typography.labelSmall)
                                                     },
                                                 )
                                             }
@@ -1487,7 +1472,10 @@ fun HomeRoute(
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             OutlinedTextField(
                                                 value = state.aetherSettings.fragmentSizeBytes,
-                                                onValueChange = { v -> viewModel.updateAether { it.copy(fragmentSizeBytes = v) } },
+                                                onValueChange = { v ->
+                                                    val filtered = v.filter { it.isDigit() || it == '-' }.take(7)
+                                                    viewModel.updateAether { it.copy(fragmentSizeBytes = filtered) }
+                                                },
                                                 label = { Text("Size (8-16)") },
                                                 singleLine = true,
                                                 modifier = Modifier.weight(1f),
@@ -1495,7 +1483,10 @@ fun HomeRoute(
                                             )
                                             OutlinedTextField(
                                                 value = state.aetherSettings.fragmentDelayMs,
-                                                onValueChange = { v -> viewModel.updateAether { it.copy(fragmentDelayMs = v) } },
+                                                onValueChange = { v ->
+                                                    val filtered = v.filter { it.isDigit() || it == '-' }.take(7)
+                                                    viewModel.updateAether { it.copy(fragmentDelayMs = filtered) }
+                                                },
                                                 label = { Text("Delay ms") },
                                                 singleLine = true,
                                                 modifier = Modifier.weight(1f),
@@ -1538,7 +1529,7 @@ fun HomeRoute(
                                                 enabled = !state.isFetchingEch,
                                                 shape = RoundedCornerShape(10.dp),
                                             ) {
-                                                Text(if (state.isFetchingEch) tr("Fetching...", "دریافت...") else tr("Fetch ECH", "دریافت ECH"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(if (state.isFetchingEch) tr("Fetching...", "دریافت...") else tr("Fetch ECH", "دریافت ECH"))
                                             }
                                             if (state.aetherSettings.echBase64Override.isNotBlank()) {
                                                 PnifoxBadgePill(
@@ -1654,15 +1645,11 @@ private fun AetherTopBar(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = tr("Smart Unblock", "ضدتحریم هوشمند"),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.secondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
         Surface(
@@ -1674,7 +1661,7 @@ private fun AetherTopBar(
             Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Telegram", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
-                Text(tr("TG", "تلگرام"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tr("TG", "تلگرام"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
             }
         }
         Surface(

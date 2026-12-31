@@ -22,10 +22,10 @@ object AndroidInAppUpdater {
         val uri = runCatching { Uri.parse(raw.trim()) }.getOrNull() ?: return false
         if (!"https".equals(uri.scheme, ignoreCase = true)) return false
         val host = uri.host?.lowercase() ?: return false
-        return host == "github.com" ||
+        val path = uri.path.orEmpty().lowercase()
+        return (host == "github.com" && path.startsWith("/hiddenpni-maker/pnifox/")) ||
             host == "objects.githubusercontent.com" ||
-            host == "release-assets.githubusercontent.com" ||
-            host.endsWith(".githubusercontent.com")
+            host == "release-assets.githubusercontent.com"
     }
 
     fun openUpdateInBrowser(
@@ -56,8 +56,11 @@ object AndroidInAppUpdater {
             if (updatesDir.exists() && updatesDir.isDirectory) {
                 updatesDir.listFiles()?.forEach { f ->
                     if (!f.isFile) return@forEach
+                    val now = System.currentTimeMillis()
+                    val hasVersion = Regex("\\d+\\.\\d+\\.\\d+").containsMatchIn(f.name)
+                    val maxAgeMs = if (hasVersion) 7L * 86_400_000L else 86_400_000L
                     val shouldDelete = VersionComparator.isStaleCachedInstaller(f.name, currentVersionName) ||
-                        f.lastModified() < System.currentTimeMillis() - 7L * 86_400_000L
+                        f.lastModified() < now - maxAgeMs
                     if (shouldDelete) {
                         val len = f.length()
                         if (f.delete()) reclaimedBytes += len

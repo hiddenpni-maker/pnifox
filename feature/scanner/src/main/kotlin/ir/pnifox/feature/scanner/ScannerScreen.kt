@@ -52,7 +52,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -133,7 +132,7 @@ fun ScannerRoute(
                     ) {
                         Icon(Icons.Rounded.Clear, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(tr("Clear Applied IPs", "پاک کردن IPهای اعمال‌شده"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(tr("Clear Applied IPs", "پاک کردن IPهای اعمال‌شده"))
                     }
                 }
             }
@@ -150,7 +149,7 @@ fun ScannerRoute(
                             OutlinedTextField(
                                 value = state.portText,
                                 onValueChange = viewModel::setPort,
-                                label = { Text(tr("Port", "پورت"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text(tr("Port", "پورت")) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1f),
@@ -160,7 +159,7 @@ fun ScannerRoute(
                         OutlinedTextField(
                             value = state.candidateCountText,
                             onValueChange = viewModel::setCandidateCountText,
-                            label = { Text(tr("Samples", "تعداد"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            label = { Text(tr("Samples", "تعداد")) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f),
@@ -223,13 +222,13 @@ fun ScannerRoute(
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (state.provider == ScanProvider.AKAMAI) {
                                 OutlinedButton(onClick = { viewModel.applyIpsToPsiphonCdn(topHealthy, state.provider) }) {
-                                    Text(tr("Apply Top ${topHealthy.size} to Akamai", "اعمال ${topHealthy.size} IP به اکامای"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(tr("Apply Top ${topHealthy.size} to Akamai", "اعمال ${topHealthy.size} IP به اکامای"), style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                             OutlinedButton(onClick = {
                                 clipboard.setText(AnnotatedString(topHealthy.joinToString("\n")))
                             }) {
-                                Text(tr("Copy TXT", "کپی TXT"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(tr("Copy TXT", "کپی TXT"), style = MaterialTheme.typography.labelSmall)
                             }
                             OutlinedButton(onClick = {
                                 val csv = buildString {
@@ -240,7 +239,7 @@ fun ScannerRoute(
                                 }
                                 clipboard.setText(AnnotatedString(csv))
                             }) {
-                                Text(tr("Copy CSV", "کپی CSV"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(tr("Copy CSV", "کپی CSV"), style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
@@ -274,7 +273,7 @@ fun ScannerRoute(
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.Sort, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (isFa) state.sortBy.labelFa else state.sortBy.labelEn, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (isFa) state.sortBy.labelFa else state.sortBy.labelEn)
                         }
                         DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
                             ScanSortBy.entries.forEach { s ->
@@ -296,8 +295,6 @@ fun ScannerRoute(
                             Text(
                                 text = tr("Clear Old IPs", "حذف آی‌پی‌های قبلی"),
                                 color = MaterialTheme.colorScheme.error,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             )
                         }
@@ -311,7 +308,7 @@ fun ScannerRoute(
                         FilterChip(
                             selected = state.categoryFilter == cat,
                             onClick = { viewModel.selectCategoryFilter(cat) },
-                            label = { Text(if (isFa) cat.labelFa else cat.labelEn, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            label = { Text(if (isFa) cat.labelFa else cat.labelEn) },
                         )
                     }
                 }
@@ -349,7 +346,7 @@ fun ScannerRoute(
                                 "${row.ip}:${row.port}"
                             }
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(formattedEndpoint, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(formattedEndpoint, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 val details = buildString {
                                     append("Ping ${row.latencyMs}ms (min ${row.minLatencyMs}) · Jitter ${row.jitterMs}ms · Loss ${row.packetLossPct}%")
                                     row.tlsHandshakeMs?.let { append(" · TLS ${it}ms") }
@@ -362,7 +359,7 @@ fun ScannerRoute(
                         Spacer(Modifier.height(8.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             OutlinedButton(onClick = { viewModel.applyToAether(row) }) {
-                                Text(tr("Use in Unblock", "اعمال به رفع فیلتر"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(tr("Use in Unblock", "اعمال به رفع فیلتر"), style = MaterialTheme.typography.labelSmall)
                             }
                             if (row.provider == ScanProvider.AKAMAI) {
                                 OutlinedButton(onClick = { viewModel.applyIpsToPsiphonCdn(listOf(row.ip), row.provider) }) {

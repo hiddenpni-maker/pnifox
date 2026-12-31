@@ -73,6 +73,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -108,7 +109,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -133,12 +136,15 @@ import ir.pnifox.core.model.ActiveSectionEngine
 import ir.pnifox.core.model.AppLanguage
 import ir.pnifox.core.model.AppSettings
 import ir.pnifox.core.model.AppUpdateInfo
+import ir.pnifox.core.model.LogEntry
+import ir.pnifox.core.vpn.LogRingBuffer
 import ir.pnifox.core.model.TunnelState
 import ir.pnifox.core.model.UpdateCheckState
 import ir.pnifox.core.model.UpdateDownloadState
 import ir.pnifox.core.network.AppUpdateChecker
 import ir.pnifox.core.network.ConfigBackupCodec
 import ir.pnifox.core.network.ShareLinkParser
+import ir.pnifox.core.ui.FullScreenLogsScreen
 import ir.pnifox.core.ui.LocalPnifoxDarkMode
 import ir.pnifox.core.ui.LocalTouchExplorationEnabled
 import ir.pnifox.core.ui.PnifoxRadius
@@ -176,10 +182,11 @@ private enum class BottomTab(
     val labelFa: String,
     val icon: ImageVector,
 ) {
-    HUB("hub", "Unblock", "رفع فیلتر", Icons.Rounded.Bolt),
+    HUB("hub", "Connect", "اتصال", Icons.Rounded.Bolt),
     SERVERS("servers", "Servers", "سرورها", Icons.Rounded.Storage),
     DNS("dns", "DNS", "DNS", Icons.Rounded.Dns),
     STATS("stats", "Stats", "آمار", Icons.Rounded.BarChart),
+    LOGS("logs", "Logs", "لاگ‌ها", Icons.Rounded.Terminal),
     SETTINGS("settings", "Settings", "تنظیمات", Icons.Rounded.Settings),
 }
 
@@ -204,6 +211,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var preferencesRepo: PreferencesRepository
     @Inject lateinit var dataRepo: PnifoxDataRepository
     @Inject lateinit var vpnController: VpnController
+    @Inject lateinit var logRingBuffer: LogRingBuffer
 
     private var updateDownloadJob: Job? = null
     private var qsTileJumpNonce by mutableIntStateOf(0)
@@ -243,11 +251,16 @@ class MainActivity : ComponentActivity() {
                     .getOrDefault(BuildConfig.VERSION_NAME)
             }
 
+            val updateChecker = remember { AppUpdateChecker() }
             LaunchedEffect(loadedSettings?.autoCheckUpdates) {
                 if (loadedSettings?.autoCheckUpdates == true) {
-                    val state = AppUpdateChecker().checkLatestRelease(
+                    val activeSocksPort = (vpnController.tunnelState.value as? TunnelState.Connected)
+                        ?.localSocksPort
+                        ?.takeIf { it > 0 }
+                    val state = updateChecker.checkLatestRelease(
                         currentVersionName = installedVersion,
                         supportedAbis = Build.SUPPORTED_ABIS.toList(),
+                        socksPort = activeSocksPort,
                     )
                     if (state is UpdateCheckState.UpdateAvailable &&
                         state.info.latestTag != loadedSettings?.lastDismissedUpdateTag
@@ -258,7 +271,12 @@ class MainActivity : ComponentActivity() {
             }
 
             val startInAppUpdate: (AppUpdateInfo) -> Unit = { upd ->
-                AndroidInAppUpdater.openUpdateInBrowser(this@MainActivity, upd)
+                val opened = AndroidInAppUpdater.openUpdateInBrowser(this@MainActivity, upd)
+                dlState = if (opened) {
+                    UpdateDownloadState.Idle
+                } else {
+                    UpdateDownloadState.Error("No browser found to open update link")
+                }
             }
 
             PnifoxTheme(
@@ -270,6 +288,7 @@ class MainActivity : ComponentActivity() {
                 val view = LocalView.current
                 val touchExploration = LocalTouchExplorationEnabled.current
                 val currentTunnelState by vpnController.tunnelState.collectAsStateWithLifecycle()
+                val allLogs by logRingBuffer.logsFlow.collectAsStateWithLifecycle()
                 val isFaLang = appSettings.language == AppLanguage.PERSIAN
                 val announceKey = when (val st = currentTunnelState) {
                     TunnelState.Disconnected -> "disconnected"
@@ -327,6 +346,10 @@ class MainActivity : ComponentActivity() {
                     onNotifTargetConsumed = { notifTargetSection = null },
                     availableUpdate = availableUpdate,
                     dlState = dlState,
+                    allLogs = allLogs,
+                    tunnelState = currentTunnelState,
+                    onExportLogs = { logRingBuffer.exportPlainText() },
+                    onClearLogs = { logRingBuffer.clear() },
                     onOpenTelegram = { openTelegramAndMarkJoined(appSettings.telegramUrl) },
                     onStartOrInstallUpdate = { upd -> startInAppUpdate(upd) },
                     onOpenUpdateDetails = { showChangelogDialog = true },
@@ -391,7 +414,7 @@ class MainActivity : ComponentActivity() {
                         },
                         confirmButton = {
                             Button(onClick = { showChangelogDialog = false; startInAppUpdate(upd) }) {
-                                Text(tr("Update Now", "دانلود و نصب"))
+                                Text(tr("Download in Browser", "دانلود در مرورگر"))
                             }
                         },
                         dismissButton = {
@@ -536,6 +559,10 @@ private fun PnifoxRootScreen(
     onNotifTargetConsumed: () -> Unit,
     availableUpdate: AppUpdateInfo?,
     dlState: UpdateDownloadState,
+    allLogs: List<LogEntry>,
+    tunnelState: TunnelState,
+    onExportLogs: () -> String,
+    onClearLogs: () -> Unit,
     onOpenTelegram: () -> Unit,
     onStartOrInstallUpdate: (AppUpdateInfo) -> Unit,
     onOpenUpdateDetails: () -> Unit,
@@ -714,6 +741,13 @@ private fun PnifoxRootScreen(
                     )
                     NavigationDrawerItem(
                             colors = drawerItemColors,
+                        icon = { Icon(Icons.Rounded.Terminal, null, modifier = Modifier.size(20.dp)) },
+                        label = { Text(tr("Connection Logs", "لاگ‌های اتصال")) },
+                        selected = !showScanner && tabs.getOrNull(pagerState.currentPage) == BottomTab.LOGS,
+                        onClick = { navigateToTab(BottomTab.LOGS) },
+                    )
+                    NavigationDrawerItem(
+                            colors = drawerItemColors,
                         icon = { Icon(Icons.Rounded.Settings, null, modifier = Modifier.size(20.dp)) },
                         label = { Text(tr("Settings", "تنظیمات")) },
                         selected = !showScanner && tabs.getOrNull(pagerState.currentPage) == BottomTab.SETTINGS,
@@ -849,9 +883,9 @@ private fun PnifoxRootScreen(
                                             )
                                             Text(
                                                 lbl,
-                                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                                maxLines = 1,
                                                 softWrap = false,
-                                                fontSize = 11.sp,
+                                                fontSize = 11.5.sp,
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                                 color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
@@ -904,6 +938,15 @@ private fun PnifoxRootScreen(
                     )
                     BottomTab.DNS -> DnsRoute(onNavigateScanner = { showScanner = true })
                     BottomTab.STATS -> StatsRoute()
+                    BottomTab.LOGS -> {
+                        val logsClipboard = LocalClipboardManager.current
+                        FullScreenLogsScreen(
+                            logs = allLogs,
+                            tunnelState = tunnelState,
+                            onCopy = { logsClipboard.setText(AnnotatedString(onExportLogs())) },
+                            onClear = onClearLogs,
+                        )
+                    }
                     BottomTab.SETTINGS -> SettingsRoute(onBack = { navigateToTab(BottomTab.HUB) })
                 }
             }
@@ -931,8 +974,6 @@ private fun PnifoxRootScreen(
                             text = tr("Cloudflare IP Scanner", "اسکنر آی‌پی کلودفلر"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f).padding(end = 8.dp),
                         )
                         IconButton(onClick = { showScanner = false }) {
@@ -1059,11 +1100,10 @@ private fun TelegramGlassBottomBar(
                         Text(
                             text = label,
                             color = contentColor,
-                            fontSize = 10.sp,
+                            fontSize = 9.5.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             maxLines = 1,
                             softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -1091,7 +1131,7 @@ private fun TelegramCompactUpdateDock(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .heightIn(min = 44.dp)
             .background(bgBrush)
             .clickable(enabled = dlState !is UpdateDownloadState.Downloading) { onPrimaryClick() },
     ) {
@@ -1140,8 +1180,7 @@ private fun TelegramCompactUpdateDock(
                         color = Color.White,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                     Spacer(Modifier.size(28.dp))
                 }
@@ -1152,9 +1191,7 @@ private fun TelegramCompactUpdateDock(
                         color = Color.White,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                     Icon(
                         imageVector = Icons.Rounded.Close,
@@ -1169,9 +1206,7 @@ private fun TelegramCompactUpdateDock(
                         color = Color.White,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).padding(vertical = 4.dp),
                     )
                     Icon(
                         imageVector = Icons.Rounded.Close,
@@ -1195,9 +1230,7 @@ private fun TelegramCompactUpdateDock(
                         color = Color.White,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                     Icon(
                         imageVector = Icons.Rounded.Close,

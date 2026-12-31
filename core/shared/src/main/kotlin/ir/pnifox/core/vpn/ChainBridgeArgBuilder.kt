@@ -15,7 +15,7 @@ import ir.pnifox.core.network.ShareLinkParser
  */
 object ChainBridgeArgBuilder {
 
-    private fun sanitizeCliValue(raw: String): String {
+    fun sanitizeCliValue(raw: String): String {
         val v = raw.trim()
         if (v.isEmpty() || v.startsWith('-')) return ""
         if (v.any { it.isWhitespace() || it.code < 0x20 || it.code == 0x7F }) return ""
@@ -62,7 +62,17 @@ object ChainBridgeArgBuilder {
         val cleanIp = payload.endpointIp.trim()
         val endpoint = if (cleanIp.isNotBlank()) {
             val port = payload.endpointPort.coerceIn(1, 65535)
-            if (cleanIp.contains(':') && !cleanIp.startsWith('[')) "[$cleanIp]:$port" else "$cleanIp:$port"
+            val colonCount = cleanIp.count { it == ':' }
+            when {
+                cleanIp.startsWith('[') && cleanIp.contains("]:") -> cleanIp
+                cleanIp.startsWith('[') && cleanIp.endsWith(']') -> "$cleanIp:$port"
+                colonCount >= 2 -> "[$cleanIp]:$port"
+                colonCount == 1 -> {
+                    val parsedPort = cleanIp.substringAfter(':').toIntOrNull()
+                    if (parsedPort != null && parsedPort in 1..65535) cleanIp else "${cleanIp.substringBefore(':')}:$port"
+                }
+                else -> "$cleanIp:$port"
+            }
         } else {
             ""
         }
@@ -162,6 +172,41 @@ object ChainBridgeArgBuilder {
         }
     }
 
+    private val ISO2_COUNTRY_REGEX = Regex("^[A-Z]{2}$")
+
+    fun isSafeOpenRungBrokerUrl(raw: String): Boolean {
+        val clean = sanitizeCliValue(raw)
+        if (clean.isEmpty() || !clean.startsWith("https://", ignoreCase = true)) return false
+        return runCatching {
+            val uri = java.net.URI(clean)
+            if (!uri.scheme.equals("https", ignoreCase = true)) return@runCatching false
+            val host = uri.host?.trim()?.lowercase().orEmpty()
+            if (host.isEmpty() || host == "localhost" || host.endsWith(".local") || host.endsWith(".internal")) {
+                return@runCatching false
+            }
+            val bare = host.removePrefix("[").removeSuffix("]")
+            if (bare == "::1" || bare == "::" || bare == "0.0.0.0" ||
+                bare.startsWith("127.") || bare.startsWith("10.") ||
+                bare.startsWith("169.254.") || bare.startsWith("192.168.") ||
+                bare.startsWith("fe80:") || bare.startsWith("fc") || bare.startsWith("fd")
+            ) {
+                return@runCatching false
+            }
+            val parts = bare.split('.')
+            if (parts.size == 4 && parts.all { it.toIntOrNull() in 0..255 }) {
+                val p0 = parts[0].toInt()
+                val p1 = parts[1].toInt()
+                if (p0 == 172 && p1 in 16..31) return@runCatching false
+                if (p0 == 100 && p1 in 64..127) return@runCatching false
+                if (p0 == 0) return@runCatching false
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun sanitizePathArg(raw: String): String =
+        raw.replace(Regex("[\u0000-\u001F\u007F]"), "").trim()
+
     fun buildOpenRungBridgeArgs(
         binPath: String,
         stateDir: String,
@@ -169,31 +214,33 @@ object ChainBridgeArgBuilder {
         socksPort: Int,
         settings: ChainBridgeSettings,
     ): List<String> {
-        val safeSocksPort = socksPort.coerceIn(1, 65535)
+        val safeSocksPort = if (socksPort in 1024..65535) socksPort else 10822
+        val safeStateDir = sanitizePathArg(stateDir)
+        val safeXrayPath = sanitizePathArg(xrayConfigPath)
         if (!settings.openRungManualMode) {
             return listOf(
                 binPath, "connect",
-                "--state-dir=$stateDir",
-                "--xray-config=$xrayConfigPath",
-                "--socks-port", safeSocksPort.toString(),
-                "--mode", "auto",
+                "--state-dir=$safeStateDir",
+                "--xray-config=$safeXrayPath",
+                "--socks-port=$safeSocksPort",
+                "--mode=auto",
             )
         }
 
         val mode = when (settings.openRungMode.trim().lowercase()) {
-            "direct" -> "direct"
+            "direct", "reality" -> "direct"
             "wss" -> "wss"
             else -> "auto"
         }
         return buildList {
             add(binPath)
             add("connect")
-            add("--state-dir=$stateDir")
-            add("--xray-config=$xrayConfigPath")
-            add("--socks-port"); add(safeSocksPort.toString())
-            add("--mode"); add(mode)
+            add("--state-dir=$safeStateDir")
+            add("--xray-config=$safeXrayPath")
+            add("--socks-port=$safeSocksPort")
+            add("--mode=$mode")
             val cc = sanitizeCliValue(settings.openRungCountry).uppercase()
-            if (cc.isNotEmpty() && cc != "AUTO") {
+            if (cc.isNotEmpty() && cc != "AUTO" && ISO2_COUNTRY_REGEX.matches(cc)) {
                 add("--country=$cc")
             }
             val rid = sanitizeCliValue(settings.openRungRelayId)
@@ -201,7 +248,7 @@ object ChainBridgeArgBuilder {
                 add("--relay-id=$rid")
             }
             val broker = sanitizeCliValue(settings.openRungBrokerUrl)
-            if (broker.isNotEmpty()) {
+            if (broker.isNotEmpty() && isSafeOpenRungBrokerUrl(broker)) {
                 add("--broker=$broker")
             }
         }

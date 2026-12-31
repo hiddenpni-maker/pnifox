@@ -110,9 +110,10 @@ fun YaldaSnowfallOverlay(
         }
     }
 
+    val lifecycleStarted = rememberIsLifecycleStarted()
     var elapsedSec by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(shouldRender) {
-        if (!shouldRender) return@LaunchedEffect
+    LaunchedEffect(shouldRender, lifecycleStarted) {
+        if (!shouldRender || !lifecycleStarted) return@LaunchedEffect
         var lastNanos = 0L
         while (true) {
             withFrameNanos { frameNanos ->

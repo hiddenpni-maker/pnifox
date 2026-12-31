@@ -39,13 +39,22 @@ function Download-IfMissing([string]$Url, [string]$Dest, [string]$ExpectedSha256
 
 Write-Host "[1/6] Fetching CluvexStudio/Aether Windows x86_64 (aether.exe, psiphon-tunnel-core.exe, lyrebird.exe)..."
 $aetherTag = "v2.5.0"
+$aetherUrl = ""
+$aetherSha256 = ""
 try {
     $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/CluvexStudio/Aether/releases/latest' -Headers $ghHeaders
     if ($rel.tag_name) { $aetherTag = $rel.tag_name }
+    $aAsset = $rel.assets | Where-Object { $_.name -eq "aether-windows-x86_64.zip" } | Select-Object -First 1
+    if ($aAsset) {
+        $aetherUrl = $aAsset.browser_download_url
+        if ($aAsset.digest) { $aetherSha256 = [string]$aAsset.digest }
+    }
 } catch {}
+if (-not $aetherUrl) { $aetherUrl = "https://github.com/CluvexStudio/Aether/releases/download/$aetherTag/aether-windows-x86_64.zip" }
 $aetherZip = Join-Path $TmpDir "aether-windows-$aetherTag.zip"
-Download-IfMissing "https://github.com/CluvexStudio/Aether/releases/download/$aetherTag/aether-windows-x86_64.zip" $aetherZip
+Download-IfMissing $aetherUrl $aetherZip $aetherSha256
 $aetherExt = Join-Path $TmpDir "aether_ext"
+if (Test-Path $aetherExt) { Remove-Item $aetherExt -Recurse -Force }
 Expand-Archive -Path $aetherZip -DestinationPath $aetherExt -Force
 Copy-Item (Join-Path $aetherExt "aether.exe") (Join-Path $OutDir "aether.exe") -Force
 if (Test-Path (Join-Path $aetherExt "pt\psiphon-tunnel-core.exe")) {
@@ -200,6 +209,8 @@ if (Test-Path $openRungDir) {
     $env:CGO_ENABLED = "0"
     $env:GOOS = "windows"
     $env:GOARCH = "amd64"
+    & $goBin mod verify
+    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "openrung-bridge go mod verify failed" }
     & $goBin test ./...
     if ($LASTEXITCODE -ne 0) { Pop-Location; throw "openrung-bridge Go tests failed" }
     & $goBin build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o (Join-Path $OutDir "openrung-bridge.exe") ./cmd/openrung-bridge

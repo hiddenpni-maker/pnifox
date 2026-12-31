@@ -40,7 +40,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ir.pnifox.core.model.ActiveSectionEngine
 import ir.pnifox.core.model.TunnelState
@@ -237,7 +236,7 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                                     ) {
                                         Icon(Icons.Rounded.SwapHoriz, null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text(dtr("Next Exit", "خروجی بعدی"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(dtr("Next Exit", "خروجی بعدی"))
                                     }
                                 } else {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -419,7 +418,7 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                         FilterChip(
                             selected = app.pnifoxCoreCleanExitEngine.equals(engineCode, ignoreCase = true),
                             onClick = { holder.updateApp { it.copy(pnifoxCoreCleanExitEngine = engineCode) } },
-                            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            label = { Text(label) },
                         )
                     }
                 }
@@ -505,7 +504,7 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                                     height = 14.dp,
                                 )
                             },
-                            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            label = { Text(label) },
                         )
                     }
                 }
@@ -560,7 +559,7 @@ fun PnifoxCoreDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                         FilterChip(
                             selected = app.pnifoxCorePrewarmTtlSec == sec,
                             onClick = { holder.updateApp { it.copy(pnifoxCorePrewarmTtlSec = sec) } },
-                            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            label = { Text(label) },
                             leadingIcon = if (app.pnifoxCorePrewarmTtlSec == sec) {
                                 { Icon(Icons.Rounded.CheckCircle, null, modifier = Modifier.size(16.dp)) }
                             } else null,

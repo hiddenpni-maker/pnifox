@@ -97,7 +97,9 @@ class PniProxyService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + serviceExceptionHandler)
     private var connectJob: Job? = null
     private var statsJob: Job? = null
+    private val wakeLockMonitor = Any()
     private var postConnectProbeJob: Job? = null
+    private var deadRetryJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -112,6 +114,7 @@ class PniProxyService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        isScreenInteractive = runCatching { getSystemService(PowerManager::class.java)?.isInteractive }.getOrNull() ?: true
         createNotificationChannel()
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
@@ -153,6 +156,8 @@ class PniProxyService : Service() {
     }
 
     private fun launchProxyAttempt(requestedSection: ActiveSectionEngine?) {
+        deadRetryJob?.cancel()
+        deadRetryJob = null
         postConnectProbeJob?.cancel()
         postConnectProbeJob = null
         val previousJob = connectJob
@@ -163,16 +168,16 @@ class PniProxyService : Service() {
 
             val appSettings = preferencesRepo.appSettingsFlow.first()
             pauseOnScreenOff = appSettings.pauseTelemetryOnScreenOff
-            if (appSettings.allowLan) {
-                acquireProxyWakeLock()
-            } else {
-                releaseProxyWakeLock()
-            }
             val aetherSettings = preferencesRepo.aetherSettingsFlow.first()
             val dnsSettings = preferencesRepo.dnsSettingsFlow.first()
             val mhrSettings = preferencesRepo.mhrSettingsFlow.first()
             val gamingSettings = preferencesRepo.gamingSettingsFlow.first()
             val section = requestedSection ?: appSettings.activeSection
+            if (appSettings.allowLan && section != ActiveSectionEngine.FIREFOX_VPN && section != ActiveSectionEngine.PROTON && section != ActiveSectionEngine.OPENRUNG) {
+                acquireProxyWakeLock()
+            } else {
+                releaseProxyWakeLock()
+            }
             val profile = appSettings.activeProfileId?.let { dataRepo.getProfile(it) }
             val engine = binaryRegistry.resolveEngineForSection(
                 section,
@@ -260,7 +265,7 @@ class PniProxyService : Service() {
                 ActiveSectionEngine.FIREFOX_VPN -> processManager.startFirefoxVpnDaemon(
                     appSettings = appSettings,
                     aetherSettings = aetherSettings,
-                    localSocksPort = aetherSettings.localSocksPort,
+                    localSocksPort = 10810,
                     onStageUpdate = onStage,
                 )
                 ActiveSectionEngine.PROTON -> processManager.startProtonDaemon(
@@ -319,16 +324,17 @@ class PniProxyService : Service() {
                     else -> "PNIFOX Core (Auto-Pilot)"
                 }
                 ActiveSectionEngine.OPENRUNG -> processManager.lastOpenRungSnapshot?.displayEndpointLabel() ?: "OpenRung (VLESS Reality)"
-                ActiveSectionEngine.PROTON -> processManager.lastProtonSnapshot?.displayEndpointLabel() ?: "Proton VPN (WARP UDP)"
+                ActiveSectionEngine.PROTON -> processManager.lastProtonSnapshot?.displayEndpointLabel()
+                    ?: ir.pnifox.core.model.ProtonConnectSnapshot(transport = appSettings.protonTransportMode).displayEndpointLabel()
                 ActiveSectionEngine.TUNNELBEAR -> processManager.lastTunnelBearSnapshot?.displayEndpointLabel() ?: "TunnelBear (OpenVPN)"
             }
-            val effectiveSocksPort = aetherSettings.localSocksPort
+            val effectiveSocksPort = if (section == ActiveSectionEngine.FIREFOX_VPN) 10810 else aetherSettings.localSocksPort
             val dnsLabel = if (section == ActiveSectionEngine.GAMING) {
                 IranPresetsCatalog.sanitizeGamingDnsIp(gamingSettings.selectedDnsIp)
             } else {
                 appSettings.effectiveDnsFor(section)
             }
-            val bindPrefix = if (appSettings.allowLan && section != ActiveSectionEngine.FIREFOX_VPN) "0.0.0.0:$effectiveSocksPort (LAN)" else "127.0.0.1:$effectiveSocksPort"
+            val bindPrefix = if (appSettings.allowLan && section != ActiveSectionEngine.FIREFOX_VPN && section != ActiveSectionEngine.PROTON && section != ActiveSectionEngine.OPENRUNG) "0.0.0.0:$effectiveSocksPort (LAN)" else "127.0.0.1:$effectiveSocksPort"
             val netSummary = "Proxy $bindPrefix • DNS $dnsLabel" + if (appSettings.bypassIranEnabled) " • IR Bypass" else ""
 
             notifEndpoint = endpoint
@@ -342,7 +348,7 @@ class PniProxyService : Service() {
                     engine = engine,
                     localSocksPort = effectiveSocksPort,
                     activeEndpoint = endpoint,
-                    resolvedIp = endpoint,
+                    resolvedIp = if (section == ActiveSectionEngine.FIREFOX_VPN || section == ActiveSectionEngine.OPENRUNG) discoveredExitIpRef.get() else endpoint,
                     pingMs = profile?.lastPingMs,
                     connectedAtEpochMs = notifConnectedAtMs,
                     exitIp = discoveredExitIpRef.get(),
@@ -383,13 +389,18 @@ class PniProxyService : Service() {
                         (aetherSettings.scanForEndpoint || aetherSettings.endpointIp.isBlank() || aetherSettings.endpointIp == aetherSettings.lastScannedEndpointIp)
                     ) {
                         preferencesRepo.updateAetherSettings { cur ->
-                            cur.copy(
-                                endpointIp = verifiedIp,
-                                endpointPort = verifiedPort,
-                                lastScannedEndpointIp = verifiedIp,
-                                lastScannedEndpointPort = verifiedPort,
-                                scanForEndpoint = false,
-                            )
+                            val canAutoCache = cur.scanForEndpoint || cur.endpointIp.isBlank() || cur.endpointIp == cur.lastScannedEndpointIp
+                            if (!canAutoCache) {
+                                cur
+                            } else {
+                                cur.copy(
+                                    endpointIp = verifiedIp,
+                                    endpointPort = verifiedPort,
+                                    lastScannedEndpointIp = verifiedIp,
+                                    lastScannedEndpointPort = verifiedPort,
+                                    scanForEndpoint = false,
+                                )
+                            }
                         }
                         logs.append("AETHER", LogLevel.INFO, "Verified & cached working endpoint $verifiedIp:$verifiedPort (${rtt}ms)")
                     }
@@ -398,15 +409,16 @@ class PniProxyService : Service() {
                         txBps = vpnStateHolder.txSpeedBps.value,
                         force = true,
                     )
-                } else if (!userRequestedStop && (section == ActiveSectionEngine.AETHER || section == ActiveSectionEngine.PNIFOX_CORE)) {
+                } else if (!userRequestedStop && (section == ActiveSectionEngine.AETHER || section == ActiveSectionEngine.PNIFOX_CORE || section == ActiveSectionEngine.OPENRUNG)) {
                     val tcpOk = runCatching {
                         RealDelaySocketProber.openSocks5TcpTunnel("127.0.0.1", effectiveSocksPort, "1.1.1.1", 443, timeoutMs = 2500).use { }
                         true
                     }.getOrDefault(false)
-                    if (!tcpOk && deadDataPlaneRetryCount < 3) {
+                    val maxRetries = if (section == ActiveSectionEngine.OPENRUNG) 2 else 3
+                    if (!tcpOk && deadDataPlaneRetryCount < maxRetries) {
                         if (section == ActiveSectionEngine.PNIFOX_CORE) {
                             processManager.clearPnifoxCoreGatewayCache()
-                        } else {
+                        } else if (section == ActiveSectionEngine.AETHER) {
                             preferencesRepo.updateAetherSettings { cur ->
                                 val isAutoCached = cur.endpointIp.isNotBlank() && cur.endpointIp == cur.lastScannedEndpointIp
                                 if (isAutoCached) cur.copy(endpointIp = "", lastScannedEndpointIp = "", scanForEndpoint = true) else cur
@@ -428,7 +440,8 @@ class PniProxyService : Service() {
                                 targetLabel = "127.0.0.1:$effectiveSocksPort",
                             ),
                         )
-                        serviceScope.launch {
+                        deadRetryJob?.cancel()
+                        deadRetryJob = serviceScope.launch {
                             delay(retryDelayMs)
                             if (!userRequestedStop) launchProxyAttempt(section)
                         }
@@ -457,27 +470,38 @@ class PniProxyService : Service() {
             try {
                 while (isActive && !userRequestedStop) {
                     val connected = vpnStateHolder.tunnelState.value as? TunnelState.Connected ?: break
-                    delay(1500L)
-                    if (vpnStateHolder.tunnelState.value !is TunnelState.Connected) break
                     val screenOffPaused = pauseOnScreenOff && !isScreenInteractive
-                    if (screenOffPaused) {
+                    delay(if (screenOffPaused) 6_000L else 1_500L)
+                    if (vpnStateHolder.tunnelState.value !is TunnelState.Connected) break
+                    val screenOffNow = pauseOnScreenOff && !isScreenInteractive
+                    if (screenOffNow) {
                         wasScreenOffPaused = true
-                        idleDaemonTick++
-                        if (idleDaemonTick < 4) continue
-                        idleDaemonTick = 0
                     }
                     if (!processManager.isPrimaryDaemonAlive() && !userRequestedStop) {
-                        logs.append("ProxyService", LogLevel.WARN, "Native proxy core exited unexpectedly.")
+                        val deadWho = processManager.describeDeadDaemon()
+                        logs.append("ProxyService", LogLevel.WARN, "Native proxy core exited unexpectedly ($deadWho).")
                         vpnStateHolder.updateState(
                             TunnelState.Error(
                                 connected.section,
-                                ConnectionError.ProcessExited(-1, "Proxy core exited unexpectedly."),
+                                ConnectionError.ProcessExited(-1, "Proxy core exited unexpectedly ($deadWho)."),
                             ),
                         )
                         teardownAndStop(keepErrorState = true)
                         break
                     }
-                    if (screenOffPaused) continue
+                    if (screenOffNow) {
+                        // Refresh short LAN wakelock only while actual traffic is flowing
+                        if (proxyWakeLock != null) {
+                            val curRxIdle = android.net.TrafficStats.getUidRxBytes(uid).coerceAtLeast(0L)
+                            val curTxIdle = android.net.TrafficStats.getUidTxBytes(uid).coerceAtLeast(0L)
+                            if (curRxIdle > lastRx || curTxIdle > lastTx) {
+                                lastRx = curRxIdle
+                                lastTx = curTxIdle
+                                acquireProxyWakeLock()
+                            }
+                        }
+                        continue
+                    }
                     val curRx = android.net.TrafficStats.getUidRxBytes(uid).coerceAtLeast(0L)
                     val curTx = android.net.TrafficStats.getUidTxBytes(uid).coerceAtLeast(0L)
                     val dRx = (curRx - lastRx).coerceAtLeast(0L)
@@ -641,21 +665,30 @@ class PniProxyService : Service() {
         kotlinx.coroutines.SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> },
     )
 
-    private fun flushPendingStatsAsync() {
+    private fun flushPendingStatsAsync(cancelScopeAfter: Boolean = false) {
         val remaining = synchronized(statsFlushLock) {
             val popped = statsBatcher?.popRemainingDb()
             statsBatcher = null
             popped
-        } ?: return
-        if (!::dataRepo.isInitialized) return
+        }
+        if (remaining == null || !::dataRepo.isInitialized) {
+            if (cancelScopeAfter) statsFlushScope.cancel()
+            return
+        }
         val repo = dataRepo
         statsFlushScope.launch {
-            runCatching { repo.recordTrafficDelta(rxDelta = remaining.first, txDelta = remaining.second) }
+            try {
+                runCatching { repo.recordTrafficDelta(rxDelta = remaining.first, txDelta = remaining.second) }
+            } finally {
+                if (cancelScopeAfter) statsFlushScope.cancel()
+            }
         }
     }
 
     private fun teardownAndStop(keepErrorState: Boolean = false) {
         isRunning = false
+        deadRetryJob?.cancel()
+        deadRetryJob = null
         postConnectProbeJob?.cancel()
         postConnectProbeJob = null
         connectJob?.cancel()
@@ -691,20 +724,19 @@ class PniProxyService : Service() {
         super.onTaskRemoved(rootIntent)
     }
 
-    private fun acquireProxyWakeLock() {
+    private fun acquireProxyWakeLock() = synchronized(wakeLockMonitor) {
         runCatching {
-            val existing = proxyWakeLock
-            if (existing != null && existing.isHeld) return
-            val pm = getSystemService(PowerManager::class.java) ?: return
-            val wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pnifox:ProxyWakeLock").apply {
+            val pm = getSystemService(PowerManager::class.java) ?: return@synchronized
+            val wl = proxyWakeLock ?: pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pnifox:ProxyWakeLock").apply {
                 setReferenceCounted(false)
-                acquire(6L * 60L * 60L * 1000L) // 6h safety timeout (re-acquired on reconnect/start)
             }
+            // 20-minute rolling timeout refreshed only when active LAN/proxy traffic flows (prevents 6h idle drain)
+            wl.acquire(20L * 60L * 1000L)
             proxyWakeLock = wl
         }
     }
 
-    private fun releaseProxyWakeLock() {
+    private fun releaseProxyWakeLock() = synchronized(wakeLockMonitor) {
         runCatching {
             val wl = proxyWakeLock
             proxyWakeLock = null
@@ -716,10 +748,12 @@ class PniProxyService : Service() {
         isRunning = false
         runCatching { unregisterReceiver(screenStateReceiver) }
         releaseProxyWakeLock()
+        deadRetryJob?.cancel()
+        deadRetryJob = null
         postConnectProbeJob?.cancel()
         connectJob?.cancel()
         statsJob?.cancel()
-        flushPendingStatsAsync()
+        flushPendingStatsAsync(cancelScopeAfter = true)
         if (::processManager.isInitialized) {
             val pm = processManager
             pm.stopAllAsync("pnifox-proxy-destroy")

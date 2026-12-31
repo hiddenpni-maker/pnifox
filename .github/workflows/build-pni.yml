@@ -123,15 +123,15 @@ jobs:
       - name: Prepare Release APKs & SHA-256 Checksums
         shell: bash
         run: |
-          mkdir -p release-assets
           APP_VER=$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | head -1 | cut -d'"' -f2)
+          mkdir -p release-assets
           for abi in arm64-v8a armeabi-v7a x86_64 universal; do
             src=$(ls app/build/outputs/apk/release/app-${abi}-release*.apk 2>/dev/null | head -1 || true)
             if [ -n "$src" ] && [ -f "$src" ]; then
               cp "$src" "release-assets/pnifox-v${APP_VER}-${abi}.apk"
             fi
           done
-          (cd release-assets && sha256sum *.apk > "SHA256SUMS-pnifox-v${APP_VER}-android.txt")
+          (cd release-assets && sha256sum *.apk > SHA256SUMS.txt)
           ls -lh release-assets/
 
       - name: Upload ARM64 APK Artifact
@@ -170,7 +170,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: pnifox-android-checksums
-          path: release-assets/SHA256SUMS-pnifox-v*-android.txt
+          path: release-assets/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
 
@@ -216,18 +216,18 @@ jobs:
         run: |
           powershell -ExecutionPolicy Bypass -File packaging/windows/build-windows-installer.ps1
 
-      - name: Upload Windows Installer Artifact
+      - name: Upload Windows 10/11 Installer Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: pnifox-windows-x64-setup
+          name: pnifox-windows-10-11-x64-setup
           path: release-windows/pnifox-v*-windows-10-11-x64-setup.exe
           if-no-files-found: error
           retention-days: 30
 
-      - name: Upload Windows Portable Zip Artifact
+      - name: Upload Windows 10/11 Portable Zip Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: pnifox-windows-x64-portable
+          name: pnifox-windows-10-11-x64-portable
           path: release-windows/pnifox-v*-windows-10-11-x64-portable.zip
           if-no-files-found: error
           retention-days: 30
@@ -236,7 +236,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: pnifox-windows-checksums
-          path: release-windows/SHA256SUMS-pnifox-v*-windows.txt
+          path: release-windows/SHA256SUMS-windows.txt
           if-no-files-found: error
           retention-days: 30
 
@@ -285,8 +285,8 @@ jobs:
       - name: Prepare Linux Release Assets & SHA-256 Checksums
         shell: bash
         run: |
-          mkdir -p release-linux
           DESK_VER=$(grep -oE 'packageVersion = "[^"]+"' desktop/build.gradle.kts | head -1 | cut -d'"' -f2)
+          mkdir -p release-linux
           DEB_SRC=$(find desktop/build/compose/binaries -type f -name "*.deb" | head -1 || true)
           if [ -z "$DEB_SRC" ] || [ ! -f "$DEB_SRC" ]; then
             echo "::error::Generated Linux .deb package not found!"
@@ -307,7 +307,7 @@ jobs:
             find "$APP_DIR/lib/app/resources/cores" -maxdepth 1 -type f ! -name "*.dat" ! -name "*.json" ! -name "*.txt" ! -name "*.gs" ! -name "*.js" ! -name "*.pem" ! -name "*.png" ! -name "*.ico" ! -name "*.xml" ! -name "*.crt" -exec chmod +x {} + 2>/dev/null || true
           fi
           GZIP=-9 tar -czf "release-linux/pnifox-v${DESK_VER}-linux-x64-portable.tar.gz" -C "$(dirname "$APP_DIR")" "$(basename "$APP_DIR")"
-          (cd release-linux && sha256sum "pnifox-v${DESK_VER}-linux-x64.deb" "pnifox-v${DESK_VER}-linux-x64-portable.tar.gz" > "SHA256SUMS-pnifox-v${DESK_VER}-linux.txt")
+          (cd release-linux && sha256sum "pnifox-v${DESK_VER}-linux-x64.deb" "pnifox-v${DESK_VER}-linux-x64-portable.tar.gz" > SHA256SUMS-linux.txt)
           ls -lh release-linux/
 
       - name: Upload Linux .deb Installer Artifact
@@ -330,7 +330,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: pnifox-linux-checksums
-          path: release-linux/SHA256SUMS-pnifox-v*-linux.txt
+          path: release-linux/SHA256SUMS-linux.txt
           if-no-files-found: error
           retention-days: 30
 
@@ -390,10 +390,10 @@ jobs:
             release-bundle/pnifox-v*-armeabi-v7a.apk
             release-bundle/pnifox-v*-x86_64.apk
             release-bundle/pnifox-v*-universal.apk
-            release-bundle/SHA256SUMS-pnifox-v*-android.txt
+            release-bundle/SHA256SUMS.txt
             release-bundle/pnifox-v*-windows-10-11-x64-setup.exe
             release-bundle/pnifox-v*-windows-10-11-x64-portable.zip
-            release-bundle/SHA256SUMS-pnifox-v*-windows.txt
+            release-bundle/SHA256SUMS-windows.txt
             release-bundle/pnifox-v*-linux-x64.deb
             release-bundle/pnifox-v*-linux-x64-portable.tar.gz
-            release-bundle/SHA256SUMS-pnifox-v*-linux.txt
+            release-bundle/SHA256SUMS-linux.txt

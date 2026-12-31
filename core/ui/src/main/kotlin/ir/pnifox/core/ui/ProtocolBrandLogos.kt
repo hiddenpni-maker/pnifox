@@ -83,7 +83,7 @@ fun AnimatedProtocolBrandLogo(
         BrandLogoKind.HTTP3 -> Icons.Rounded.Speed to Color(0xFF35C98A)
         BrandLogoKind.WARP_DIRECT -> Icons.Rounded.Cloud to Color(0xFFF97316)
     }
-    val reduceMotion = LocalTouchExplorationEnabled.current
+    val reduceMotion = LocalTouchExplorationEnabled.current || !rememberIsLifecycleStarted()
     val pulseState: State<Float> = if (reduceMotion || !active) {
         remember { mutableFloatStateOf(1f) }
     } else {

@@ -49,7 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ir.pnifox.core.model.ActiveSectionEngine
 import ir.pnifox.core.model.TunnelState
@@ -285,7 +284,7 @@ fun ProtonDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                                 OutlinedTextField(
                                     value = username,
                                     onValueChange = { username = it },
-                                    label = { Text(dtr("Proton Username or Email", "نام کاربری یا ایمیل پروتون"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    label = { Text(dtr("Proton Username or Email", "نام کاربری یا ایمیل پروتون")) },
                                     placeholder = { Text("username@proton.me") },
                                     leadingIcon = { Icon(Icons.Rounded.Person, null, modifier = Modifier.size(18.dp)) },
                                     singleLine = true,
@@ -294,7 +293,7 @@ fun ProtonDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                                 OutlinedTextField(
                                     value = password,
                                     onValueChange = { password = it },
-                                    label = { Text(dtr("Password", "رمز عبور"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    label = { Text(dtr("Password", "رمز عبور")) },
                                     leadingIcon = { Icon(Icons.Rounded.Lock, null, modifier = Modifier.size(18.dp)) },
                                     visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                                     trailingIcon = {
@@ -311,7 +310,7 @@ fun ProtonDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                                 OutlinedTextField(
                                     value = totp,
                                     onValueChange = { totp = it.filter { ch -> ch.isDigit() }.take(6) },
-                                    label = { Text(dtr("2FA (optional)", "کد 2FA (اختیاری)"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    label = { Text(dtr("2FA (optional)", "کد 2FA (اختیاری)")) },
                                     singleLine = true,
                                     modifier = Modifier.width(150.dp),
                                 )
@@ -331,7 +330,7 @@ fun ProtonDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                             if (state.isLoggingInProton) {
                                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                                 Spacer(Modifier.width(8.dp))
-                                Text(dtr("Signing in via WARP...", "در حال ورود از طریق WARP..."))
+                                Text(dtr("Signing in...", "در حال ورود به حساب پروتون..."))
                             } else {
                                 Text(dtr("Sign In & Fetch Free Servers", "ورود و دریافت سرورهای رایگان"))
                             }
@@ -410,7 +409,7 @@ fun ProtonDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                         )
                         if (state.protonServers.isNotEmpty()) {
                             HorizontalDivider()
-                            state.protonServers.take(15).forEach { srv ->
+                            state.protonServers.forEach { srv ->
                                 val selected = app.protonServerName.equals(srv.name, ignoreCase = true)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -424,11 +423,10 @@ fun ProtonDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                                             text = "${srv.name}${if (srv.city.isNotBlank()) " • ${srv.city}" else ""}",
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
                                         )
+                                        val displayPort = if (protonProto == "stealth") "443 (TLS)" else "51820"
                                         Text(
-                                            text = "Load: ${srv.load}% • ${srv.entryIp}:51820",
+                                            text = "Load: ${srv.load}% • ${srv.entryIp}:$displayPort",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )

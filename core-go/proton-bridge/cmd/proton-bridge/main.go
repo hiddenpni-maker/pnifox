@@ -98,9 +98,11 @@ func newAPIClient(proxyRaw string) (*apiClient, error) {
 	if p := strings.TrimSpace(proxyRaw); p != "" {
 		u, err := url.Parse(p)
 		if err != nil {
-			return nil, fmt.Errorf("invalid api-proxy %q: %w", p, err)
+			return nil, fmt.Errorf("invalid api-proxy URL: %w", err)
 		}
-		if strings.HasPrefix(strings.ToLower(u.Scheme), "socks") {
+		scheme := strings.ToLower(u.Scheme)
+		switch scheme {
+		case "socks5", "socks5h":
 			d, err := proxy.FromURL(u, proxy.Direct)
 			if err != nil {
 				return nil, fmt.Errorf("socks proxy setup: %w", err)
@@ -111,8 +113,10 @@ func newAPIClient(proxyRaw string) (*apiClient, error) {
 				}
 				return d.Dial(network, addr)
 			}
-		} else {
+		case "http", "https":
 			tr.Proxy = http.ProxyURL(u)
+		default:
+			return nil, fmt.Errorf("unsupported api-proxy scheme %q (use socks5, socks5h, http, or https)", scheme)
 		}
 	} else {
 		tr.Proxy = http.ProxyFromEnvironment
@@ -159,7 +163,13 @@ func (c *apiClient) doJSON(ctx context.Context, method, path string, reqBody any
 		Code  int    `json:"Code"`
 		Error string `json:"Error"`
 	}
-	_ = json.Unmarshal(raw, &base)
+	if err := json.Unmarshal(raw, &base); err != nil {
+		snippet := strings.TrimSpace(string(raw))
+		if len(snippet) > 120 {
+			snippet = snippet[:120] + "..."
+		}
+		return fmt.Errorf("proton api %s returned non-JSON (HTTP %d): %s", path, resp.StatusCode, snippet)
+	}
 	if resp.StatusCode >= 400 || (base.Code != 0 && base.Code != 1000 && base.Code != 1001) {
 		msg := base.Error
 		if msg == "" {
@@ -219,10 +229,25 @@ func (c *apiClient) login(ctx context.Context, username, password, totp string) 
 	c.uid = authResp.UID
 	c.token = authResp.AccessToken
 
-	needs2FA := authResp.TwoFA.Enabled != 0 && !strings.Contains(authResp.Scope, "vpn")
+	hasVpnScope := false
+	for _, s := range strings.Fields(authResp.Scope) {
+		if s == "vpn" {
+			hasVpnScope = true
+			break
+		}
+	}
+	if !hasVpnScope {
+		for _, s := range authResp.Scopes {
+			if strings.TrimSpace(s) == "vpn" {
+				hasVpnScope = true
+				break
+			}
+		}
+	}
+	needs2FA := authResp.TwoFA.Enabled != 0 && !hasVpnScope
 	if needs2FA {
 		if strings.TrimSpace(totp) == "" {
-			return nil, errors.New("2FA required: pass --totp <code>")
+			return nil, errors.New("2FA required: pass --totp-env / PROTON_TOTP")
 		}
 		if err := c.doJSON(ctx, http.MethodPost, "/core/v4/auth/2fa", map[string]any{"TwoFactorCode": strings.TrimSpace(totp)}, nil); err != nil {
 			return nil, fmt.Errorf("2fa: %w", err)
@@ -480,7 +505,7 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 			if perr != nil {
 				return nil, nil, nil, fmt.Errorf("invalid dial-proxy: %w", perr)
 			}
-			d, derr := proxy.FromURL(u, &net.Dialer{Timeout: 8 * time.Second})
+			d, derr := proxy.FromURL(u, &net.Dialer{Timeout: 12 * time.Second})
 			if derr != nil {
 				return nil, nil, nil, fmt.Errorf("dial-proxy setup: %w", derr)
 			}
@@ -519,7 +544,11 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 			_ = tcp.SetKeepAlive(true)
 		}
 		tc := tls.Client(raw, &tls.Config{InsecureSkipVerify: true, ServerName: sni})
-		hsCtx, hsCancel := context.WithTimeout(dialCtx, 8*time.Second)
+		hsTimeout := 8 * time.Second
+		if strings.TrimSpace(dialProxy) != "" {
+			hsTimeout = 14 * time.Second
+		}
+		hsCtx, hsCancel := context.WithTimeout(dialCtx, hsTimeout)
 		err = tc.HandshakeContext(hsCtx)
 		hsCancel()
 		if err != nil {
@@ -596,10 +625,12 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 
 	var txCount, rxCount int
 	var lastRxNano atomic.Int64
+	var firstUnackedTxNano atomic.Int64
 	var txSinceRx atomic.Int64
 	lastRxNano.Store(time.Now().UnixNano())
 
 	// Watchdog: break silent half-open TLS stalls when tx keeps flowing with zero rx.
+	// Uses firstUnackedTxNano (not lastRxNano) so healthy idle-to-active bursts are never killed.
 	go func() {
 		ticker := time.NewTicker(3 * time.Second)
 		defer ticker.Stop()
@@ -609,13 +640,15 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 				return
 			case <-ticker.C:
 				pending := txSinceRx.Load()
-				if pending < 4 {
+				unackedSince := firstUnackedTxNano.Load()
+				if pending < 4 || unackedSince == 0 {
 					continue
 				}
-				stallFor := time.Since(time.Unix(0, lastRxNano.Load()))
+				stallFor := time.Since(time.Unix(0, unackedSince))
 				if stallFor >= 12*time.Second {
 					fmt.Fprintf(os.Stderr, "[stealth-watchdog] %s rx stalled (%d tx with no rx for %v), reconnecting\n", target, pending, stallFor.Round(time.Millisecond))
 					txSinceRx.Store(0)
+					firstUnackedTxNano.Store(0)
 					lastRxNano.Store(time.Now().UnixNano())
 					connMu.Lock()
 					c := curConn
@@ -628,6 +661,7 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 		}
 	}()
 
+	var lastPeerSeenNano atomic.Int64
 	go func() {
 		buf := make([]byte, 65535)
 		for {
@@ -636,9 +670,17 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 				errCh <- err
 				return
 			}
-			peerMu.Lock()
-			lastPeer = addr
-			peerMu.Unlock()
+			// Pin local UDP peer on first valid WireGuard packet (type 1..4) to prevent return-path hijacking.
+			if n >= 4 && buf[0] >= 1 && buf[0] <= 4 && addr.IP.IsLoopback() {
+				nowNs := time.Now().UnixNano()
+				peerMu.Lock()
+				if lastPeer == nil || (lastPeer.IP.Equal(addr.IP) && lastPeer.Port == addr.Port) ||
+					time.Since(time.Unix(0, lastPeerSeenNano.Load())) > 30*time.Second {
+					lastPeer = addr
+					lastPeerSeenNano.Store(nowNs)
+				}
+				peerMu.Unlock()
+			}
 
 			connMu.Lock()
 			c, w := curConn, curW
@@ -663,7 +705,14 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 					if nc != nil {
 						_ = nc.SetWriteDeadline(time.Now().Add(8 * time.Second))
 					}
-					_, _ = nw.WritePacketWithMeta(buf[:n])
+					if _, rerr := nw.WritePacketWithMeta(buf[:n]); rerr != nil {
+						fmt.Fprintf(os.Stderr, "[stealth-tx-retry-err] %s: %v\n", target, rerr)
+					} else {
+						txCount++
+						if txSinceRx.Add(1) == 1 {
+							firstUnackedTxNano.Store(time.Now().UnixNano())
+						}
+					}
 					if nc != nil {
 						_ = nc.SetWriteDeadline(time.Time{})
 					}
@@ -671,7 +720,9 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 				}
 			} else {
 				txCount++
-				txSinceRx.Add(1)
+				if txSinceRx.Add(1) == 1 {
+					firstUnackedTxNano.Store(time.Now().UnixNano())
+				}
 				if txCount <= 25 && n > 0 {
 					wgType, ridx, ctr := inspectWgHeader(buf[:n])
 					if wgType == wgDataPrefix {
@@ -712,9 +763,27 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 						rxBackoff = 12 * time.Second
 					}
 				}
-				if rerr := reconnect(c); rerr == nil {
-					lastRxNano.Store(time.Now().UnixNano())
-					txSinceRx.Store(0)
+				for {
+					if rerr := reconnect(c); rerr == nil {
+						lastRxNano.Store(time.Now().UnixNano())
+						txSinceRx.Store(0)
+						firstUnackedTxNano.Store(0)
+						rxBackoff = 300 * time.Millisecond
+						break
+					} else {
+						fmt.Fprintf(os.Stderr, "[stealth-rx-reconnect-err] %s: %v\n", target, rerr)
+					}
+					select {
+					case <-ctx.Done():
+						return
+					case <-time.After(rxBackoff):
+					}
+					if rxBackoff < 12*time.Second {
+						rxBackoff *= 2
+						if rxBackoff > 12*time.Second {
+							rxBackoff = 12 * time.Second
+						}
+					}
 				}
 				continue
 			}
@@ -722,6 +791,7 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 			rxCount++
 			lastRxNano.Store(time.Now().UnixNano())
 			txSinceRx.Store(0)
+			firstUnackedTxNano.Store(0)
 			if rxCount <= 25 && n > 0 {
 				wgType, ridx, ctr := inspectWgHeader(buf[:n])
 				if wgType == wgDataPrefix {
@@ -734,7 +804,9 @@ func runStealthBridge(ctx context.Context, serverIP string, port int, sni, dialP
 			p := lastPeer
 			peerMu.RUnlock()
 			if p != nil {
-				_, _ = udpConn.WriteToUDP(buf[:n], p)
+				if _, werr := udpConn.WriteToUDP(buf[:n], p); werr != nil {
+					fmt.Fprintf(os.Stderr, "[stealth-udp-write-err] %s: %v\n", target, werr)
+				}
 			}
 		}
 	}()
@@ -850,7 +922,35 @@ func writeJSONFile(path string, v any) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, b, 0600)
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, ".proton-tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	_ = tmp.Chmod(0600)
+	if _, err := tmp.Write(b); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 func readJSONFile(path string, v any) error {
@@ -863,7 +963,7 @@ func readJSONFile(path string, v any) error {
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Printf("proton-bridge/%s\nUsage: proton-bridge <version|login|servers|connect|logout>\n", bridgeVersion)
+		fmt.Printf("proton-bridge/%s\nUsage: proton-bridge <version|status|login|servers|connect|logout>\n", bridgeVersion)
 		return
 	}
 	sub := os.Args[1]
@@ -880,21 +980,34 @@ func main() {
 		apiProxy := fs.String("api-proxy", "", "optional proxy URL (e.g. socks5://127.0.0.1:10820)")
 		_ = fs.Parse(os.Args[2:])
 		pass := os.Getenv(*passEnv)
-		totpVal := strings.TrimSpace(*totp)
-		if totpVal == "" && *totpEnv != "" {
+		totpVal := ""
+		if *totpEnv != "" {
 			totpVal = strings.TrimSpace(os.Getenv(*totpEnv))
 		}
-		if *user == "" || pass == "" {
+		if totpVal == "" {
+			totpVal = strings.TrimSpace(*totp)
+		}
+		userVal := strings.TrimSpace(*user)
+		if userVal == "" {
+			userVal = strings.TrimSpace(os.Getenv("PROTON_USER"))
+		}
+		apiProxyVal := strings.TrimSpace(*apiProxy)
+		if apiProxyVal == "" {
+			apiProxyVal = strings.TrimSpace(os.Getenv("PROTON_API_PROXY"))
+		}
+		if userVal == "" || pass == "" {
 			emitErr("username and password (via --password-env) are required")
 		}
-		_ = os.MkdirAll(*stateDir, 0700)
-		cli, err := newAPIClient(*apiProxy)
+		if err := os.MkdirAll(*stateDir, 0700); err != nil {
+			emitErr("failed creating state-dir: " + err.Error())
+		}
+		cli, err := newAPIClient(apiProxyVal)
 		if err != nil {
 			emitErr(err.Error())
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
-		sess, err := cli.login(ctx, *user, pass, totpVal)
+		sess, err := cli.login(ctx, userVal, pass, totpVal)
 		if err != nil {
 			emitErr(err.Error())
 		}
@@ -972,7 +1085,7 @@ func main() {
 		if err := readJSONFile(filepath.Join(*stateDir, "servers.json"), &sc); err != nil {
 			emitErr("not logged in or no cached servers: " + err.Error())
 		}
-		var list []cachedServer
+		list := make([]cachedServer, 0)
 		cFilter := strings.ToUpper(strings.TrimSpace(*country))
 		for _, s := range sc.Servers {
 			if cFilter != "" && cFilter != "AUTO" && !strings.EqualFold(s.Country, cFilter) {
@@ -1177,12 +1290,17 @@ func main() {
 		defer winCancel()
 		raw, err := buildSingBoxWireGuardConfigWithSchema(*picked, cert.PrivateKeyBase64, "127.0.0.1", localPort, *socksPort, 1200, *sbSchema)
 		if err != nil {
+			winCancel()
 			emitErr(err.Error())
 		}
 		if dir := filepath.Dir(*cfgOut); dir != "" && dir != "." {
-			_ = os.MkdirAll(dir, 0o700)
+			if mkErr := os.MkdirAll(dir, 0o700); mkErr != nil {
+				winCancel()
+				emitErr("failed creating config dir: " + mkErr.Error())
+			}
 		}
 		if err := os.WriteFile(*cfgOut, raw, 0600); err != nil {
+			winCancel()
 			emitErr(err.Error())
 		}
 		emit(map[string]any{

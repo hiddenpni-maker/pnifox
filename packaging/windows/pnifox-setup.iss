@@ -15,7 +15,7 @@
 AppId={{9a1c4f0d-61b2-4e7a-9b25-8304c92a7b11}
 AppName=pnifox
 AppVersion={#MyAppVersion}
-AppVerName=pnifox v{#MyAppVersion} (Windows 10/11 x64)
+AppVerName=pnifox {#MyAppVersion}
 AppPublisher=pnifox
 AppPublisherURL=https://github.com/hiddenpni-maker/pnifox
 AppSupportURL=https://t.me/otaqe_pni
@@ -24,7 +24,6 @@ DefaultGroupName=pnifox
 DisableProgramGroupPage=yes
 DisableWelcomePage=no
 PrivilegesRequired=admin
-MinVersion=10.0
 ArchitecturesAllowed={#Arch64}
 ArchitecturesInstallIn64BitMode={#Arch64}
 WizardStyle=modern

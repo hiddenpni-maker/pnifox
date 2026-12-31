@@ -1,6 +1,5 @@
 package ir.pnifox.feature.home
 
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -77,7 +76,7 @@ fun ScenarioPresetsCard(
             ) {
                 Icon(Icons.Rounded.Bolt, null, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(4.dp))
-                Text(tr("Connect", "اتصال سریع"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tr("Connect", "اتصال سریع"), style = MaterialTheme.typography.labelSmall)
             }
             OutlinedButton(
                 onClick = onOpenProtocolGuide,
@@ -85,7 +84,7 @@ fun ScenarioPresetsCard(
             ) {
                 Icon(Icons.Rounded.Info, null, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(4.dp))
-                Text(tr("Guide", "توضیحات"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tr("Guide", "توضیحات"), style = MaterialTheme.typography.labelSmall)
             }
         }
         Spacer(Modifier.height(8.dp))

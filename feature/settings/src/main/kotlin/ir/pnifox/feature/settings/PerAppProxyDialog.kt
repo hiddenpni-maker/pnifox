@@ -44,7 +44,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ir.pnifox.core.ui.tr
 import kotlinx.coroutines.CancellationException
@@ -134,7 +133,7 @@ fun PerAppProxyDialog(
                     FilterChip(
                         selected = !isEnabled,
                         onClick = { isEnabled = false },
-                        label = { Text(tr("Off (All)", "خاموش"), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall) },
+                        label = { Text(tr("Off (All)", "خاموش"), style = MaterialTheme.typography.labelSmall) },
                         modifier = Modifier.weight(1f).heightIn(min = 38.dp),
                     )
                     FilterChip(
@@ -143,7 +142,7 @@ fun PerAppProxyDialog(
                             isEnabled = true
                             isWhitelist = true
                         },
-                        label = { Text(tr("Allow Only", "فقط مجازها"), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall) },
+                        label = { Text(tr("Allow Only", "فقط مجازها"), style = MaterialTheme.typography.labelSmall) },
                         modifier = Modifier.weight(1f).heightIn(min = 38.dp),
                     )
                     FilterChip(
@@ -152,7 +151,7 @@ fun PerAppProxyDialog(
                             isEnabled = true
                             isWhitelist = false
                         },
-                        label = { Text(tr("Bypass", "مستثنی"), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall) },
+                        label = { Text(tr("Bypass", "مستثنی"), style = MaterialTheme.typography.labelSmall) },
                         modifier = Modifier.weight(1f).heightIn(min = 38.dp),
                     )
                 }
@@ -191,7 +190,7 @@ fun PerAppProxyDialog(
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text(tr("Search app name or package...", "جستجوی نام برنامه یا پکیج..."), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        placeholder = { Text(tr("Search app name or package...", "جستجوی نام برنامه یا پکیج...")) },
                         leadingIcon = { Icon(Icons.Rounded.Search, null, modifier = Modifier.size(18.dp)) },
                         trailingIcon = if (searchQuery.isNotEmpty()) {
                             {
@@ -222,8 +221,6 @@ fun PerAppProxyDialog(
                             Text(
                                 text = tr("System apps", "برنامه‌های سیستمی"),
                                 style = MaterialTheme.typography.labelSmall,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         if (selected.isNotEmpty()) {
@@ -282,8 +279,6 @@ fun PerAppProxyDialog(
                                                     text = app.label,
                                                     style = MaterialTheme.typography.bodySmall,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier.weight(1f, fill = false),
                                                 )
                                                 if (app.isSystem) {
@@ -304,8 +299,6 @@ fun PerAppProxyDialog(
                                                 text = app.packageName,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
                                             )
                                         }
                                     }

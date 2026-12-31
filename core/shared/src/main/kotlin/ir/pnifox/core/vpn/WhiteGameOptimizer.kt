@@ -161,12 +161,19 @@ object WhiteGameOptimizer {
 
     private val schemePrefixRegex = Regex("^(?i)(?:https|http|quic|tls|udp|tcp)://")
 
+    private val dnsResolveExecutor = java.util.concurrent.ThreadPoolExecutor(
+        0,
+        4,
+        30L,
+        java.util.concurrent.TimeUnit.SECONDS,
+        java.util.concurrent.LinkedBlockingQueue(16),
+        { r -> Thread(r, "pnifox-dns-resolve").apply { isDaemon = true } },
+        java.util.concurrent.ThreadPoolExecutor.AbortPolicy(),
+    )
+
     private fun resolveHostWithTimeout(host: String, timeoutMs: Long): String {
-        val exec = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
-            Thread(r, "pnifox-dns-resolve").apply { isDaemon = true }
-        }
         return try {
-            val fut = exec.submit(java.util.concurrent.Callable {
+            val fut = dnsResolveExecutor.submit(java.util.concurrent.Callable {
                 runCatching { InetAddress.getByName(host).hostAddress.orEmpty() }.getOrDefault("")
             })
             runCatching { fut.get(timeoutMs.coerceIn(500L, 4_000L), java.util.concurrent.TimeUnit.MILLISECONDS) }
@@ -174,8 +181,8 @@ object WhiteGameOptimizer {
                     fut.cancel(true)
                     ""
                 }
-        } finally {
-            exec.shutdownNow()
+        } catch (_: Throwable) {
+            ""
         }
     }
 

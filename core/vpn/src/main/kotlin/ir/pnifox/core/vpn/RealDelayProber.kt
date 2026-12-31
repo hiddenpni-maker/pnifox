@@ -55,6 +55,17 @@ class RealDelayProber @Inject constructor(
             val ms = measureXrayRunningDelay(DEFAULT_PROBE_URL, timeoutMs)
             if (ms != null) return@withContext ms
         }
+        if (engine == CoreEngine.MHR) {
+            val mhrCaFile = File(context.filesDir, "mhr/ca/ca.crt").takeIf { it.isFile }
+                ?: File(context.filesDir, "mhr-ca.crt").takeIf { it.isFile }
+            return@withContext RealDelaySocketProber.probeHttp204ViaSocks5(
+                socksHost = "127.0.0.1",
+                socksPort = localSocksPort,
+                targetHost = "www.google.com",
+                timeoutMs = timeoutMs,
+                extraCaCertFile = mhrCaFile,
+            )
+        }
         probeHttp204ViaSocks5("127.0.0.1", localSocksPort, timeoutMs = timeoutMs)
     }
 
@@ -212,6 +223,8 @@ class RealDelayProber @Inject constructor(
                 pb.redirectError(devNull)
             }
             pb.environment()["XRAY_LOCATION_ASSET"] = processManager.geoDir.absolutePath
+            pb.environment().putIfAbsent("GOGC", "50")
+            pb.environment().putIfAbsent("GOMEMLIMIT", "48MiB")
             val proc = pb.start()
             procRef.set(proc)
             val deadline = System.currentTimeMillis() + startupBudgetMs

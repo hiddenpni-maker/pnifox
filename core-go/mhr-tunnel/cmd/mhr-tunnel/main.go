@@ -75,12 +75,14 @@ type WireResp struct {
 }
 
 func deriveGateKey(appKey string) string {
-	h := sha256.Sum256([]byte("gate:" + appKey))
+	clean := strings.TrimSpace(appKey)
+	h := sha256.Sum256([]byte("gate:" + clean))
 	return hex.EncodeToString(h[:])[:16]
 }
 
 func deriveGCM(appKey string) (cipher.AEAD, error) {
-	h := sha256.Sum256([]byte(appKey))
+	clean := strings.TrimSpace(appKey)
+	h := sha256.Sum256([]byte(clean))
 	blk, err := aes.NewCipher(h[:])
 	if err != nil {
 		return nil, err
@@ -341,20 +343,33 @@ func (s *Stream) signalOpen(err error) {
 	})
 }
 
-func (s *Stream) deliverDown(seq uint32, data []byte, isClose bool) {
+func (s *Stream) deliverDown(seq uint32, data []byte, isClose bool) bool {
 	if s.closed.Load() {
-		return
+		return true
 	}
 	s.downMu.Lock()
 	defer s.downMu.Unlock()
+	if s.closed.Load() {
+		return true
+	}
 	if isClose {
 		if seq == 0 || seq <= s.nextDown {
 			s.closed.Store(true)
+			clear(s.pending)
 			_ = s.conn.Close()
-			return
+			return true
 		}
 		s.pending[seq] = nil
 	} else {
+		if seq < s.nextDown {
+			return false
+		}
+		if len(s.pending) >= 256 {
+			s.closed.Store(true)
+			clear(s.pending)
+			_ = s.conn.Close()
+			return true
+		}
 		s.pending[seq] = data
 	}
 	for {
@@ -366,15 +381,18 @@ func (s *Stream) deliverDown(seq uint32, data []byte, isClose bool) {
 		s.nextDown++
 		if chunk == nil {
 			s.closed.Store(true)
+			clear(s.pending)
 			_ = s.conn.Close()
-			break
+			return true
 		}
 		if _, err := s.conn.Write(chunk); err != nil {
 			s.closed.Store(true)
+			clear(s.pending)
 			_ = s.conn.Close()
-			break
+			return true
 		}
 	}
+	return s.closed.Load()
 }
 
 type TunnelManager struct {
@@ -426,7 +444,24 @@ func (tm *TunnelManager) activeCount() int {
 	return len(tm.streams)
 }
 
+const maxUpQueueBytes = 4 * 1024 * 1024
+
 func (tm *TunnelManager) enqueueUp(f Frame) {
+	if f.Type == FrameData {
+		for waited := 0; waited < 250; waited++ {
+			tm.upMu.Lock()
+			over := tm.upBytes >= maxUpQueueBytes
+			tm.upMu.Unlock()
+			if !over {
+				break
+			}
+			select {
+			case tm.upSig <- struct{}{}:
+			default:
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
 	tm.upMu.Lock()
 	tm.upQueue = append(tm.upQueue, f)
 	tm.upBytes += len(f.Payload)
@@ -544,7 +579,9 @@ func (tm *TunnelManager) dispatchDown(frames []Frame) {
 		case FrameOpenOK:
 			st.signalOpen(nil)
 		case FrameData:
-			st.deliverDown(f.Seq, f.Payload, false)
+			if st.deliverDown(f.Seq, f.Payload, false) {
+				tm.removeStream(st.id)
+			}
 		case FrameClose:
 			reason := string(f.Payload)
 			if reason != "" {
@@ -553,8 +590,9 @@ func (tm *TunnelManager) dispatchDown(frames []Frame) {
 			} else {
 				st.signalOpen(io.EOF)
 			}
-			st.deliverDown(f.Seq, nil, true)
-			tm.removeStream(st.id)
+			if st.deliverDown(f.Seq, nil, true) {
+				tm.removeStream(st.id)
+			}
 		}
 	}
 }

@@ -28,13 +28,22 @@ class LogRingBuffer @Inject constructor() {
     private val emitScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val flushScheduled = AtomicBoolean(false)
 
+    private fun redactSensitive(raw: String): String {
+        var out = raw
+        for ((pattern, replacement) in REDACT_RULES) {
+            out = pattern.replace(out, replacement)
+        }
+        return out
+    }
+
     fun append(tag: String, level: LogLevel, message: String) {
+        val safeMessage = redactSensitive(message)
         synchronized(lock) {
             val item = LogEntry(
                 timestamp = timeFmt.format(Date()),
                 tag = tag,
                 level = level,
-                message = message,
+                message = safeMessage,
             )
             if (entries.size >= MAX_ENTRIES) {
                 entries.removeFirst()
@@ -72,5 +81,10 @@ class LogRingBuffer @Inject constructor() {
 
     private companion object {
         const val MAX_ENTRIES = 400
+        val REDACT_RULES: List<Pair<Regex, String>> = listOf(
+            Regex("""(?i)\b(private_key|preshared_key|wg_private_key|access_token|license_key|auth_key|secret_key|password|passphrase)\s*[:=]\s*["']?([^\s"',;]+)["']?""") to "$1=[REDACTED]",
+            Regex("""(?i)(--?(?:auth-key|token|password|passphrase|secret|private-key|license-key))(\s+|=)([^\s"']+)""") to "$1$2[REDACTED]",
+            Regex("""(?i)\b(Authorization:\s*Bearer)\s+([^\s]+)""") to "$1 [REDACTED]",
+        )
     }
 }

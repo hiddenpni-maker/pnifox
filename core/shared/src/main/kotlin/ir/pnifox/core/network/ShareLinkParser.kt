@@ -315,10 +315,14 @@ object ShareLinkParser {
         val wgPeerEndpoint = (settings?.get("peers") as? JsonArray)?.firstOrNull()
             ?.let { it as? JsonObject }?.get("endpoint")?.jsonPrimitive?.content
 
+        val wgEndpointHasPort = wgPeerEndpoint != null && (
+            wgPeerEndpoint.startsWith("[") && wgPeerEndpoint.contains("]:") ||
+                wgPeerEndpoint.count { it == ':' } == 1
+            )
         var address = settings?.get("address")?.jsonPrimitive?.content
             ?: vnextFirst?.get("address")?.jsonPrimitive?.content
             ?: serversFirst?.get("address")?.jsonPrimitive?.content
-            ?: wgPeerEndpoint?.substringBeforeLast(':')
+            ?: (if (wgEndpointHasPort) wgPeerEndpoint?.substringBeforeLast(':') else wgPeerEndpoint)
             ?: "xray-json"
         if (address.startsWith("[") && address.endsWith("]")) {
             address = address.trim('[', ']')
@@ -327,7 +331,7 @@ object ShareLinkParser {
         val port = settings?.get("port")?.jsonPrimitive?.intOrNull
             ?: vnextFirst?.get("port")?.jsonPrimitive?.intOrNull
             ?: serversFirst?.get("port")?.jsonPrimitive?.intOrNull
-            ?: wgPeerEndpoint?.substringAfterLast(':')?.toIntOrNull()
+            ?: (if (wgEndpointHasPort) wgPeerEndpoint?.substringAfterLast(':')?.toIntOrNull() else null)
             ?: 443
 
         val stream = primary["streamSettings"] as? JsonObject
@@ -719,12 +723,15 @@ object ShareLinkParser {
         if (atIdx <= 0) return null
         val userPart = mainPart.substring(0, atIdx)
         val hostPort = mainPart.substring(atIdx + 1).substringBefore('?').substringBefore('/')
+        val ssHasPort = (hostPort.startsWith("[") && hostPort.contains("]:")) || hostPort.count { it == ':' } == 1
         val host = if (hostPort.startsWith("[")) {
             hostPort.substringAfter('[').substringBefore(']')
-        } else {
+        } else if (ssHasPort) {
             hostPort.substringBeforeLast(':')
+        } else {
+            hostPort
         }
-        val port = hostPort.substringAfterLast(':').toIntOrNull() ?: 8388
+        val port = (if (ssHasPort) hostPort.substringAfterLast(':').toIntOrNull() else null) ?: 8388
         if (host.isBlank() || port !in 1..65535) return null
 
         val decodedUser = decodeBase64Safe(userPart)
@@ -1135,6 +1142,13 @@ object ShareLinkParser {
         val tr: Boolean = false,
         val pr: Int = OneTapPreset.WARP_FAST_MASQUE_H2.ordinal,
         val ex: Int = ExitNode.DEFAULT.ordinal,
+        val ie: String = "",
+        val hv: String = "",
+        val gn: String = "",
+        val edn: String = "",
+        val eb: String = "",
+        val se: Boolean = true,
+        val tb: String = "",
     ) {
         fun toPayload(): AetherSharePayload = AetherSharePayload(
             v = v,
@@ -1164,6 +1178,13 @@ object ShareLinkParser {
             torEnabled = tr,
             activePreset = OneTapPreset.entries.getOrElse(pr) { OneTapPreset.WARP_FAST_MASQUE_H2 },
             exitNode = ExitNode.entries.getOrElse(ex) { ExitNode.DEFAULT },
+            innerEndpointPeer = ie,
+            h3HandshakeVia = hv,
+            goolNat64Country = gn,
+            echDns = edn,
+            echBase64Override = eb,
+            smartEchBootstrap = se,
+            customTorBridges = tb,
         )
 
         companion object {
@@ -1195,6 +1216,13 @@ object ShareLinkParser {
                 tr = src.torEnabled,
                 pr = src.activePreset.ordinal,
                 ex = src.exitNode.ordinal,
+                ie = src.innerEndpointPeer,
+                hv = src.h3HandshakeVia,
+                gn = src.goolNat64Country,
+                edn = src.echDns,
+                eb = src.echBase64Override,
+                se = src.smartEchBootstrap,
+                tb = src.customTorBridges,
             )
         }
     }
@@ -1271,17 +1299,51 @@ object ShareLinkParser {
         val torEnabled: Boolean = false,
         val activePreset: OneTapPreset = OneTapPreset.WARP_FAST_MASQUE_H2,
         val exitNode: ExitNode = ExitNode.DEFAULT,
+        val innerEndpointPeer: String = "",
+        val h3HandshakeVia: String = "",
+        val goolNat64Country: String = "",
+        val echDns: String = "",
+        val echBase64Override: String = "",
+        val smartEchBootstrap: Boolean = true,
+        val customTorBridges: String = "",
     ) {
         private fun cleanField(raw: String, maxLen: Int = 256): String =
             raw.replace(Regex("[\\r\\n\\t\\u0000]"), "").trim().take(maxLen)
 
+        private fun cleanCliField(raw: String, maxLen: Int = 256): String {
+            val cleaned = cleanField(raw, maxLen)
+            return if (cleaned.startsWith("-") || cleaned.any { it.isWhitespace() }) "" else cleaned
+        }
+
+        private fun cleanRangeField(raw: String, fallback: String): String {
+            val cleaned = cleanField(raw, 32)
+            return if (Regex("^\\d{1,5}(?:-\\d{1,5})?$").matches(cleaned)) cleaned else fallback
+        }
+
+        private fun cleanCsvField(raw: String, maxLen: Int = 512): String = raw
+            .split(',', ';', '\n', '\r', '\t', ' ')
+            .map { it.replace(Regex("[\\u0000]"), "").trim() }
+            .filter { it.isNotBlank() && !it.startsWith("-") && !it.startsWith("#") }
+            .distinct()
+            .joinToString(",")
+            .take(maxLen)
+
         fun applyTo(baseAether: AetherSettings, baseApp: AppSettings): Pair<AetherSettings, AppSettings> {
-            val cleanIp = cleanField(endpointIp, 128)
-            val cleanSni = cleanField(sni, 128)
-            val cleanFragSize = cleanField(fragmentSizeBytes, 32).ifBlank { "8-16" }
-            val cleanFragDelay = cleanField(fragmentDelayMs, 32).ifBlank { "2-10" }
-            val cleanEchDomain = cleanField(echDomain, 128).ifBlank { "cloudflare-ech.com" }
-            val cleanCountry = cleanField(psiphonExitCountry, 16).uppercase().ifBlank { "AUTO" }
+            val cleanIp = cleanCliField(endpointIp, 128)
+            val cleanSni = cleanCliField(sni, 128)
+            val cleanFragSize = cleanRangeField(fragmentSizeBytes, "8-16")
+            val cleanFragDelay = cleanRangeField(fragmentDelayMs, "2-10")
+            val cleanEchDomain = cleanCliField(echDomain, 128).ifBlank { "cloudflare-ech.com" }
+            val rawCountry = cleanField(psiphonExitCountry, 16).uppercase()
+            val cleanCountry = if (rawCountry == "AUTO" || Regex("^[A-Z]{2,3}$").matches(rawCountry)) rawCountry else "AUTO"
+            val rawGoolCc = cleanField(goolNat64Country, 16).uppercase()
+            val cleanGoolCc = if (Regex("^[A-Z]{2,3}$").matches(rawGoolCc)) rawGoolCc else ""
+            val cleanTorBridges = customTorBridges.lineSequence()
+                .map { it.replace(Regex("[\\r\\t\\u0000]"), "").trim() }
+                .filter { it.isNotBlank() && !it.startsWith("-") && !it.startsWith("#") }
+                .take(16)
+                .joinToString("\n")
+                .take(2048)
             val tunedAether = baseAether.copy(
                 protocol = protocol,
                 masqueTransport = masqueTransport,
@@ -1298,15 +1360,22 @@ object ShareLinkParser {
                 fragmentDelayMs = cleanFragDelay,
                 echEnabled = echEnabled,
                 echDomain = cleanEchDomain,
+                echDns = cleanCliField(echDns, 128),
+                echBase64Override = cleanCliField(echBase64Override, 1024),
+                smartEchBootstrap = smartEchBootstrap,
                 quicV2Enabled = quicV2Enabled,
                 exitDialMode = exitDialMode,
                 psiphonEnabled = psiphonEnabled,
                 psiphonMode = psiphonMode,
                 psiphonExitCountry = cleanCountry,
-                psiphonCdnFrontingIps = cleanField(psiphonCdnFrontingIps, 512),
-                psiphonCdnSniHostnames = cleanField(psiphonCdnSniHostnames, 512),
-                psiphonCdnSets = cleanField(psiphonCdnSets, 256),
+                psiphonCdnFrontingIps = cleanCsvField(psiphonCdnFrontingIps, 512),
+                psiphonCdnSniHostnames = cleanCsvField(psiphonCdnSniHostnames, 512),
+                psiphonCdnSets = cleanCsvField(psiphonCdnSets, 256),
                 torEnabled = torEnabled,
+                customTorBridges = cleanTorBridges,
+                innerEndpointPeer = cleanCliField(innerEndpointPeer, 128),
+                h3HandshakeVia = cleanCliField(h3HandshakeVia, 128),
+                goolNat64Country = cleanGoolCc,
             )
             val tunedApp = baseApp.copy(
                 activePreset = activePreset,
@@ -1349,6 +1418,13 @@ object ShareLinkParser {
             torEnabled = aether.torEnabled,
             activePreset = app.activePreset,
             exitNode = app.exitNode,
+            innerEndpointPeer = aether.innerEndpointPeer.trim(),
+            h3HandshakeVia = aether.h3HandshakeVia.trim(),
+            goolNat64Country = aether.goolNat64Country.trim(),
+            echDns = aether.echDns.trim(),
+            echBase64Override = aether.echBase64Override.trim(),
+            smartEchBootstrap = aether.smartEchBootstrap,
+            customTorBridges = aether.customTorBridges.trim(),
         )
         val compactJson = aetherCompactJson.encodeToString(AetherCompactV2.fromPayload(payload))
         val rawBytes = compactJson.encodeToByteArray()
@@ -1397,7 +1473,10 @@ object ShareLinkParser {
         }
         val trimmedJson = decoded.trim()
         if (!trimmedJson.startsWith("{")) return null
-        if (trimmedJson.contains("\"v\":2") || trimmedJson.contains("\"v\": 2")) {
+        val versionNum = runCatching {
+            aetherCompactJson.parseToJsonElement(trimmedJson).jsonObject["v"]?.jsonPrimitive?.content?.toIntOrNull()
+        }.getOrNull()
+        if (versionNum == 2) {
             aetherCompactJson.decodeFromString<AetherCompactV2>(trimmedJson).toPayload()
         } else {
             aetherShareJson.decodeFromString<AetherSharePayload>(trimmedJson)
@@ -1422,7 +1501,10 @@ object ShareLinkParser {
             "Aether • $summaryTransport • ${payload.psiphonExitCountry}"
         }
         val canonicalRaw = raw.trim()
-        val cfgHash = canonicalRaw.substringBefore('#').hashCode().toUInt().toString(16)
+        val cfgHash = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(canonicalRaw.substringBefore('#').toByteArray(Charsets.UTF_8))
+            .take(8)
+            .joinToString("") { "%02x".format(it) }
         ProxyProfile(
             id = UUID.nameUUIDFromBytes("aether|$groupId|$cfgHash|$displayName".toByteArray()).toString(),
             groupId = groupId,

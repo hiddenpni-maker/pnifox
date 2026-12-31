@@ -4,6 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,10 +27,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +42,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -51,7 +59,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import ir.pnifox.core.model.ActiveSectionEngine
@@ -91,30 +98,30 @@ fun TunnelTelemetryRow(
         ) {
             TelemetryMetricTile(
                 title = tr("Download", "دانلود"),
-                value = formatSpeedBps(rxSpeedBps),
-                sub = formatBytes(sessionRxBytes),
+                value = "\u2066${formatSpeedBps(rxSpeedBps)}\u2069",
+                sub = "\u2066${formatBytes(sessionRxBytes)}\u2069",
                 icon = Icons.Rounded.ArrowDownward,
                 tint = PnifoxSpatialTokens.Success,
                 modifier = Modifier.weight(1f),
             )
             TelemetryMetricTile(
                 title = tr("Upload", "آپلود"),
-                value = formatSpeedBps(txSpeedBps),
-                sub = formatBytes(sessionTxBytes),
+                value = "\u2066${formatSpeedBps(txSpeedBps)}\u2069",
+                sub = "\u2066${formatBytes(sessionTxBytes)}\u2069",
                 icon = Icons.Rounded.ArrowUpward,
                 tint = PnifoxSpatialTokens.AccentCyan,
                 modifier = Modifier.weight(1f),
             )
             val pingValue = when {
                 isTestingPing -> tr("Testing...", "تست...")
-                isConnectedForSection && pingMs != null && pingMs > 0 -> "$pingMs ms"
+                isConnectedForSection && pingMs != null && pingMs > 0 -> "\u2066$pingMs ms\u2069"
                 isConnectedForSection && pingMs != null && pingMs < 0 -> tr("Timeout", "تایم‌اوت")
                 isConnectedForSection -> tr("Test", "تست پینگ")
-                pingMs != null && pingMs > 0 -> "$pingMs ms"
+                pingMs != null && pingMs > 0 -> "\u2066$pingMs ms\u2069"
                 else -> "—"
             }
             val pingSub = if (isConnectedForSection) {
-                tr("HTTP 204 · Tap", "پینگ واقعی · لمس")
+                tr("Tap to retest", "لمس برای تست")
             } else {
                 modeLabel
             }
@@ -164,8 +171,6 @@ fun TunnelTelemetryRow(
                             text = tr("Network path: $networkChangeSummary", "تغییرات شبکه: $networkChangeSummary"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -210,8 +215,6 @@ private fun TelemetryMetricTile(
                 text = title,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -221,15 +224,11 @@ private fun TelemetryMetricTile(
             style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = sub,
             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -304,15 +303,11 @@ fun LiveActivityLogPanel(
                     text = tr("Live Core & Connection Monitor", "نمایش زنده مراحل اتصال و لاگ"),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = stageLine,
                     style = MaterialTheme.typography.labelSmall,
                     color = dotColor,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             IconButton(onClick = onCopy, modifier = Modifier.size(40.dp)) {
@@ -420,8 +415,6 @@ fun CoreLogsModalSheet(
                     text = tr("Core & Execution Logs", "لاگ کامل هسته و عیب‌یابی"),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(end = 8.dp),
                 )
                 Row {
@@ -470,6 +463,162 @@ fun CoreLogsModalSheet(
                 }
             }
             Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun FullScreenLogsScreen(
+    logs: List<LogEntry>,
+    tunnelState: TunnelState,
+    onCopy: () -> Unit,
+    onClear: () -> Unit,
+) {
+    var selectedLevel by remember { mutableStateOf<LogLevel?>(null) }
+    val filtered = remember(logs, selectedLevel) {
+        if (selectedLevel == null) logs else logs.filter { it.level == selectedLevel }
+    }
+    val listState = rememberLazyListState()
+    LaunchedEffect(filtered.size) {
+        if (filtered.isNotEmpty()) {
+            runCatching { listState.animateScrollToItem(filtered.lastIndex) }
+        }
+    }
+
+    val statusColor = when (tunnelState) {
+        is TunnelState.Connected -> PnifoxSpatialTokens.Success
+        is TunnelState.Connecting -> PnifoxSpatialTokens.AccentCyan
+        is TunnelState.Error -> PnifoxSpatialTokens.Error
+        TunnelState.Disconnected -> PnifoxSpatialTokens.TextDisabled
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Terminal,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = tr("Connection Logs", "لاگ‌های اتصال"),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = tr("${filtered.size} entries", "${filtered.size} خط لاگ"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = statusColor,
+                )
+            }
+            IconButton(onClick = onCopy) {
+                Icon(Icons.Rounded.ContentCopy, contentDescription = tr("Copy All", "کپی همه"))
+            }
+            IconButton(onClick = onClear) {
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = tr("Clear Logs", "پاک کردن"))
+            }
+        }
+
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            FilterChip(
+                selected = selectedLevel == null,
+                onClick = { selectedLevel = null },
+                label = { Text(tr("All", "همه")) },
+            )
+            FilterChip(
+                selected = selectedLevel == LogLevel.INFO,
+                onClick = { selectedLevel = LogLevel.INFO },
+                label = { Text("INFO") },
+            )
+            FilterChip(
+                selected = selectedLevel == LogLevel.WARN,
+                onClick = { selectedLevel = LogLevel.WARN },
+                label = { Text("WARN") },
+            )
+            FilterChip(
+                selected = selectedLevel == LogLevel.ERROR,
+                onClick = { selectedLevel = LogLevel.ERROR },
+                label = { Text("ERROR") },
+            )
+        }
+
+        Surface(
+            shape = RoundedCornerShape(PnifoxRadius.lg),
+            color = PnifoxSpatialTokens.ConsoleBg,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+        ) {
+            if (filtered.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(20.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = tr(
+                            "No logs yet. Connect any engine to watch live startup, scanning, and diagnostics here.",
+                            "هنوز لاگی ثبت نشده. با زدن دکمه اتصال در هر بخش، جزئیات زنده اسکن و اتصال اینجا جمع می‌شود.",
+                        ),
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        color = PnifoxSpatialTokens.TextDisabled,
+                    )
+                }
+            } else {
+                val keyedLogs = remember(filtered) {
+                    val counts = HashMap<String, Int>(filtered.size)
+                    filtered.map { entry ->
+                        val base = "${entry.timestamp}_${entry.tag}_${entry.message.hashCode()}"
+                        val occ = (counts[base] ?: 0) + 1
+                        counts[base] = occ
+                        "${base}#$occ" to entry
+                    }
+                }
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    itemsIndexed(
+                        items = keyedLogs,
+                        key = { _, (stableKey, _) -> stableKey },
+                    ) { _, (_, entry) ->
+                        val msg = entry.message
+                        val lineColor = when {
+                            entry.level == LogLevel.ERROR -> PnifoxSpatialTokens.Error
+                            entry.level == LogLevel.WARN -> PnifoxSpatialTokens.Warning
+                            msg.contains("[+]") || msg.contains("confirmed ready") || msg.contains("ready on") -> PnifoxSpatialTokens.Success
+                            msg.contains("Scanning") || msg.contains("candidate ok") || msg.contains("RealDelay") -> PnifoxSpatialTokens.AccentCyan
+                            else -> Color(0xFFD6DEEA)
+                        }
+                        Text(
+                            text = "[${entry.timestamp}] ${entry.tag}: $msg",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                            color = lineColor,
+                        )
+                    }
+                }
+            }
         }
     }
 }

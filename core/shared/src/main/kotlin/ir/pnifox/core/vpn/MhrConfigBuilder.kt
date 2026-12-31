@@ -148,10 +148,18 @@ object MhrConfigBuilder {
      * Derives the 16-char lowercase hex GATE_KEY for Code.gs from the Worker APP_KEY:
      * `hex(SHA-256("gate:" + appKey.trim())).take(16)`. Exact match with Go `deriveGateKey`.
      */
+    private fun escapeQuotedLiteral(raw: String): String =
+        raw.trim()
+            .replace("\r", "")
+            .replace("\n", "")
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+
     fun injectTunnelCodeGs(rawScript: String, gateKey: String, workerUrl: String): String {
-        var out = rawScript.replace("PASTE_16_CHAR_GATE_KEY_HERE", gateKey.trim())
-        val cleanWorker = workerUrl.trim()
-        if (cleanWorker.startsWith("http://", ignoreCase = true) || cleanWorker.startsWith("https://", ignoreCase = true)) {
+        val safeGate = escapeQuotedLiteral(gateKey)
+        var out = rawScript.replace("PASTE_16_CHAR_GATE_KEY_HERE", safeGate)
+        val cleanWorker = escapeQuotedLiteral(workerUrl)
+        if (cleanWorker.startsWith("https://", ignoreCase = true)) {
             val normalized = if (cleanWorker.endsWith("/")) cleanWorker else "$cleanWorker/"
             out = out.replace("https://mhr-tunnel-worker.YOUR-SUBDOMAIN.workers.dev/", normalized)
         }
@@ -170,6 +178,56 @@ object MhrConfigBuilder {
         return sb.toString()
     }
 
+    fun injectTunnelWranglerToml(rawToml: String, appKey: String): String {
+        val cleanKey = escapeQuotedLiteral(appKey)
+        if (cleanKey.isBlank()) return rawToml
+        return rawToml.replace("CHANGE-ME-TO-A-LONG-RANDOM-SECRET-KEY-32CHARS", cleanKey)
+    }
+
+    fun buildWorkerDeployBat(): String =
+        "@echo off\r\n" +
+            "chcp 65001 >nul\r\n" +
+            "cd /d \"%~dp0\"\r\n" +
+            "where node >nul 2>&1\r\n" +
+            "if errorlevel 1 (\r\n" +
+            "  echo [!] Node.js is not installed. Opening https://nodejs.org ...\r\n" +
+            "  start https://nodejs.org/\r\n" +
+            "  pause\r\n" +
+            "  exit /b 1\r\n" +
+            ")\r\n" +
+            "echo [1/2] Signing in to Cloudflare...\r\n" +
+            "call npx --yes wrangler login\r\n" +
+            "if errorlevel 1 (\r\n" +
+            "  echo [!] Cloudflare login failed or was cancelled.\r\n" +
+            "  pause\r\n" +
+            "  exit /b 1\r\n" +
+            ")\r\n" +
+            "echo.\r\n" +
+            "echo [2/2] Deploying PNIFOX MHR-Tunnel Worker...\r\n" +
+            "call npx --yes wrangler deploy\r\n" +
+            "if errorlevel 1 (\r\n" +
+            "  echo [!] Worker deployment failed. Check the error above.\r\n" +
+            "  pause\r\n" +
+            "  exit /b 1\r\n" +
+            ")\r\n" +
+            "echo.\r\n" +
+            "echo Copy the https://...workers.dev URL above and paste it into PNIFOX!\r\n" +
+            "pause\r\n"
+
+    fun buildWorkerDeploySh(): String =
+        "#!/usr/bin/env bash\n" +
+            "set -e\n" +
+            "cd \"\$(dirname \"\$0\")\"\n" +
+            "if ! command -v node >/dev/null 2>&1; then\n" +
+            "  echo '[!] Install Node.js first: https://nodejs.org'\n" +
+            "  exit 1\n" +
+            "fi\n" +
+            "echo '[1/2] Signing in to Cloudflare...'\n" +
+            "npx --yes wrangler login\n" +
+            "echo '[2/2] Deploying PNIFOX MHR-Tunnel Worker...'\n" +
+            "npx --yes wrangler deploy\n" +
+            "echo 'Copy the https://...workers.dev URL above and paste it into PNIFOX!'\n"
+
     /**
      * Builds CLI arguments for `mhr-tunnel` (`libmhrtunnel.so` / `mhr-tunnel.exe` / `mhr-tunnel`).
      */
@@ -186,8 +244,14 @@ object MhrConfigBuilder {
         val directWorker = mhr.tunnelDirectWorker.trim()
         val googleIp = mhr.googleIp.trim().ifBlank { "216.239.38.120" }
         val sni = mhr.frontDomain.trim().ifBlank { "dl.google.com" }
+        val cleanListenHost = listenHost.trim().ifBlank { "127.0.0.1" }
+        val formattedListenHost = if (cleanListenHost.contains(':') && !cleanListenHost.startsWith("[")) {
+            "[$cleanListenHost]"
+        } else {
+            cleanListenHost
+        }
         return buildList {
-            add("-listen"); add("$listenHost:${listenPort.coerceIn(1024, 65535)}")
+            add("-listen"); add("$formattedListenHost:${listenPort.coerceIn(1024, 65535)}")
             add("-key"); add(mhr.tunnelAppKey.trim())
             if (scriptUrls.isNotEmpty()) {
                 add("-scripts"); add(scriptUrls.joinToString(","))

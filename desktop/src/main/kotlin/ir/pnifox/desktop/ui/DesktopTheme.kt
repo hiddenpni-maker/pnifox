@@ -107,11 +107,12 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.platform.Font
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import ir.pnifox.core.model.AccentColorPref
 import ir.pnifox.core.model.ActiveSectionEngine
 import ir.pnifox.core.model.AppLanguage
@@ -392,20 +393,23 @@ fun PnifoxDesktopTheme(
     }
 
     val typography = remember(language) {
+        val isFa = language == AppLanguage.PERSIAN
         val base = Typography()
-        val fam = if (language == AppLanguage.PERSIAN) desktopVazirmatnFamily else FontFamily.SansSerif
+        val fam = if (isFa) desktopVazirmatnFamily else FontFamily.SansSerif
+        val lhScale = if (isFa) 1.15f else 1.05f
+        val ls = 0.sp
         base.copy(
-            displaySmall = base.displaySmall.copy(fontFamily = fam),
-            headlineSmall = base.headlineSmall.copy(fontFamily = fam),
-            titleLarge = base.titleLarge.copy(fontFamily = fam),
-            titleMedium = base.titleMedium.copy(fontFamily = fam),
-            titleSmall = base.titleSmall.copy(fontFamily = fam),
-            bodyLarge = base.bodyLarge.copy(fontFamily = fam),
-            bodyMedium = base.bodyMedium.copy(fontFamily = fam),
-            bodySmall = base.bodySmall.copy(fontFamily = fam),
-            labelLarge = base.labelLarge.copy(fontFamily = fam),
-            labelMedium = base.labelMedium.copy(fontFamily = fam),
-            labelSmall = base.labelSmall.copy(fontFamily = fam),
+            displaySmall = base.displaySmall.copy(fontFamily = fam, letterSpacing = ls, lineBreak = LineBreak.Heading),
+            headlineSmall = base.headlineSmall.copy(fontFamily = fam, fontSize = 21.sp, lineHeight = (28 * lhScale).sp, letterSpacing = ls, lineBreak = LineBreak.Heading),
+            titleLarge = base.titleLarge.copy(fontFamily = fam, fontSize = 18.sp, lineHeight = (24 * lhScale).sp, letterSpacing = ls, lineBreak = LineBreak.Heading),
+            titleMedium = base.titleMedium.copy(fontFamily = fam, fontSize = 15.sp, lineHeight = (21.5 * lhScale).sp, letterSpacing = ls, lineBreak = LineBreak.Heading),
+            titleSmall = base.titleSmall.copy(fontFamily = fam, fontSize = 13.5.sp, lineHeight = (19.5 * lhScale).sp, letterSpacing = ls, lineBreak = LineBreak.Heading),
+            bodyLarge = base.bodyLarge.copy(fontFamily = fam, fontSize = 14.sp, lineHeight = (20.5 * lhScale).sp, letterSpacing = ls, lineBreak = LineBreak.Paragraph),
+            bodyMedium = base.bodyMedium.copy(fontFamily = fam, fontSize = 13.sp, lineHeight = (19.5 * lhScale).sp, letterSpacing = ls, lineBreak = LineBreak.Paragraph),
+            bodySmall = base.bodySmall.copy(fontFamily = fam, fontSize = 12.sp, lineHeight = (17.5 * lhScale).sp, letterSpacing = ls, lineBreak = LineBreak.Paragraph),
+            labelLarge = base.labelLarge.copy(fontFamily = fam, fontSize = 13.sp, lineHeight = (18 * lhScale).sp, letterSpacing = ls, lineBreak = LineBreak.Heading),
+            labelMedium = base.labelMedium.copy(fontFamily = fam, fontSize = 12.sp, lineHeight = (16.5 * lhScale).sp, letterSpacing = ls, lineBreak = LineBreak.Paragraph),
+            labelSmall = base.labelSmall.copy(fontFamily = fam, fontSize = 11.5.sp, lineHeight = (16 * lhScale).sp, letterSpacing = ls, lineBreak = LineBreak.Paragraph),
         )
     }
 
@@ -483,8 +487,6 @@ fun DesktopBadgePill(
             style = MaterialTheme.typography.labelSmall,
             color = contentColor,
             fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
         )
     }
@@ -512,7 +514,7 @@ fun DesktopPrimaryButton(
             Icon(icon, null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
         }
-        Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
     }
 }
 
@@ -541,7 +543,7 @@ fun DesktopSecondaryButton(
             Icon(icon, null, tint = tint, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
         }
-        Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
     }
 }
 
@@ -630,8 +632,6 @@ fun DesktopTechnicalCopyRow(
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
                     color = valueColor,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             if (value.isNotBlank()) {
@@ -997,7 +997,7 @@ fun DesktopFoxMascot(
                     )
                     else -> dtr("Tap the Red power button to start ->", "برای شروع دکمه قرمز رو بزن 👈")
                 }
-                Text(headline, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = nodeAccent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(headline, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = nodeAccent)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     val activeConnForFlag = when {
                         isConnected -> tunnelState as TunnelState.Connected
@@ -1012,8 +1012,6 @@ fun DesktopFoxMascot(
                         text = sub,
                         style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         color = if (isError) DesktopSpatialTokens.Error else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -1164,7 +1162,6 @@ fun DesktopFoxMascot(
                             Text(
                                 text = if (copiedReport) dtr("Copied ✓", "کپی شد ✓") else dtr("Copy Full Report", "کپی گزارش کامل خطا"),
                                 style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -1223,15 +1220,13 @@ fun DesktopFoxMascot(
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.weight(1f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     if (onEnableTunMode != null) {
                         DesktopPrimaryButton(text = dtr("Enable TUN", "روشن کردن TUN"), onClick = onEnableTunMode)
                     }
                     if (onDismissTunSuggestion != null) {
                         TextButton(onClick = onDismissTunSuggestion) {
-                            Text(dtr("Hide", "بستن"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(dtr("Hide", "بستن"), style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
@@ -1276,8 +1271,6 @@ fun <T> DesktopDropdownButton(
                     text = if (label.isNotBlank()) "$label: $selectedText" else selectedText,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 Icon(Icons.Rounded.KeyboardArrowDown, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1300,8 +1293,6 @@ fun <T> DesktopDropdownButton(
                                 text = optionLabel(item),
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                 color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
                             )
                             if (isSelected) {
                                 Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))
@@ -1335,7 +1326,7 @@ fun DesktopInfoPopupButton(
     ) {
         Icon(Icons.Rounded.Info, null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.width(5.dp))
-        Text(buttonLabel, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(buttonLabel, style = MaterialTheme.typography.labelSmall)
     }
     if (open) {
         AlertDialog(
@@ -1469,8 +1460,6 @@ fun DesktopTelemetryBar(
                             text = dtr("Network changes: ", "تغییرات شبکه: ") + networkChangeSummary,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -1507,8 +1496,6 @@ private fun TelemetryMiniTile(
                     "\u2066$value  •  $sub\u2069",
                     style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -1551,8 +1538,6 @@ fun DesktopLiveLogConsole(
                 },
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             IconButton(onClick = onCopy, modifier = Modifier.size(28.dp)) {

@@ -77,7 +77,11 @@ class TcpOnlySocks5Sanitizer(
             while (running.get() && !srv.isClosed) {
                 try {
                     val client = srv.accept()
-                    executor.execute { handleClient(client) }
+                    try {
+                        executor.execute { handleClient(client) }
+                    } catch (_: Throwable) {
+                        runCatching { client.close() }
+                    }
                 } catch (_: Throwable) {
                     if (!running.get()) break
                 }

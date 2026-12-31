@@ -49,7 +49,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import ir.pnifox.core.model.ChainBridgeSettings
@@ -111,15 +110,11 @@ fun PnifoxListDropdown(
                         text = label,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = selected?.label ?: selectedId,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Icon(
@@ -144,16 +139,12 @@ fun PnifoxListDropdown(
                                 text = opt.label,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                 color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                             if (!opt.subtitle.isNullOrBlank()) {
                                 Text(
                                     text = opt.subtitle,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -202,12 +193,10 @@ fun LtrSettingTextField(
         label = {
             Text(
                 text = label,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
         },
         placeholder = if (placeholder.isNotBlank()) {
-            { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            { Text(placeholder) }
         } else null,
         textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
         singleLine = true,
@@ -275,8 +264,6 @@ fun ChainBridgeSettingsCard(
                         },
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
                 }
@@ -497,8 +484,6 @@ private fun WarpManualControls(
             Spacer(Modifier.width(6.dp))
             Text(
                 text = if (scanningIp) tr("Scanning IP...", "اسکن IP...") else tr("Auto-Scan IP", "اسکن خودکار IP"),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
         }
@@ -550,8 +535,6 @@ private fun WarpManualControls(
             Spacer(Modifier.width(6.dp))
             Text(
                 text = if (scanningSni) tr("Scanning SNI...", "اسکن SNI...") else tr("Auto-Scan SNI", "اسکن خودکار SNI"),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -706,7 +689,7 @@ private fun WarpManualControls(
     ) {
         Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
-        Text(tr("Reset WARP Defaults", "بازگشت به پیش‌فرض WARP"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(tr("Reset WARP Defaults", "بازگشت به پیش‌فرض WARP"))
     }
 }
 
@@ -746,16 +729,31 @@ private fun OpenRungManualControls(
 
     LtrSettingTextField(
         value = settings.openRungRelayId,
-        onValueChange = { v -> onUpdate { it.copy(openRungRelayId = v.trim()) } },
+        onValueChange = { v ->
+            val clean = ir.pnifox.core.vpn.ChainBridgeArgBuilder.sanitizeCliValue(v)
+            onUpdate { it.copy(openRungRelayId = clean) }
+        },
         label = tr("Specific Relay ID / Label (optional)", "شناسه رله خاص (اختیاری)"),
     )
 
+    val brokerTrimmed = settings.openRungBrokerUrl.trim()
+    val brokerInvalid = brokerTrimmed.isNotEmpty() && !ir.pnifox.core.vpn.ChainBridgeArgBuilder.isSafeOpenRungBrokerUrl(brokerTrimmed)
     LtrSettingTextField(
         value = settings.openRungBrokerUrl,
         onValueChange = { v -> onUpdate { it.copy(openRungBrokerUrl = v.trim()) } },
         label = tr("Custom Broker URL (optional)", "آدرس Broker دستی (اختیاری)"),
         placeholder = "https://...",
     )
+    if (brokerInvalid) {
+        Text(
+            text = tr(
+                "Must be a public https:// broker URL (local/http URLs are ignored).",
+                "آدرس بروکر باید با https:// و عمومی باشد (آدرس‌های http یا محلی نادیده گرفته می‌شوند).",
+            ),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
 
     OutlinedButton(
         onClick = {
@@ -772,7 +770,7 @@ private fun OpenRungManualControls(
     ) {
         Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
-        Text(tr("Reset OpenRung Defaults", "بازگشت به پیش‌فرض OpenRung"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(tr("Reset OpenRung Defaults", "بازگشت به پیش‌فرض OpenRung"))
     }
 }
 

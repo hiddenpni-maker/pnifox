@@ -59,7 +59,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -79,7 +78,6 @@ import ir.pnifox.core.ui.CoreLogsModalSheet
 import ir.pnifox.core.ui.FoxConnectionMascot
 import ir.pnifox.core.ui.FoxEyePrivacyToggle
 import ir.pnifox.core.ui.maskEmailForPrivacy
-import ir.pnifox.core.ui.LiveActivityLogPanel
 import ir.pnifox.core.ui.PnifoxBadgePill
 import ir.pnifox.core.ui.PnifoxCard
 import ir.pnifox.core.ui.PnifoxConnectButton
@@ -156,7 +154,9 @@ class ProtonViewModel @Inject constructor(
         val bins = cachedBins
         val hasProton = bins.any { it.binary == NativeBinaryId.PROTON && it.isAvailable }
         val hasSingBox = bins.any { it.binary == NativeBinaryId.SING_BOX && it.isAvailable }
-        val ok = when (app.effectiveProtonChain()) {
+        val hasTun2Socks = app.connectionMode != ConnectionMode.VPN ||
+            bins.any { it.binary == NativeBinaryId.HEV_SOCKS5_TUNNEL && it.isAvailable }
+        val ok = hasTun2Socks && when (app.effectiveProtonChain()) {
             "warp" -> hasProton && hasSingBox && bins.any { it.binary == NativeBinaryId.PNIFOX_CORE && it.isAvailable }
             "direct" -> hasProton && hasSingBox
             else -> hasProton && hasSingBox &&
@@ -215,11 +215,21 @@ class ProtonViewModel @Inject constructor(
 
     fun login(username: String, password: String, totp: String) {
         if (auxFlow.value.isLoggingIn) return
+        val cleanUser = username.trim()
+        val cleanTotp = totp.trim()
+        if (cleanUser.isBlank() || password.isBlank()) {
+            auxFlow.update { it.copy(loginError = "Username and password are required.") }
+            return
+        }
+        if (cleanTotp.isNotEmpty() && (cleanTotp.length != 6 || !cleanTotp.all { it.isDigit() })) {
+            auxFlow.update { it.copy(loginError = "2FA code must be exactly 6 digits.") }
+            return
+        }
         viewModelScope.launch {
             auxFlow.update { it.copy(isLoggingIn = true, loginError = "") }
             val conn = uiState.value.tunnelState as? TunnelState.Connected
             val activePort = conn?.localSocksPort ?: 0
-            val res = processManager.loginProtonAccount(username, password, totp, activePort, conn?.section)
+            val res = processManager.loginProtonAccount(cleanUser, password, cleanTotp, activePort, conn?.section)
             res.fold(
                 onSuccess = { st ->
                     val c = uiState.value.appSettings.protonCountry
@@ -241,7 +251,7 @@ class ProtonViewModel @Inject constructor(
     }
 
     fun setCountry(code: String) {
-        val cc = code.trim().uppercase().ifBlank { "NL" }
+        val cc = code.trim().uppercase().ifBlank { "AUTO" }
         viewModelScope.launch {
             prefs.updateAppSettings { it.copy(protonCountry = cc, protonServerName = "") }
             if (auxFlow.value.accountStatus.loggedIn) {
@@ -311,6 +321,13 @@ fun ProtonRoute(
         viewModel.refreshStatus()
     }
 
+    LaunchedEffect(state.accountStatus.loggedIn) {
+        if (state.accountStatus.loggedIn) {
+            password = ""
+            totp = ""
+        }
+    }
+
     val vpnPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
     ) { res ->
@@ -353,7 +370,7 @@ fun ProtonRoute(
                         FoxConnectionMascot(
                             tunnelState = state.tunnelState,
                             section = ActiveSectionEngine.PROTON,
-                            onSuggestionClick = { viewModel.toggleConnect() },
+                            onSuggestionClick = { onConnectTap() },
                         )
                         Spacer(Modifier.height(10.dp))
                         PnifoxConnectButton(
@@ -429,8 +446,6 @@ fun ProtonRoute(
                                     text = tr("Step-by-Step Setup Guide", "راهنمای مرحله‌به‌مرحله راه‌اندازی"),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             OutlinedButton(onClick = { showGuide = !showGuide }) {
@@ -496,8 +511,6 @@ fun ProtonRoute(
                                     text = tr("Proton Free Account", "اکانت رایگان Proton"),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             if (state.accountStatus.loggedIn) {
@@ -544,7 +557,7 @@ fun ProtonRoute(
                                 OutlinedTextField(
                                     value = username,
                                     onValueChange = { username = it },
-                                    label = { Text(tr("Proton Username or Email", "نام کاربری یا ایمیل پروتون"), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                                    label = { Text(tr("Proton Username or Email", "نام کاربری یا ایمیل پروتون")) },
                                     placeholder = { Text("username@proton.me") },
                                     leadingIcon = { Icon(Icons.Rounded.Person, null, modifier = Modifier.size(18.dp)) },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
@@ -555,7 +568,7 @@ fun ProtonRoute(
                                 OutlinedTextField(
                                     value = password,
                                     onValueChange = { password = it },
-                                    label = { Text(tr("Password", "رمز عبور"), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                                    label = { Text(tr("Password", "رمز عبور")) },
                                     leadingIcon = { Icon(Icons.Rounded.Lock, null, modifier = Modifier.size(18.dp)) },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                                     visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
@@ -574,7 +587,7 @@ fun ProtonRoute(
                                 OutlinedTextField(
                                     value = totp,
                                     onValueChange = { totp = it.filter { ch -> ch.isDigit() }.take(6) },
-                                    label = { Text(tr("2FA Code (optional)", "کد تایید ۲ مرحله‌ای (اختیاری)"), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                                    label = { Text(tr("2FA Code (optional)", "کد تایید ۲ مرحله‌ای (اختیاری)")) },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                                     singleLine = true,
@@ -595,7 +608,7 @@ fun ProtonRoute(
                                 if (state.isLoggingIn) {
                                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                                     Spacer(Modifier.width(8.dp))
-                                    Text(tr("Signing in via WARP...", "در حال ورود از طریق WARP..."))
+                                    Text(tr("Signing in...", "در حال ورود به حساب پروتون..."))
                                 } else {
                                     Text(tr("Sign In & Fetch Free Servers", "ورود و دریافت سرورهای رایگان"))
                                 }
@@ -677,7 +690,7 @@ fun ProtonRoute(
                             )
                             if (state.servers.isNotEmpty()) {
                                 HorizontalDivider()
-                                state.servers.take(12).forEach { srv ->
+                                state.servers.forEach { srv ->
                                     val selected = app.protonServerName.equals(srv.name, ignoreCase = true)
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -691,8 +704,6 @@ fun ProtonRoute(
                                                 text = "${srv.name}${if (srv.city.isNotBlank()) " • ${srv.city}" else ""}",
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
                                             )
                                             Text(
                                                 text = "Load: ${srv.load}% • ${srv.entryIp}",
@@ -714,17 +725,7 @@ fun ProtonRoute(
             }
 
             // 6. Live Logs Panel
-            item {
-                LiveActivityLogPanel(
-                    tunnelState = state.tunnelState,
-                    section = ActiveSectionEngine.PROTON,
-                    logs = state.logs,
-                    onCopy = { clipboard.setText(AnnotatedString(viewModel.exportLogs())) },
-                    onExpandAll = { showLogsSheet = true },
-                    cardPadding = metrics.cardPadding,
-                )
-            }
-        }
+}
     }
 
     if (showLogsSheet) {

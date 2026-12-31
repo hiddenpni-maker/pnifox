@@ -128,7 +128,7 @@ object EchBootstrapResolver {
         val req = Request.Builder().url(url).header("Accept", "application/dns-json").build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return@use null
-            extractEchBase64FromDohJson(resp.body?.string().orEmpty())
+            extractEchBase64FromDohJson(resp.peekBody(64L * 1024L).string())
         }
     }.getOrNull()
 

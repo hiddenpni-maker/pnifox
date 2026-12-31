@@ -38,6 +38,7 @@ import ir.pnifox.core.vpn.NativeProcessManager
 import ir.pnifox.core.vpn.VpnController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -201,7 +202,7 @@ class HomeViewModel @Inject constructor(
     }
 
     fun selectKeyTarget(target: AetherIdentityTarget) {
-        aetherRuntime.value = aetherRuntime.value.copy(selectedKeyTarget = target)
+        aetherRuntime.update { it.copy(selectedKeyTarget = target) }
     }
 
     fun generateAetherKeys() {
@@ -210,10 +211,12 @@ class HomeViewModel @Inject constructor(
         val aether = uiState.value.aetherSettings
 
         viewModelScope.launch {
-            aetherRuntime.value = aetherRuntime.value.copy(
-                isRegisteringKeys = true,
-                keyActionMessage = "Registering ${target.label} keys via AETHER core...",
-            )
+            aetherRuntime.update {
+                it.copy(
+                    isRegisteringKeys = true,
+                    keyActionMessage = "Registering ${target.label} keys via AETHER core...",
+                )
+            }
 
             // Prefer native libaether.so --register so aether*.toml gets full MASQUE cert + WG keys.
             val nativeRes = processManager.runAetherRegister(target, aether)
@@ -221,16 +224,18 @@ class HomeViewModel @Inject constructor(
                 val ids = processManager.inspectAetherIdentities()
                 preferencesRepo.updateAetherSettings {
                     it.copy(
-                        masqueAccountRegistered = ids.hasMasqueToml || it.masqueAccountRegistered,
-                        wgAccountRegistered = ids.hasWgToml || it.wgAccountRegistered,
-                        goolAccountRegistered = ids.hasGoolToml || it.goolAccountRegistered,
+                        masqueAccountRegistered = ids.hasMasqueToml,
+                        wgAccountRegistered = ids.hasWgToml,
+                        goolAccountRegistered = ids.hasGoolToml,
                     )
                 }
-                aetherRuntime.value = aetherRuntime.value.copy(
-                    isRegisteringKeys = false,
-                    identities = ids,
-                    keyActionMessage = "Keys generated and saved to aether config (${nativeRes.getOrNull()}).",
-                )
+                aetherRuntime.update {
+                    it.copy(
+                        isRegisteringKeys = false,
+                        identities = ids,
+                        keyActionMessage = "Keys generated and saved to aether config (${nativeRes.getOrNull()}).",
+                    )
+                }
             } else {
                 // Fallback direct WARP registration via Cloudflare API
                 val fallbackTags = if (target == AetherIdentityTarget.ALL) {
@@ -239,9 +244,6 @@ class HomeViewModel @Inject constructor(
                     listOf(target.name)
                 }
                 var savedCount = 0
-                var masqueOk = false
-                var wgOk = false
-                var goolOk = false
                 var lastDevice = ""
                 var lastErr: String? = null
                 for (tag in fallbackTags) {
@@ -253,32 +255,34 @@ class HomeViewModel @Inject constructor(
                         dataRepo.saveWarpKey(key)
                         savedCount++
                         lastDevice = key.deviceId.take(8)
-                        when (tag.uppercase()) {
-                            "WIREGUARD" -> wgOk = true
-                            "GOOL" -> goolOk = true
-                            else -> masqueOk = true
-                        }
                     }.onFailure { err ->
                         lastErr = err.message
                     }
                 }
+                val ids = processManager.inspectAetherIdentities()
                 if (savedCount > 0) {
                     preferencesRepo.updateAetherSettings { cur ->
                         cur.copy(
-                            masqueAccountRegistered = cur.masqueAccountRegistered || masqueOk,
-                            wgAccountRegistered = cur.wgAccountRegistered || wgOk,
-                            goolAccountRegistered = cur.goolAccountRegistered || goolOk,
+                            masqueAccountRegistered = ids.hasMasqueToml,
+                            wgAccountRegistered = ids.hasWgToml,
+                            goolAccountRegistered = ids.hasGoolToml,
                         )
                     }
-                    aetherRuntime.value = aetherRuntime.value.copy(
-                        isRegisteringKeys = false,
-                        keyActionMessage = "API fallback key(s) saved ($savedCount, $lastDevice); native libaether.so registration still required if .toml is missing.",
-                    )
+                    aetherRuntime.update {
+                        it.copy(
+                            isRegisteringKeys = false,
+                            identities = ids,
+                            keyActionMessage = "API fallback key(s) saved ($savedCount, $lastDevice); native libaether.so registration still required if .toml is missing.",
+                        )
+                    }
                 } else {
-                    aetherRuntime.value = aetherRuntime.value.copy(
-                        isRegisteringKeys = false,
-                        keyActionMessage = "Key generation failed: ${nativeRes.exceptionOrNull()?.message ?: lastErr}",
-                    )
+                    aetherRuntime.update {
+                        it.copy(
+                            isRegisteringKeys = false,
+                            identities = ids,
+                            keyActionMessage = "Key generation failed: ${nativeRes.exceptionOrNull()?.message ?: lastErr}",
+                        )
+                    }
                 }
             }
         }
@@ -315,8 +319,15 @@ class HomeViewModel @Inject constructor(
     }
 
     fun updateAether(transform: (AetherSettings) -> AetherSettings) {
+        val prevTransport = uiState.value.aetherSettings.masqueTransport
         viewModelScope.launch {
-            preferencesRepo.updateAetherSettings(transform)
+            preferencesRepo.updateAetherSettings { cur ->
+                val updated = transform(cur)
+                if (updated.masqueTransport != prevTransport) {
+                    aetherRuntime.update { it.copy(masqueSniResults = emptyList(), masqueSniStatusMsg = null) }
+                }
+                updated
+            }
         }
     }
 
@@ -510,10 +521,16 @@ class HomeViewModel @Inject constructor(
             )
             try {
                 val targetIp = aether.endpointIp.ifBlank { aether.lastScannedEndpointIp }
+                val probeTransport = if (aether.masqueTransport == ir.pnifox.core.model.MasqueTransport.HTTP2) {
+                    ir.pnifox.core.vpn.MasqueProbeTransport.HTTP2
+                } else {
+                    ir.pnifox.core.vpn.MasqueProbeTransport.HTTP3
+                }
                 val results = ir.pnifox.core.vpn.MasqueSniScanner.scanBestSnis(
                     endpointIp = targetIp,
                     endpointPort = aether.endpointPort,
                     currentSni = aether.sni,
+                    transport = probeTransport,
                 )
                 val best = results.firstOrNull { it.reachable }
                 if (best != null) {
@@ -760,7 +777,7 @@ class HomeViewModel @Inject constructor(
     fun fetchEchConfigNow() {
         if (aetherRuntime.value.isFetchingEch) return
         viewModelScope.launch {
-            aetherRuntime.value = aetherRuntime.value.copy(isFetchingEch = true)
+            aetherRuntime.update { it.copy(isFetchingEch = true) }
             try {
                 val aether = uiState.value.aetherSettings
                 val res = withContext(Dispatchers.IO) {
@@ -774,22 +791,22 @@ class HomeViewModel @Inject constructor(
                     preferencesRepo.updateAetherSettings {
                         it.copy(echEnabled = true, echBase64Override = res.echConfigBase64)
                     }
-                    aetherRuntime.value = aetherRuntime.value.copy(
-                        keyActionMessage = "Smart ECH ready via ${res.sourceLabel}",
-                    )
+                    aetherRuntime.update {
+                        it.copy(keyActionMessage = "Smart ECH ready via ${res.sourceLabel}")
+                    }
                 } else {
-                    aetherRuntime.value = aetherRuntime.value.copy(
-                        keyActionMessage = "Could not fetch external ECH; Aether will use --ech auto.",
-                    )
+                    aetherRuntime.update {
+                        it.copy(keyActionMessage = "Could not fetch external ECH; Aether will use --ech auto.")
+                    }
                 }
             } finally {
-                aetherRuntime.value = aetherRuntime.value.copy(isFetchingEch = false)
+                aetherRuntime.update { it.copy(isFetchingEch = false) }
             }
         }
     }
 
     fun dismissBanner() {
-        aetherRuntime.value = aetherRuntime.value.copy(keyActionMessage = null)
+        aetherRuntime.update { it.copy(keyActionMessage = null) }
     }
 
     fun clearLogs() = logRingBuffer.clear()

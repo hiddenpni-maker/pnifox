@@ -44,7 +44,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -61,7 +60,6 @@ import ir.pnifox.core.model.OpenRungRelayInfo
 import ir.pnifox.core.model.TunnelState
 import ir.pnifox.core.ui.CoreLogsModalSheet
 import ir.pnifox.core.ui.FoxConnectionMascot
-import ir.pnifox.core.ui.LiveActivityLogPanel
 import ir.pnifox.core.ui.PnifoxBadgePill
 import ir.pnifox.core.ui.PnifoxCard
 import ir.pnifox.core.ui.PnifoxConnectButton
@@ -123,7 +121,13 @@ class OpenRungViewModel @Inject constructor(
         vpnController.sessionTxBytes,
     ) { rx, tx, sRx, sTx -> longArrayOf(rx, tx, sRx, sTx) }
 
-    private val cachedBins by lazy { binaryRegistry.inspectAll() }
+    private val binsFlow = MutableStateFlow(binaryRegistry.inspectAll())
+    private var probeJob: kotlinx.coroutines.Job? = null
+    private val probeGen = java.util.concurrent.atomic.AtomicLong(0L)
+
+    fun refreshBinaries() {
+        binsFlow.value = binaryRegistry.inspectAll()
+    }
 
     val uiState: StateFlow<OpenRungUiState> = combine(
         prefs.appSettingsFlow,
@@ -132,7 +136,7 @@ class OpenRungViewModel @Inject constructor(
         auxFlow,
         logRingBuffer.logsFlow,
     ) { app, tunnel, traffic, aux, logList ->
-        val bins = cachedBins
+        val bins = binsFlow.value
         val bridgeOk = bins.firstOrNull { it.binary == NativeBinaryId.OPENRUNG }?.isAvailable ?: false
         val xrayOk = bins.firstOrNull { it.binary == NativeBinaryId.XRAY }?.isAvailable ?: false
         OpenRungUiState(
@@ -175,12 +179,23 @@ class OpenRungViewModel @Inject constructor(
         viewModelScope.launch { prefs.updateAppSettings(transform) }
     }
 
-    fun probeRelays() {
-        if (auxFlow.value.probingRelays) return
-        val country = uiState.value.appSettings.openRungCountry
+    fun selectCountry(code: String) {
+        probeJob?.cancel()
+        probeGen.incrementAndGet()
+        auxFlow.update { it.copy(probingRelays = false, relays = emptyList(), probeError = "") }
         viewModelScope.launch {
+            prefs.updateAppSettings { it.copy(openRungCountry = code.trim().uppercase().ifBlank { "AUTO" }, openRungRelayId = "") }
+        }
+    }
+
+    fun probeRelays() {
+        probeJob?.cancel()
+        val gen = probeGen.incrementAndGet()
+        val country = uiState.value.appSettings.openRungCountry
+        probeJob = viewModelScope.launch {
             auxFlow.update { it.copy(probingRelays = true, probeError = "") }
             val res = processManager.fetchOpenRungRelays(country)
+            if (probeGen.get() != gen) return@launch
             auxFlow.update { cur ->
                 res.fold(
                     onSuccess = { list -> cur.copy(probingRelays = false, relays = list, probeError = "") },
@@ -218,6 +233,10 @@ fun OpenRungRoute(viewModel: OpenRungViewModel = hiltViewModel()) {
             viewModel.toggleConnect()
             return
         }
+        if (!state.bridgeReady || !state.xrayReady) {
+            viewModel.refreshBinaries()
+            return
+        }
         if (app.connectionMode == ConnectionMode.VPN) {
             val intent = viewModel.prepareVpnIntent()
             if (intent != null) {
@@ -244,7 +263,7 @@ fun OpenRungRoute(viewModel: OpenRungViewModel = hiltViewModel()) {
                         FoxConnectionMascot(
                             tunnelState = state.tunnelState,
                             section = ActiveSectionEngine.OPENRUNG,
-                            onSuggestionClick = { viewModel.toggleConnect() },
+                            onSuggestionClick = { onConnectTap() },
                         )
                         Spacer(Modifier.height(10.dp))
                         PnifoxConnectButton(
@@ -363,7 +382,7 @@ fun OpenRungRoute(viewModel: OpenRungViewModel = hiltViewModel()) {
                             label = tr("Relay Country", "کشور رله خروجی"),
                             selectedId = app.openRungCountry,
                             options = countries.map { (code, label) -> DropdownOption(code, label) },
-                            onSelect = { code -> viewModel.updateApp { it.copy(openRungCountry = code, openRungRelayId = "") } },
+                            onSelect = { code -> viewModel.selectCountry(code) },
                         )
 
                         val transports = listOf(
@@ -394,8 +413,6 @@ fun OpenRungRoute(viewModel: OpenRungViewModel = hiltViewModel()) {
                                 text = tr("Signed Relay Explorer", "لیست رله‌های امضاشده"),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f).padding(end = 8.dp),
                             )
                             OutlinedButton(
@@ -423,8 +440,6 @@ fun OpenRungRoute(viewModel: OpenRungViewModel = hiltViewModel()) {
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f).padding(end = 8.dp),
                                 )
                                 OutlinedButton(onClick = { viewModel.updateApp { it.copy(openRungRelayId = "") } }) {
@@ -451,7 +466,29 @@ fun OpenRungRoute(viewModel: OpenRungViewModel = hiltViewModel()) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         } else {
-                            state.relays.take(12).forEach { r ->
+                            var showAllRelays by remember(state.relays) { mutableStateOf(false) }
+                            val visibleRelays = if (showAllRelays) state.relays else state.relays.take(12)
+                            if (state.relays.size > 12) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = if (showAllRelays) {
+                                            tr("Showing all ${state.relays.size} relays", "نمایش همه ${state.relays.size} رله")
+                                        } else {
+                                            tr("Showing 12 of ${state.relays.size} relays", "نمایش ۱۲ از ${state.relays.size} رله")
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    OutlinedButton(onClick = { showAllRelays = !showAllRelays }) {
+                                        Text(if (showAllRelays) tr("Show top 12", "۱۲ مورد اول") else tr("Show all", "نمایش همه"))
+                                    }
+                                }
+                            }
+                            visibleRelays.forEach { r ->
                                 val pinned = app.openRungRelayId == r.id
                                 Surface(
                                     onClick = { viewModel.updateApp { it.copy(openRungRelayId = if (pinned) "" else r.id) } },
@@ -473,18 +510,23 @@ fun OpenRungRoute(viewModel: OpenRungViewModel = hiltViewModel()) {
                                             )
                                             Spacer(Modifier.width(8.dp))
                                         }
+                                        val shortId = if (r.id.length > 18) "${r.id.take(10)}…${r.id.takeLast(4)}" else r.id
+                                        val countryTag = r.country.ifBlank { "?" }
+                                        val primaryTitle = if (r.city.isNotBlank()) {
+                                            "${r.city} ($countryTag)"
+                                        } else {
+                                            "\u2066$shortId\u2069 ($countryTag)"
+                                        }
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = "${r.id} (${r.country.ifBlank { "?" }})",
+                                                text = primaryTitle,
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
                                             )
                                             val caps = buildList {
                                                 if (r.hasReality) add("REALITY")
                                                 if (r.hasWss) add("WSS")
-                                                if (r.city.isNotBlank()) add(r.city)
+                                                if (r.city.isNotBlank()) add("\u2066$shortId\u2069")
                                             }.joinToString(" • ")
                                             Text(
                                                 text = caps,
@@ -493,7 +535,7 @@ fun OpenRungRoute(viewModel: OpenRungViewModel = hiltViewModel()) {
                                             )
                                         }
                                         Text(
-                                            text = if (r.latencyMs > 0) "${r.latencyMs} ms" else "—",
+                                            text = if (r.latencyMs > 0) "\u2066${r.latencyMs} ms\u2069" else "—",
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = if (r.latencyMs in 1..220) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -507,17 +549,7 @@ fun OpenRungRoute(viewModel: OpenRungViewModel = hiltViewModel()) {
             }
 
             // 6. Live Logs
-            item {
-                LiveActivityLogPanel(
-                    tunnelState = state.tunnelState,
-                    section = ActiveSectionEngine.OPENRUNG,
-                    logs = state.logs,
-                    onCopy = { clipboard.setText(AnnotatedString(viewModel.exportLogs())) },
-                    onExpandAll = { showLogsSheet = true },
-                    cardPadding = metrics.cardPadding,
-                )
-            }
-        }
+}
     }
 
     if (showLogsSheet) {

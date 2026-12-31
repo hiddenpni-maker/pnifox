@@ -37,8 +37,11 @@ object MhrShareCodec {
             put("parallel_relay", settings.parallelRelay)
             put("force_http1", settings.forceHttp1)
             put("youtube_via_relay", settings.youtubeViaRelay)
+            put("block_quic", settings.blockQuic)
+            put("block_stun", settings.blockStun)
             put("block_doh", settings.blockDoh)
             put("tunnel_doh", settings.tunnelDoh)
+            if (settings.upstreamSocks5.isNotBlank()) put("upstream_socks5", settings.upstreamSocks5)
             if (settings.tunnelAppKey.isNotBlank()) put("tunnel_app_key", settings.tunnelAppKey)
             if (settings.tunnelDirectWorker.isNotBlank()) put("tunnel_direct_worker", settings.tunnelDirectWorker)
             put("tunnel_poll_ms", settings.tunnelPollMs)
@@ -90,15 +93,18 @@ object MhrShareCodec {
             googleIp = obj["google_ip"]?.jsonPrimitive?.content?.ifBlank { base.googleIp } ?: base.googleIp,
             sniHosts = snis,
             verifySsl = obj["verify_ssl"]?.jsonPrimitive?.booleanOrNull ?: base.verifySsl,
-            parallelRelay = obj["parallel_relay"]?.jsonPrimitive?.intOrNull ?: base.parallelRelay,
+            parallelRelay = (obj["parallel_relay"]?.jsonPrimitive?.intOrNull ?: base.parallelRelay).coerceIn(1, 32),
             forceHttp1 = obj["force_http1"]?.jsonPrimitive?.booleanOrNull ?: base.forceHttp1,
+            blockQuic = obj["block_quic"]?.jsonPrimitive?.booleanOrNull ?: base.blockQuic,
+            blockStun = obj["block_stun"]?.jsonPrimitive?.booleanOrNull ?: base.blockStun,
             youtubeViaRelay = obj["youtube_via_relay"]?.jsonPrimitive?.booleanOrNull ?: base.youtubeViaRelay,
             blockDoh = obj["block_doh"]?.jsonPrimitive?.booleanOrNull ?: base.blockDoh,
             tunnelDoh = obj["tunnel_doh"]?.jsonPrimitive?.booleanOrNull ?: base.tunnelDoh,
+            upstreamSocks5 = obj["upstream_socks5"]?.jsonPrimitive?.content ?: base.upstreamSocks5,
             tunnelAppKey = obj["tunnel_app_key"]?.jsonPrimitive?.content ?: base.tunnelAppKey,
             tunnelDirectWorker = obj["tunnel_direct_worker"]?.jsonPrimitive?.content ?: base.tunnelDirectWorker,
-            tunnelPollMs = obj["tunnel_poll_ms"]?.jsonPrimitive?.intOrNull ?: base.tunnelPollMs,
-            tunnelBatchMs = obj["tunnel_batch_ms"]?.jsonPrimitive?.intOrNull ?: base.tunnelBatchMs,
+            tunnelPollMs = (obj["tunnel_poll_ms"]?.jsonPrimitive?.intOrNull ?: base.tunnelPollMs).coerceIn(200, 30_000),
+            tunnelBatchMs = (obj["tunnel_batch_ms"]?.jsonPrimitive?.intOrNull ?: base.tunnelBatchMs).coerceIn(10, 5_000),
         )
     }
 
@@ -113,7 +119,12 @@ object MhrShareCodec {
             var total = 0
             while (!inflater.finished()) {
                 val count = inflater.inflate(buf)
-                if (count == 0) break
+                if (count == 0) {
+                    if (inflater.needsInput() || inflater.needsDictionary()) {
+                        error("Truncated or invalid zlib stream")
+                    }
+                    break
+                }
                 total += count
                 if (total > MAX_INFLATE_BYTES) {
                     error("Compressed payload exceeds $MAX_INFLATE_BYTES bytes")

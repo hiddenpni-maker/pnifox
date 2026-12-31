@@ -75,6 +75,7 @@ enum class DesktopTab(
     DNS("DNS Tunnel", "تونل DNS"),
     SCANNER("IP Scanner", "اسکنر IP"),
     STATS("Traffic Stats", "نمودار مصرف"),
+    LOGS("Logs", "لاگ‌ها"),
     SETTINGS("Settings & Guide", "تنظیمات و راهنما"),
 }
 

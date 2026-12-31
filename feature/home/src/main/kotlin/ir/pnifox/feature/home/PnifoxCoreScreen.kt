@@ -51,7 +51,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -67,7 +66,6 @@ import ir.pnifox.core.model.NativeBinaryId
 import ir.pnifox.core.model.TunnelState
 import ir.pnifox.core.ui.CoreLogsModalSheet
 import ir.pnifox.core.ui.FoxConnectionMascot
-import ir.pnifox.core.ui.LiveActivityLogPanel
 import ir.pnifox.core.ui.PnifoxBadgePill
 import ir.pnifox.core.ui.PnifoxCard
 import ir.pnifox.core.ui.PnifoxConnectButton
@@ -354,8 +352,6 @@ fun PnifoxCoreRoute(
                                     text = tr("PNIFOX Proprietary Core", "هسته اختصاصی PNIFOX Core"),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = tr(
@@ -364,8 +360,6 @@ fun PnifoxCoreRoute(
                                     ),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -570,7 +564,7 @@ fun PnifoxCoreRoute(
                                         ) {
                                             Icon(Icons.Rounded.SwapHoriz, null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))
-                                            Text(tr("Next Exit", "خروجی بعدی"), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(tr("Next Exit", "خروجی بعدی"), style = MaterialTheme.typography.labelMedium)
                                         }
                                     } else {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -625,7 +619,7 @@ fun PnifoxCoreRoute(
                                 Icon(Icons.Rounded.Shield, null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                             }
-                            Text(tr("Auto-Pilot (3s)", "تست DPI (۳ث)"), maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            Text(tr("Auto-Pilot (3s)", "تست DPI (۳ث)"), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
                         OutlinedButton(
                             onClick = viewModel::runAlpnScan,
@@ -729,7 +723,7 @@ fun PnifoxCoreRoute(
                             FilterChip(
                                 selected = state.appSettings.pnifoxCoreCleanExitEngine.equals(engineCode, ignoreCase = true),
                                 onClick = { viewModel.updateApp { it.copy(pnifoxCoreCleanExitEngine = engineCode) } },
-                                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text(label) },
                             )
                         }
                     }
@@ -809,7 +803,7 @@ fun PnifoxCoreRoute(
                                         height = 14.dp,
                                     )
                                 },
-                                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text(label) },
                             )
                         }
                     }
@@ -864,7 +858,7 @@ fun PnifoxCoreRoute(
                             FilterChip(
                                 selected = state.appSettings.pnifoxCorePrewarmTtlSec == sec,
                                 onClick = { viewModel.updateApp { it.copy(pnifoxCorePrewarmTtlSec = sec) } },
-                                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text(label) },
                                 leadingIcon = if (state.appSettings.pnifoxCorePrewarmTtlSec == sec) {
                                     { Icon(Icons.Rounded.CheckCircle, null, modifier = Modifier.size(16.dp)) }
                                 } else null,
@@ -875,17 +869,7 @@ fun PnifoxCoreRoute(
             }
 
             // 6. Live Logs
-            item {
-                LiveActivityLogPanel(
-                    tunnelState = state.tunnelState,
-                    section = ActiveSectionEngine.PNIFOX_CORE,
-                    logs = state.logs,
-                    onCopy = { clipboard.setText(AnnotatedString(viewModel.exportLogs())) },
-                    onExpandAll = { showLogsSheet = true },
-                    cardPadding = metrics.cardPadding,
-                )
-            }
-        }
+}
     }
 
     if (showLogsSheet) {

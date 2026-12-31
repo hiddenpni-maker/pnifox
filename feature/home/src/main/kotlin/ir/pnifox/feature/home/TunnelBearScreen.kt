@@ -69,7 +69,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -88,7 +87,6 @@ import ir.pnifox.core.model.TunnelState
 import ir.pnifox.core.ui.CoreLogsModalSheet
 import ir.pnifox.core.ui.FoxConnectionMascot
 import ir.pnifox.core.ui.FoxEyePrivacyToggle
-import ir.pnifox.core.ui.LiveActivityLogPanel
 import ir.pnifox.core.ui.LocalAppLanguage
 import ir.pnifox.core.ui.PnifoxBadgePill
 import ir.pnifox.core.ui.PnifoxCard
@@ -641,8 +639,6 @@ fun TunnelBearRoute(
                                 text = tr("How to Use TunnelBear (Free 10GB/mo in Iran)", "راهنمای کامل شروع کار با تانل‌بیر (۱۰ گیگ رایگان)"),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Icon(if (showGuide) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
@@ -835,8 +831,6 @@ fun TunnelBearRoute(
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
                                         )
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
@@ -875,7 +869,7 @@ fun TunnelBearRoute(
                             OutlinedTextField(
                                 value = emailInput,
                                 onValueChange = { emailInput = it },
-                                label = { Text(tr("TunnelBear Email", "ایمیل اکانت TunnelBear"), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                                label = { Text(tr("TunnelBear Email", "ایمیل اکانت TunnelBear")) },
                                 placeholder = { Text("name@example.com") },
                                 leadingIcon = { Icon(Icons.Rounded.Email, null, modifier = Modifier.size(18.dp)) },
                                 isError = showEmailErr,
@@ -890,7 +884,7 @@ fun TunnelBearRoute(
                             OutlinedTextField(
                                 value = passwordInput,
                                 onValueChange = { passwordInput = it },
-                                label = { Text(tr("TunnelBear Password", "رمز عبور اکانت TunnelBear"), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                                label = { Text(tr("TunnelBear Password", "رمز عبور اکانت TunnelBear")) },
                                 leadingIcon = { Icon(Icons.Rounded.Lock, null, modifier = Modifier.size(18.dp)) },
                                 isError = showPassErr,
                                 supportingText = if (showPassErr) {
@@ -1002,8 +996,8 @@ fun TunnelBearRoute(
                         selectedId = app.tunnelBearProtocolOverride,
                         options = listOf(
                             DropdownOption("auto", tr("Auto", "خودکار (Auto)"), tr("Automatically picks TCP or UDP", "انتخاب هوشمند TCP یا UDP")),
-                            DropdownOption("tcp", "TCP 443", tr("Stable over OpenRung & strict firewalls", "پایدار روی OpenRung و شبکه‌های محدود")),
-                            DropdownOption("udp", "UDP 443", tr("Fastest over WARP / Direct", "سریع‌ترین روی WARP و مستقیم")),
+                            DropdownOption("tcp", "TCP 443", tr("Stable over OpenRung & strict firewalls", "\u200Fپایدار روی \u2066OpenRung\u2069 و شبکه‌های محدود")),
+                            DropdownOption("udp", "UDP 443", tr("Fastest over WARP / Direct", "\u200Fسریع‌ترین روی \u2066WARP\u2069 و مستقیم")),
                         ),
                         onSelect = { viewModel.setProtocolOverride(it) },
                     )
@@ -1033,17 +1027,7 @@ fun TunnelBearRoute(
             }
 
             // 7. Live Logs Panel
-            item {
-                LiveActivityLogPanel(
-                    tunnelState = state.tunnelState,
-                    section = ActiveSectionEngine.TUNNELBEAR,
-                    logs = state.logs,
-                    onCopy = { clipboard.setText(AnnotatedString(viewModel.exportLogs())) },
-                    onExpandAll = { showLogsSheet = true },
-                    cardPadding = metrics.cardPadding,
-                )
-            }
-        }
+}
     }
 
     if (showServerSheet) {
@@ -1072,8 +1056,6 @@ fun TunnelBearRoute(
                         text = tr("Select TunnelBear Server", "انتخاب کشور و سرور تانل‌بیر"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f).padding(end = 8.dp),
                     )
                     IconButton(onClick = { showServerSheet = false }) {

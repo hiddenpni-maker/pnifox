@@ -38,7 +38,6 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.pnifox.core.model.AppLanguage
@@ -117,8 +116,6 @@ fun DesktopIranRadarPanel(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = accent,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = dtr(
@@ -127,8 +124,6 @@ fun DesktopIranRadarPanel(
                             ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -143,8 +138,6 @@ fun DesktopIranRadarPanel(
                         Spacer(Modifier.width(6.dp))
                         Text(
                             text = if (snap.isScanning) dtr("Scanning...", "پایش...") else dtr("Live Scan", "بررسی زنده"),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            softWrap = false,
                         )
                     }
                 }
@@ -183,8 +176,6 @@ fun DesktopIranRadarPanel(
                     text = dtr("Live Probe on Your Line", "تست زنده خط اینترنت شما"),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(
@@ -240,7 +231,6 @@ fun DesktopIranRadarPanel(
                         text = dtr("Domestic (Iran)", "سایت‌های داخلی"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     snap.domesticProbes.forEach { DesktopLocalProbeRow(it, isFa) }
                     Spacer(Modifier.height(6.dp))
@@ -248,7 +238,6 @@ fun DesktopIranRadarPanel(
                         text = dtr("International (TCP + TLS)", "سرویس‌های خارجی"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     snap.internationalProbes.forEach { DesktopLocalProbeRow(it, isFa) }
                 }
@@ -259,8 +248,6 @@ fun DesktopIranRadarPanel(
                     text = dtr("Global Monitor (IODA)", "زیرساخت جهانی (IODA)"),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(8.dp))
                 if (!snap.iodaAvailable) {
@@ -312,8 +299,6 @@ fun DesktopIranRadarPanel(
                             text = dtr("6-Hour Reachability Trend (Merit-NT %)", "روند ۶ ساعته دسترسی ایران"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                         Spacer(Modifier.height(6.dp))
                         DesktopIodaSparkline(
@@ -350,8 +335,6 @@ fun DesktopIranRadarPanel(
                     text = dtr("Operators BGP (IODA)", "وضعیت BGP اپراتورها"),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(8.dp))
                 if (snap.operators.isEmpty()) {
@@ -370,8 +353,6 @@ fun DesktopIranRadarPanel(
                     text = dtr("OONI 24h Probes (IR)", "گزارش ۲۴ ساعته فیلترینگ (OONI)"),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(8.dp))
                 if (!snap.ooniAvailable) {
@@ -419,9 +400,6 @@ private fun DesktopRadarPill(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(3.dp))
             Text(
@@ -430,9 +408,6 @@ private fun DesktopRadarPill(
                 fontWeight = FontWeight.Bold,
                 color = color,
                 textAlign = TextAlign.Center,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -457,15 +432,11 @@ private fun DesktopLocalProbeRow(probe: LocalSiteProbeResult, isFa: Boolean) {
                 text = if (isFa) probe.nameFa else probe.nameEn,
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = probe.host,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
         Row(
@@ -477,8 +448,6 @@ private fun DesktopLocalProbeRow(probe: LocalSiteProbeResult, isFa: Boolean) {
                     text = "${probe.latencyMs}ms",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    softWrap = false,
                 )
             }
             Surface(shape = RoundedCornerShape(6.dp), color = c.copy(alpha = 0.15f)) {
@@ -487,8 +456,6 @@ private fun DesktopLocalProbeRow(probe: LocalSiteProbeResult, isFa: Boolean) {
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = c,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    softWrap = false,
                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                 )
             }
@@ -521,15 +488,11 @@ private fun DesktopOperatorBgpRow(op: OperatorBgpSnapshot, isFa: Boolean) {
                 text = if (isFa) op.nameFa else op.nameEn,
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = "AS${op.asn}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                softWrap = false,
             )
         }
         Text(
@@ -541,8 +504,6 @@ private fun DesktopOperatorBgpRow(op: OperatorBgpSnapshot, isFa: Boolean) {
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
             color = color,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-            softWrap = false,
         )
     }
 }
@@ -572,8 +533,6 @@ private fun DesktopOoniRow(svc: OoniServiceSnapshot, isFa: Boolean) {
                 text = if (isFa) svc.labelFa else svc.labelEn,
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = if (isFa) {
@@ -583,8 +542,6 @@ private fun DesktopOoniRow(svc: OoniServiceSnapshot, isFa: Boolean) {
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
         Surface(shape = RoundedCornerShape(6.dp), color = color.copy(alpha = 0.15f)) {
@@ -593,8 +550,6 @@ private fun DesktopOoniRow(svc: OoniServiceSnapshot, isFa: Boolean) {
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = color,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                softWrap = false,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
             )
         }

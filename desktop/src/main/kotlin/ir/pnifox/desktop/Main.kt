@@ -14,8 +14,11 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -57,6 +60,9 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material3.AlertDialog
@@ -79,19 +85,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.loadImageBitmap
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Tray
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import ir.pnifox.core.model.ActiveSectionEngine
 import ir.pnifox.core.model.AppLanguage
+import ir.pnifox.core.model.LogLevel
 import ir.pnifox.core.model.TunnelState
 import ir.pnifox.desktop.core.WindowsPrivilegeHelper
 import ir.pnifox.desktop.core.WindowsSecurityHelper
@@ -101,9 +113,11 @@ import ir.pnifox.desktop.ui.DesktopBadgePill
 import ir.pnifox.desktop.ui.DesktopCard
 import ir.pnifox.desktop.ui.DesktopScrollableColumn
 import ir.pnifox.desktop.ui.DesktopScrollableLazyColumn
-import ir.pnifox.desktop.ui.DesktopLiveLogConsole
 import ir.pnifox.desktop.ui.DesktopStateHolder
 import ir.pnifox.desktop.ui.DesktopTelemetryBar
+import ir.pnifox.desktop.ui.DesktopWindowResizeHandles
+import ir.pnifox.desktop.ui.DesktopWindowTitleBar
+import ir.pnifox.desktop.ui.syncWindowMaximizedBounds
 import ir.pnifox.desktop.ui.PnifoxDesktopTheme
 import ir.pnifox.desktop.ui.dtr
 import ir.pnifox.desktop.ui.tabs.AetherDesktopTab
@@ -237,26 +251,64 @@ fun main(args: Array<String>) {
         )
     }
 
+    val requestAppClose: () -> Unit = {
+        if (isTunnelActive && isTrayAvailable) {
+            // Minimize cleanly so both Taskbar icon click and System Tray restore pnifox without a dead ghost window
+            mainWindowState.isMinimized = true
+        } else {
+            windowVisible = false
+            Thread {
+                runCatching { holder.controller.disconnect() }
+                exitApplication()
+            }.apply { isDaemon = true; start() }
+        }
+    }
+
     Window(
         visible = windowVisible,
-        onCloseRequest = {
-            if (isTunnelActive && isTrayAvailable) {
-                // Minimize cleanly so both Taskbar icon click and System Tray restore pnifox without a dead ghost window
-                mainWindowState.isMinimized = true
-            } else {
-                windowVisible = false
-                Thread {
-                    runCatching { holder.controller.disconnect() }
-                    exitApplication()
-                }.apply { isDaemon = true; start() }
-            }
-        },
+        onCloseRequest = requestAppClose,
         title = if (WindowsPrivilegeHelper.isWindows()) "pnifox — Windows VPN & Anti-Sanction Client" else "pnifox — Linux VPN & Anti-Sanction Client",
         icon = logoPainter,
         state = mainWindowState,
+        undecorated = true,
+        transparent = true,
+        onPreviewKeyEvent = { keyEvent ->
+            if (keyEvent.type == KeyEventType.KeyDown) {
+                when (keyEvent.key) {
+                    Key.F11 -> {
+                        mainWindowState.placement = if (mainWindowState.placement == WindowPlacement.Fullscreen) {
+                            WindowPlacement.Floating
+                        } else {
+                            WindowPlacement.Fullscreen
+                        }
+                        true
+                    }
+                    Key.Escape -> {
+                        if (mainWindowState.placement == WindowPlacement.Fullscreen) {
+                            mainWindowState.placement = WindowPlacement.Floating
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    else -> false
+                }
+            } else {
+                false
+            }
+        },
     ) {
         LaunchedEffect(Unit) {
             window.minimumSize = java.awt.Dimension(1100, 720)
+            syncWindowMaximizedBounds(window)
+        }
+        val toggleMaximize: () -> Unit = {
+            if (mainWindowState.placement == WindowPlacement.Floating) {
+                syncWindowMaximizedBounds(window)
+                mainWindowState.placement = WindowPlacement.Maximized
+            } else {
+                mainWindowState.placement = WindowPlacement.Floating
+            }
         }
         LaunchedEffect(restoreRequestTick) {
             if (restoreRequestTick > 0) {
@@ -276,11 +328,25 @@ fun main(args: Array<String>) {
             themePalette = app.themePalette,
         ) {
             val activePalette = LocalDesktopPalette.current
+            val isFloatingWindow = mainWindowState.placement == WindowPlacement.Floating
+            val windowShape = if (isFloatingWindow) RoundedCornerShape(16.dp) else RectangleShape
             DesktopThemedBackground(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(windowShape),
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                Row(modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    DesktopWindowTitleBar(
+                        appVersion = state.appVersion,
+                        tunnelState = state.tunnelState,
+                        logoPainter = logoPainter,
+                        windowState = mainWindowState,
+                        onMinimize = { mainWindowState.isMinimized = true },
+                        onToggleMaximize = toggleMaximize,
+                        onClose = requestAppClose,
+                    )
+                    Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     // Futuristic Spatial Left Navigation Rail
                     Surface(
                         modifier = Modifier.width(236.dp).fillMaxHeight(),
@@ -320,6 +386,7 @@ fun main(args: Array<String>) {
                                 DesktopTab.DNS to Icons.Rounded.Dns,
                                 DesktopTab.SCANNER to Icons.Rounded.Radar,
                                 DesktopTab.STATS to Icons.Rounded.BarChart,
+                                DesktopTab.LOGS to Icons.Rounded.Terminal,
                                 DesktopTab.SETTINGS to Icons.Rounded.Settings,
                             )
                             tabs.forEach { (tab, icon) ->
@@ -368,8 +435,6 @@ fun main(args: Array<String>) {
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }
@@ -431,8 +496,6 @@ fun main(args: Array<String>) {
                                         text = modeText,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
                                     )
                                     val portLabel = if (app.activeSection == ActiveSectionEngine.MHR) {
                                         if (state.persisted.mhrSettings.mode == ir.pnifox.core.model.MhrMode.TUNNEL && state.persisted.mhrSettings.proxyOnly) {
@@ -516,8 +579,6 @@ fun main(args: Array<String>) {
                                                         style = MaterialTheme.typography.labelMedium,
                                                         fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
                                                         color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
                                                         modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
                                                     )
                                                 }
@@ -541,8 +602,6 @@ fun main(args: Array<String>) {
                                     text = if (app.language == AppLanguage.PERSIAN) state.selectedTab.labelFa else state.selectedTab.labelEn,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             Spacer(Modifier.weight(1f))
@@ -569,7 +628,6 @@ fun main(args: Array<String>) {
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = ir.pnifox.desktop.ui.DesktopSpatialTokens.Success,
-                                            maxLines = 1, overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }
@@ -617,7 +675,8 @@ fun main(args: Array<String>) {
                         val connected = state.tunnelState as? TunnelState.Connected
                         val showTelemetryBar = (connected != null || state.tunnelState is TunnelState.Connecting) &&
                             state.selectedTab != DesktopTab.SETTINGS &&
-                            state.selectedTab != DesktopTab.STATS
+                            state.selectedTab != DesktopTab.STATS &&
+                            state.selectedTab != DesktopTab.LOGS
                         if (showTelemetryBar) {
                             DesktopTelemetryBar(
                                 rxSpeedBps = state.rxSpeedBps,
@@ -677,12 +736,12 @@ fun main(args: Array<String>) {
                                                     FilterChip(
                                                         selected = !showIranRadar,
                                                         onClick = { showIranRadar = false },
-                                                        label = { Text(dtr("Speed Test & Traffic", "تست سرعت و آمار"), maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
+                                                        label = { Text(dtr("Speed Test & Traffic", "تست سرعت و آمار")) },
                                                     )
                                                     FilterChip(
                                                         selected = showIranRadar,
                                                         onClick = { showIranRadar = true },
-                                                        label = { Text(dtr("Iran Internet Radar", "رادار اینترنت ایران"), maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
+                                                        label = { Text(dtr("Iran Internet Radar", "رادار اینترنت ایران")) },
                                                     )
                                                 }
                                             }
@@ -724,6 +783,108 @@ fun main(args: Array<String>) {
                                                         Spacer(Modifier.height(8.dp))
                                                         Text(dtr("Total Download: ", "کل دانلود ثبت‌شده: ") + ir.pnifox.core.model.TrafficFormatters.formatBytes(state.persisted.totalRxBytes + state.sessionRxBytes))
                                                         Text(dtr("Total Upload: ", "کل آپلود ثبت‌شده: ") + ir.pnifox.core.model.TrafficFormatters.formatBytes(state.persisted.totalTxBytes + state.sessionTxBytes))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    DesktopTab.LOGS -> {
+                                        var logLevelFilter by remember { mutableStateOf<LogLevel?>(null) }
+                                        val filteredLogs = remember(state.logs, logLevelFilter) {
+                                            if (logLevelFilter == null) state.logs else state.logs.filter { it.level == logLevelFilter }
+                                        }
+                                        val logsCopiedMsg = dtr("Logs copied to clipboard.", "لاگ‌ها کپی شدند.")
+                                        Column(
+                                            modifier = Modifier.fillMaxSize(),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            @OptIn(ExperimentalLayoutApi::class)
+                                            FlowRow(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                FilterChip(
+                                                    selected = logLevelFilter == null,
+                                                    onClick = { logLevelFilter = null },
+                                                    label = { Text(dtr("All (${state.logs.size})", "همه (${state.logs.size})")) },
+                                                )
+                                                FilterChip(
+                                                    selected = logLevelFilter == LogLevel.INFO,
+                                                    onClick = { logLevelFilter = LogLevel.INFO },
+                                                    label = { Text("INFO") },
+                                                )
+                                                FilterChip(
+                                                    selected = logLevelFilter == LogLevel.WARN,
+                                                    onClick = { logLevelFilter = LogLevel.WARN },
+                                                    label = { Text("WARN") },
+                                                )
+                                                FilterChip(
+                                                    selected = logLevelFilter == LogLevel.ERROR,
+                                                    onClick = { logLevelFilter = LogLevel.ERROR },
+                                                    label = { Text("ERROR") },
+                                                )
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        clipboard.setText(AnnotatedString(holder.logs.exportPlainText()))
+                                                        holder.setBanner(logsCopiedMsg)
+                                                    },
+                                                    shape = RoundedCornerShape(10.dp),
+                                                ) {
+                                                    Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(15.dp))
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text(dtr("Copy All", "کپی همه"))
+                                                }
+                                                OutlinedButton(
+                                                    onClick = { holder.logs.clear() },
+                                                    shape = RoundedCornerShape(10.dp),
+                                                ) {
+                                                    Icon(Icons.Rounded.DeleteOutline, null, modifier = Modifier.size(15.dp))
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text(dtr("Clear", "پاک کردن"))
+                                                }
+                                            }
+                                            Surface(
+                                                shape = RoundedCornerShape(14.dp),
+                                                color = Color(0xFF0A0F18),
+                                                border = BorderStroke(1.dp, activePalette.cardBorder.copy(alpha = 0.7f)),
+                                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                            ) {
+                                                if (filteredLogs.isEmpty()) {
+                                                    Box(
+                                                        modifier = Modifier.fillMaxSize().padding(20.dp),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Text(
+                                                            text = dtr(
+                                                                "No logs yet. Connect any engine to watch live startup, scanning, and diagnostics here.",
+                                                                "هنوز لاگی ثبت نشده. با زدن دکمه اتصال در هر بخش، جزئیات زنده اسکن و اتصال اینجا جمع می‌شود.",
+                                                            ),
+                                                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                                                            color = DesktopSpatialTokens.TextDisabled,
+                                                        )
+                                                    }
+                                                } else {
+                                                    DesktopScrollableLazyColumn(
+                                                        modifier = Modifier.fillMaxSize().padding(12.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                    ) {
+                                                        items(filteredLogs.size) { idx ->
+                                                            val entry = filteredLogs[idx]
+                                                            val msg = entry.message
+                                                            val lineColor = when {
+                                                                entry.level == LogLevel.ERROR -> DesktopSpatialTokens.Error
+                                                                entry.level == LogLevel.WARN -> Color(0xFFF59E0B)
+                                                                msg.contains("[+]") || msg.contains("ready on") -> DesktopSpatialTokens.Success
+                                                                msg.contains("Scanning") || msg.contains("RealDelay") -> DesktopSpatialTokens.AccentCyan
+                                                                else -> Color(0xFFD6DEEA)
+                                                            }
+                                                            Text(
+                                                                text = "[${entry.timestamp}] ${entry.tag}: $msg",
+                                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                                                                color = lineColor,
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
@@ -793,17 +954,18 @@ fun main(args: Array<String>) {
                             )
                         }
 
-                        val logsCopiedMsg = dtr("Logs copied to clipboard.", "لاگ‌ها کپی شدند.")
-                        DesktopLiveLogConsole(
-                            logs = state.logs,
-                            onCopy = {
-                                clipboard.setText(AnnotatedString(holder.logs.exportPlainText()))
-                                holder.setBanner(logsCopiedMsg)
-                            },
-                            onClear = { holder.logs.clear() },
-                        )
+
+                    }
                     }
                 }
+                if (isFloatingWindow) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .border(1.dp, activePalette.cardBorder.copy(alpha = 0.85f), windowShape),
+                    )
+                }
+                DesktopWindowResizeHandles(windowState = mainWindowState)
             }
 
             // First-launch dialogs: Language -> Telegram Channel -> Update Available
@@ -878,7 +1040,7 @@ private fun DesktopCompactUpdateDock(
         color = Color.Transparent,
         modifier = Modifier
             .fillMaxWidth()
-            .height(40.dp)
+            .heightIn(min = 40.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(bgBrush)
             .clickable(enabled = dlState !is ir.pnifox.core.model.UpdateDownloadState.Downloading) { onPrimaryClick() },
@@ -921,7 +1083,6 @@ private fun DesktopCompactUpdateDock(
                             color = Color.White,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                         Spacer(Modifier.size(26.dp))
                     }
@@ -941,8 +1102,6 @@ private fun DesktopCompactUpdateDock(
                             color = Color.White,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
                         Icon(Icons.Rounded.Close, null, tint = Color.White, modifier = Modifier.size(17.dp).clickable { onCancelOrDismiss() })
@@ -957,8 +1116,6 @@ private fun DesktopCompactUpdateDock(
                             color = Color.White,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                         Icon(Icons.Rounded.Close, null, tint = Color.White.copy(alpha = 0.88f), modifier = Modifier.size(17.dp).clickable { onCancelOrDismiss() })
                     }

@@ -116,6 +116,9 @@ const EDGE_DNS_REFUSE_QTYPES = { 255: 1 };
 
 function doPost(e) {
   try {
+    if (!AUTH_KEY || AUTH_KEY === "CHANGE_ME_TO_A_STRONG_SECRET") {
+      return _decoyOrError({ e: "auth key not configured" });
+    }
     var req = JSON.parse(e.postData.contents);
     if (req.k !== AUTH_KEY) return _decoyOrError({ e: "unauthorized" });
 
@@ -172,20 +175,25 @@ function _doTunnel(req) {
       return _json({ e: "unknown tunnel op: " + req.t, code: "UNSUPPORTED_OP" });
   }
 
-  var resp = UrlFetchApp.fetch(TUNNEL_SERVER_URL + "/tunnel", {
-    method: "post",
-    contentType: "application/json",
-    payload: JSON.stringify(payload),
-    muteHttpExceptions: true,
-    followRedirects: true,
-  });
+  var baseUrl = String(TUNNEL_SERVER_URL || "").replace(/\/+$/, "");
+  try {
+    var resp = UrlFetchApp.fetch(baseUrl + "/tunnel", {
+      method: "post",
+      contentType: "application/json",
+      payload: JSON.stringify(payload),
+      muteHttpExceptions: true,
+      followRedirects: true,
+    });
 
-  if (resp.getResponseCode() !== 200) {
-    return _json({ e: "tunnel node HTTP " + resp.getResponseCode() });
+    if (resp.getResponseCode() !== 200) {
+      return _json({ e: "tunnel node HTTP " + resp.getResponseCode() });
+    }
+
+    return ContentService.createTextOutput(resp.getContentText())
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return _json({ e: "tunnel node fetch failed: " + String(err) });
   }
-
-  return ContentService.createTextOutput(resp.getContentText())
-    .setMimeType(ContentService.MimeType.JSON);
 }
 
 // Batch tunnel: forward all ops in one request to /tunnel/batch.
@@ -295,59 +303,70 @@ function _doTunnelBatch(req) {
 
 // Verbatim forward: no splice, response passed through unchanged.
 function _doTunnelBatchForward(ops, zc) {
+  var baseUrl = String(TUNNEL_SERVER_URL || "").replace(/\/+$/, "");
   var body = { k: TUNNEL_AUTH_KEY, ops: ops };
   if (zc) body.zc = zc;
-  var resp = UrlFetchApp.fetch(TUNNEL_SERVER_URL + "/tunnel/batch", {
-    method: "post",
-    contentType: "application/json",
-    payload: JSON.stringify(body),
-    muteHttpExceptions: true,
-    followRedirects: true,
-  });
-  if (resp.getResponseCode() !== 200) {
-    return _json({ e: "tunnel batch HTTP " + resp.getResponseCode() });
+  try {
+    var resp = UrlFetchApp.fetch(baseUrl + "/tunnel/batch", {
+      method: "post",
+      contentType: "application/json",
+      payload: JSON.stringify(body),
+      muteHttpExceptions: true,
+      followRedirects: true,
+    });
+    if (resp.getResponseCode() !== 200) {
+      return _json({ e: "tunnel batch HTTP " + resp.getResponseCode() });
+    }
+    return ContentService.createTextOutput(resp.getContentText())
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return _json({ e: "tunnel batch fetch failed: " + String(err) });
   }
-  return ContentService.createTextOutput(resp.getContentText())
-    .setMimeType(ContentService.MimeType.JSON);
 }
 
 // Compressed forward: zops is an opaque blob, passed to tunnel-node as-is.
 // Response is also opaque (may contain zr instead of r).
 function _doTunnelBatchForwardCompressed(zops) {
-  var resp = UrlFetchApp.fetch(TUNNEL_SERVER_URL + "/tunnel/batch", {
-    method: "post",
-    contentType: "application/json",
-    payload: JSON.stringify({ k: TUNNEL_AUTH_KEY, zops: zops }),
-    muteHttpExceptions: true,
-    followRedirects: true,
-  });
-  if (resp.getResponseCode() !== 200) {
-    return _json({ e: "tunnel batch HTTP " + resp.getResponseCode() });
+  var baseUrl = String(TUNNEL_SERVER_URL || "").replace(/\/+$/, "");
+  try {
+    var resp = UrlFetchApp.fetch(baseUrl + "/tunnel/batch", {
+      method: "post",
+      contentType: "application/json",
+      payload: JSON.stringify({ k: TUNNEL_AUTH_KEY, zops: zops }),
+      muteHttpExceptions: true,
+      followRedirects: true,
+    });
+    if (resp.getResponseCode() !== 200) {
+      return _json({ e: "tunnel batch HTTP " + resp.getResponseCode() });
+    }
+    return ContentService.createTextOutput(resp.getContentText())
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return _json({ e: "tunnel batch fetch failed: " + String(err) });
   }
-  return ContentService.createTextOutput(resp.getContentText())
-    .setMimeType(ContentService.MimeType.JSON);
 }
 
 // Forward + parse for the splice path. Returns { r:[...] } on success or
 // { error: "..." } on any failure.
 function _doTunnelBatchFetch(ops, zc) {
+  var baseUrl = String(TUNNEL_SERVER_URL || "").replace(/\/+$/, "");
   var body = { k: TUNNEL_AUTH_KEY, ops: ops };
   if (zc) body.zc = zc;
-  var resp = UrlFetchApp.fetch(TUNNEL_SERVER_URL + "/tunnel/batch", {
-    method: "post",
-    contentType: "application/json",
-    payload: JSON.stringify(body),
-    muteHttpExceptions: true,
-    followRedirects: true,
-  });
-  if (resp.getResponseCode() !== 200) {
-    return { error: "tunnel batch HTTP " + resp.getResponseCode() };
-  }
   try {
+    var resp = UrlFetchApp.fetch(baseUrl + "/tunnel/batch", {
+      method: "post",
+      contentType: "application/json",
+      payload: JSON.stringify(body),
+      muteHttpExceptions: true,
+      followRedirects: true,
+    });
+    if (resp.getResponseCode() !== 200) {
+      return { error: "tunnel batch HTTP " + resp.getResponseCode() };
+    }
     var parsed = JSON.parse(resp.getContentText());
     return { r: (parsed && parsed.r) || [] };
   } catch (err) {
-    return { error: "tunnel batch parse error" };
+    return { error: "tunnel batch fetch/parse error: " + String(err) };
   }
 }
 
@@ -367,13 +386,17 @@ function _doSingle(req) {
   if (!req.u || typeof req.u !== "string" || !URL_RE.test(req.u)) {
     return _json({ e: "bad url" });
   }
-  var opts = _buildOpts(req);
-  var resp = UrlFetchApp.fetch(req.u, opts);
-  return _json({
-    s: resp.getResponseCode(),
-    h: _respHeaders(resp),
-    b: Utilities.base64Encode(resp.getContent()),
-  });
+  try {
+    var opts = _buildOpts(req);
+    var resp = UrlFetchApp.fetch(req.u, opts);
+    return _json({
+      s: resp.getResponseCode(),
+      h: _respHeaders(resp),
+      b: Utilities.base64Encode(resp.getContent()),
+    });
+  } catch (err) {
+    return _json({ e: "fetch failed: " + String(err) });
+  }
 }
 
 function _doBatch(items) {
@@ -444,11 +467,15 @@ function _doBatch(items) {
       if (!resp) {
         results.push({ e: "fetch failed" });
       } else {
-        results.push({
-          s: resp.getResponseCode(),
-          h: _respHeaders(resp),
-          b: Utilities.base64Encode(resp.getContent()),
-        });
+        try {
+          results.push({
+            s: resp.getResponseCode(),
+            h: _respHeaders(resp),
+            b: Utilities.base64Encode(resp.getContent()),
+          });
+        } catch (encErr) {
+          results.push({ e: "encode failed: " + String(encErr) });
+        }
       }
     }
   }

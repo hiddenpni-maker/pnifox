@@ -3,6 +3,7 @@ package ir.pnifox.core.network
 import ir.pnifox.core.model.WarpKey
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -31,6 +32,21 @@ class WarpKeyClient @Inject constructor(
     private val okHttpClient: OkHttpClient,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
+    private val safeClient: OkHttpClient by lazy {
+        okHttpClient.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+    }
+
+    private fun sanitizeApiHost(raw: String): String? {
+        val h = raw.trim().lowercase()
+        if (h.isBlank() || h.length > 253 || !h.contains('.')) return null
+        if (!Regex("""^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$""").matches(h)) {
+            return null
+        }
+        return h
+    }
 
     @OptIn(ExperimentalEncodingApi::class)
     suspend fun registerFreshKey(
@@ -38,12 +54,15 @@ class WarpKeyClient @Inject constructor(
         primaryHost: String = "api.devices.cloudflare.com",
         fallbackHost: String = "api.cloudflareclient.com",
     ): Result<WarpKey> = withContext(Dispatchers.IO) {
-        val hosts = listOf(primaryHost, fallbackHost).filter { it.isNotBlank() }.distinct()
+        val hosts = listOf(primaryHost, fallbackHost)
+            .mapNotNull(::sanitizeApiHost)
+            .distinct()
+            .ifEmpty { listOf("api.devices.cloudflare.com", "api.cloudflareclient.com") }
         var lastError: Throwable? = null
         val (privB64, pubB64) = generateX25519KeyPair()
 
         for (host in hosts) {
-            val attempt = runCatching {
+            val attempt = try {
                 val payload = buildJsonObject {
                     put("key", pubB64)
                     put("install_id", "")
@@ -60,14 +79,16 @@ class WarpKeyClient @Inject constructor(
                     .header("User-Agent", "okhttp/4.12.0")
                     .build()
 
-                okHttpClient.newCall(req).execute().use { resp ->
-                    val body = resp.body?.string().orEmpty()
+                safeClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) {
                         error("HTTP ${resp.code} from $host")
                     }
+                    val body = resp.peekBody(256L * 1024L).string()
                     val root = json.parseToJsonElement(body).jsonObject
-                    val deviceId = root["id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
-                    val token = root["token"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val deviceId = root["id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                        ?: error("Missing device id in WARP registration response from $host")
+                    val token = root["token"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                        ?: error("Missing access token in WARP registration response from $host")
                     val config = root["config"]?.jsonObject
                     val iface = config?.get("interface")?.jsonObject?.get("addresses")?.jsonObject
                     val v4 = iface?.get("v4")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: "172.16.0.2"
@@ -85,22 +106,28 @@ class WarpKeyClient @Inject constructor(
                         ?: "[2606:4700:d0::a29f:c001]:2408"
                     val clientIdB64 = config?.get("client_id")?.jsonPrimitive?.contentOrNull.orEmpty()
                     val reservedCsv = decodeReservedCsv(clientIdB64)
-                    WarpKey(
-                        id = "${protocolTag.lowercase()}-${System.currentTimeMillis()}",
-                        protocolTag = protocolTag,
-                        deviceId = deviceId,
-                        accessToken = token,
-                        privateKey = privB64,
-                        publicKey = pubB64,
-                        peerPublicKey = peerPubKey,
-                        endpointV4 = epV4,
-                        endpointV6 = epV6,
-                        clientAddressV4 = v4,
-                        clientAddressV6 = v6,
-                        reservedCsv = reservedCsv,
-                        createdAtEpochMs = System.currentTimeMillis(),
+                    Result.success(
+                        WarpKey(
+                            id = "${protocolTag.lowercase()}-${System.currentTimeMillis()}",
+                            protocolTag = protocolTag,
+                            deviceId = deviceId,
+                            accessToken = token,
+                            privateKey = privB64,
+                            publicKey = pubB64,
+                            peerPublicKey = peerPubKey,
+                            endpointV4 = epV4,
+                            endpointV6 = epV6,
+                            clientAddressV4 = v4,
+                            clientAddressV6 = v6,
+                            reservedCsv = reservedCsv,
+                            createdAtEpochMs = System.currentTimeMillis(),
+                        ),
                     )
                 }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Result.failure(t)
             }
             if (attempt.isSuccess) return@withContext attempt
             lastError = attempt.exceptionOrNull()
@@ -130,10 +157,14 @@ class WarpKeyClient @Inject constructor(
     private fun generateX25519KeyPair(): Pair<String, String> {
         val rng = SecureRandom()
         val priv = ByteArray(32).also { rng.nextBytes(it) }
-        priv[0] = (priv[0].toInt() and 248).toByte()
-        priv[31] = ((priv[31].toInt() and 127) or 64).toByte()
-        val pub = x25519BasePointMultiply(priv)
-        return Base64.Default.encode(priv) to Base64.Default.encode(pub)
+        return try {
+            priv[0] = (priv[0].toInt() and 248).toByte()
+            priv[31] = ((priv[31].toInt() and 127) or 64).toByte()
+            val pub = x25519BasePointMultiply(priv)
+            Base64.Default.encode(priv) to Base64.Default.encode(pub)
+        } finally {
+            priv.fill(0)
+        }
     }
 
     private fun x25519BasePointMultiply(clampedPriv: ByteArray): ByteArray {

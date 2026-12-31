@@ -85,7 +85,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -176,7 +175,7 @@ fun SettingsRoute(
                             FilterChip(
                                 selected = state.appSettings.language == lang,
                                 onClick = { viewModel.updateApp { it.copy(language = lang) } },
-                                label = { Text(lang.displayLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text(lang.displayLabel) },
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -224,7 +223,7 @@ fun SettingsRoute(
                             FilterChip(
                                 selected = state.appSettings.connectionMode == mode,
                                 onClick = { viewModel.updateApp { it.copy(connectionMode = mode) } },
-                                label = { Text(if (isFa) mode.labelFa else mode.labelEn, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text(if (isFa) mode.labelFa else mode.labelEn) },
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -254,7 +253,7 @@ fun SettingsRoute(
                             FilterChip(
                                 selected = state.appSettings.localDns.trim().equals(preset.endpoint, ignoreCase = true),
                                 onClick = { viewModel.updateApp { it.copy(localDns = preset.endpoint) } },
-                                label = { Text(if (isFa) preset.labelFa else preset.labelEn, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text(if (isFa) preset.labelFa else preset.labelEn, style = MaterialTheme.typography.labelSmall) },
                             )
                         }
                     }
@@ -286,7 +285,7 @@ fun SettingsRoute(
                             FilterChip(
                                 selected = state.appSettings.antiSanctionDns.trim().equals(preset.endpoint, ignoreCase = true),
                                 onClick = { viewModel.updateApp { it.copy(antiSanctionDns = preset.endpoint) } },
-                                label = { Text(if (isFa) preset.labelFa else preset.labelEn, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text(if (isFa) preset.labelFa else preset.labelEn, style = MaterialTheme.typography.labelSmall) },
                             )
                         }
                     }
@@ -360,7 +359,7 @@ fun SettingsRoute(
                             onClick = { showPerAppDialog = true },
                             shape = RoundedCornerShape(10.dp),
                         ) {
-                            Text(tr("Configure", "انتخاب اپ‌ها"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(tr("Configure", "انتخاب اپ‌ها"))
                         }
                     }
                 }
@@ -549,7 +548,7 @@ fun SettingsRoute(
                     Row(modifier = Modifier.fillMaxWidth().clickable { expandAdvancedAether = !expandAdvancedAether }, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(tr("Advanced AETHER Parameters", "تنظیمات پیشرفته AETHER"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text("Clear Psiphon cache, Exit dialMode, finalMask & CLI preview", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Clear Psiphon cache, Exit dialMode, finalMask & CLI preview", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Icon(if (expandAdvancedAether) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
                     }
@@ -690,11 +689,11 @@ fun SettingsRoute(
                         if (state.updateState is UpdateCheckState.Checking) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(8.dp))
-                            Text(tr("Checking...", "در حال بررسی..."), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(tr("Checking...", "در حال بررسی..."))
                         } else {
                             Icon(Icons.Rounded.SystemUpdate, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(tr("Check for Updates", "بررسی آپدیت جدید"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(tr("Check for Updates", "بررسی آپدیت جدید"))
                         }
                     }
                     val avail = state.updateState as? UpdateCheckState.UpdateAvailable
@@ -705,7 +704,19 @@ fun SettingsRoute(
                             Spacer(Modifier.height(8.dp))
                         }
                         Button(
-                            onClick = { AndroidInAppUpdater.openUpdateInBrowser(context, avail.info) },
+                            onClick = {
+                                if (!AndroidInAppUpdater.openUpdateInBrowser(context, avail.info)) {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        if (state.appSettings.language == ir.pnifox.core.model.AppLanguage.PERSIAN) {
+                                            "مرورگری برای باز کردن لینک آپدیت پیدا نشد."
+                                        } else {
+                                            "No browser found to open the update link."
+                                        },
+                                        android.widget.Toast.LENGTH_LONG,
+                                    ).show()
+                                }
+                            },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
                         ) {
@@ -740,7 +751,7 @@ fun SettingsRoute(
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.Send, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Telegram Channel: https://t.me/otaqe_pni", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Telegram Channel: https://t.me/otaqe_pni")
                         Spacer(Modifier.width(6.dp))
                         Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
                     }
@@ -757,7 +768,7 @@ fun SettingsRoute(
                         ) {
                             Icon(if (copiedDiag) Icons.Rounded.Check else Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (copiedDiag) tr("Copied ✓", "کپی شد ✓") else tr("Copy Report", "کپی گزارش"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (copiedDiag) tr("Copied ✓", "کپی شد ✓") else tr("Copy Report", "کپی گزارش"))
                         }
                         OutlinedButton(
                             onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/hiddenpni-maker/pnifox/issues/new/choose"))) } },
@@ -766,7 +777,7 @@ fun SettingsRoute(
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(tr("Report Bug", "گزارش باگ"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(tr("Report Bug", "گزارش باگ"))
                         }
                     }
                 }
@@ -812,8 +823,6 @@ fun SettingsRoute(
                                             text = if (isFa) opt.titleFa else opt.titleEn,
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f),
                                         )
                                         Spacer(Modifier.width(6.dp))
@@ -828,7 +837,6 @@ fun SettingsRoute(
                                                 fontWeight = FontWeight.Bold,
                                                 color = Color(0xFFF59E0B),
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                                maxLines = 1, overflow = TextOverflow.Ellipsis,
                                             )
                                         }
                                     }
@@ -842,8 +850,6 @@ fun SettingsRoute(
                                         style = MaterialTheme.typography.bodySmall,
                                         fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                                         color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
                                     )
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -866,7 +872,6 @@ fun SettingsRoute(
                                             Text(
                                                 text = if (isCopied) tr("Copied ✓", "کپی شد ✓") else tr("Copy Address", "کپی آدرس"),
                                                 style = MaterialTheme.typography.labelSmall,
-                                                maxLines = 1, overflow = TextOverflow.Ellipsis,
                                             )
                                         }
                                         OutlinedButton(

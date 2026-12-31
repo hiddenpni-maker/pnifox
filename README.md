@@ -84,16 +84,16 @@
 
 تمام فایل‌های نصبی مستقیماً از طریق GitHub Actions بیلد و همراه با فایل‌های هش `SHA-256` منتشر می‌شوند (و از داخل خود برنامه نیز به‌صورت درون‌برنامه‌ای با دانلود قابل ادامه `HTTP Range 206` و بررسی خودکار ABI و SHA-256 قابل دریافت و نصب هستند):
 
-| پلتفرم / Platform | معماری / Variant | فایل ریلیز / Release Asset | لینک دانلود مستقیم / Direct Download |
+| پلتفرم / Platform | معماری / Variant | فایل ریلیز / Release Asset (`v3.3.4`) | لینک دانلود مستقیم / Direct Download |
 | :--- | :--- | :--- | :--- |
-| **Android (پیشنهادی)** | `arm64-v8a` (گوشی‌های مدرن ۶۴ بیتی) | `pnifox-arm64-v8a.apk` | [**⬇️ دانلود APK**](https://github.com/hiddenpni-maker/pnifox/releases/latest/download/pnifox-arm64-v8a.apk) |
-| **Android (۳۲ بیتی)** | `armeabi-v7a` (گوشی‌های قدیمی‌تر) | `pnifox-armeabi-v7a.apk` | [**⬇️ دانلود APK**](https://github.com/hiddenpni-maker/pnifox/releases/latest/download/pnifox-armeabi-v7a.apk) |
-| **Android (همه‌کاره)** | `universal` (تمام معماری‌ها) | `pnifox-universal.apk` | [**⬇️ دانلود Universal**](https://github.com/hiddenpni-maker/pnifox/releases/latest/download/pnifox-universal.apk) |
-| **Android (شبیه‌ساز / x64)** | `x86_64` | `pnifox-x86_64.apk` | [**⬇️ دانلود APK**](https://github.com/hiddenpni-maker/pnifox/releases/latest/download/pnifox-x86_64.apk) |
-| **Windows 10 / 11 (نصاب)** | `x64 Installer` | `pnifox-windows-x64-setup.exe` | [**⬇️ دانلود نصاب EXE**](https://github.com/hiddenpni-maker/pnifox/releases/latest/download/pnifox-windows-x64-setup.exe) |
-| **Windows 10 / 11 (پرتابل)** | `x64 Portable` | `pnifox-windows-x64-portable.zip` | [**⬇️ دانلود نسخه پرتابل**](https://github.com/hiddenpni-maker/pnifox/releases/latest/download/pnifox-windows-x64-portable.zip) |
-| **Linux x64 (نصاب)** | `Debian / Ubuntu (.deb)` | `pnifox-linux-x64.deb` | [**⬇️ دانلود بسته DEB**](https://github.com/hiddenpni-maker/pnifox/releases/latest/download/pnifox-linux-x64.deb) |
-| **Linux x64 (پرتابل)** | `x64 Portable (.tar.gz)` | `pnifox-linux-x64-portable.tar.gz` | [**⬇️ دانلود نسخه پرتابل**](https://github.com/hiddenpni-maker/pnifox/releases/latest/download/pnifox-linux-x64-portable.tar.gz) |
+| **Android (پیشنهادی)** | `arm64-v8a` (گوشی‌های مدرن ۶۴ بیتی) | `pnifox-v3.3.4-arm64-v8a.apk` | [**⬇️ دانلود APK**](https://github.com/hiddenpni-maker/pnifox/releases/latest/download/pnifox-v3.3.4-arm64-v8a.apk) |
+| **Android (۳۲ بیتی)** | `armeabi-v7a` (گوشی‌های قدیمی‌تر) | `pnifox-v3.3.4-armeabi-v7a.apk` | [**⬇️ دانلود APK**](https://github.com/hiddenpni-maker/pnifox/releases/latest/download/pnifox-v3.3.4-armeabi-v7a.apk) |
+| **Android (همه‌کاره)** | `universal` (تمام معماری‌ها) | `pnifox-v3.3.4-universal.apk` | [**⬇️ دانلود Universal**](https://github.com/hiddenpni-maker/pnifox/releases/latest/download/pnifox-v3.3.4-universal.apk) |
+| **Android (شبیه‌ساز / x64)** | `x86_64` | `pnifox-v3.3.4-x86_64.apk` | [**⬇️ دانلود APK**](https://github.com/hiddenpni-maker/pnifox/releases/latest/download/pnifox-v3.3.4-x86_64.apk) |
+| **Windows 10 و 11 (نصاب ۶۴ بیتی)** | `Windows 10 / 11 x64 Installer` | `pnifox-v3.3.4-windows-10-11-x64-setup.exe` | [**⬇️ دانلود نصاب ویندوز ۱۰/۱۱**](https://github.com/hiddenpni-maker/pnifox/releases/latest/download/pnifox-v3.3.4-windows-10-11-x64-setup.exe) |
+| **Windows 10 و 11 (پرتابل ۶۴ بیتی)** | `Windows 10 / 11 x64 Portable` | `pnifox-v3.3.4-windows-10-11-x64-portable.zip` | [**⬇️ دانلود پرتابل ویندوز ۱۰/۱۱**](https://github.com/hiddenpni-maker/pnifox/releases/latest/download/pnifox-v3.3.4-windows-10-11-x64-portable.zip) |
+| **Linux x64 (نصاب)** | `Debian / Ubuntu (.deb)` | `pnifox-v3.3.4-linux-x64.deb` | [**⬇️ دانلود بسته DEB**](https://github.com/hiddenpni-maker/pnifox/releases/latest/download/pnifox-v3.3.4-linux-x64.deb) |
+| **Linux x64 (پرتابل)** | `x64 Portable (.tar.gz)` | `pnifox-v3.3.4-linux-x64-portable.tar.gz` | [**⬇️ دانلود نسخه پرتابل**](https://github.com/hiddenpni-maker/pnifox/releases/latest/download/pnifox-v3.3.4-linux-x64-portable.tar.gz) |
 
 <details>
 <summary><strong>🔐 بررسی صحت فایل‌ها با SHA-256 / Verify Release Checksums</strong></summary>
@@ -104,7 +104,7 @@
 
 ```powershell
 # Windows PowerShell
-Get-FileHash .\pnifox-windows-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\pnifox-v3.3.4-windows-10-11-x64-setup.exe -Algorithm SHA256
 ```
 
 ```bash
@@ -122,7 +122,10 @@ sha256sum -c SHA256SUMS-linux.txt
 | :--- | :--- | :---: | :---: | :--- |
 | **PNIFOX Core (`v1.0.1`)** | Pure-Go MASQUE (H3+STUN / H2) · Gateway Cache · Opera VPN &amp; Psiphon CleanExit · Native TUN | ✅ بله | Android · Windows · Linux | روتر ۳مسیره (بایپس ایران، خروج خارجی AI/تحریمی، تانل پرسرعت) + تماس صوتی تلگرام (`UDP`) |
 | **Unblock (Aether `v2.5`)** | MASQUE (HTTP/2 &amp; H3) · WARP · Psiphon CDN · Tor | ✅ بله | Android · Windows · Linux | رابط ساده هدف‌محور + پرچم ۳۶ کشور + Akamai TLS Cascade + ذخیره هوشمند Endpoint |
-| **Firefox VPN** | Mozilla IP Protection (Fastly HTTP/2-3 + پل ایرانسل + ECH) | ✅ با اکانت رایگان موزیلا | Android · Windows · Linux | ۵۰ گیگ سهمیه ماهانه رایگان + مدیریت چند اکانت + سوییچ خودکار سریع‌ترین کشور |
+| **Firefox VPN** | Mozilla IP Protection (Fastly HTTP/2-3 + پل ایرانسل + ECH + اعمال زنده تنظیمات) | ✅ با اکانت رایگان موزیلا | Android · Windows 10/11 · Linux | IP تمیز خارجی برای AI و استریم + مدیریت چند اکانت + اتصال مجدد خودکار هنگام تغییر تنظیمات |
+| **TunnelBear (OpenVPN)** | OpenVPN (`sing-box` + پل WARP TCP-443 / OpenRung / Direct + mTLS) | ✅ با اکانت رایگان تانل‌بر | Android · Windows 10/11 · Linux | ۴۴+ کشور + دانلود یک‌کلیکی سرورها از طریق تونل فعال + تشخیص سریع `AUTH_FAILED` + ویجت اندروید |
+| **Proton VPN** | WireGuard &amp; Stealth روی پل زنجیره‌ای WARP / OpenRung (`ProtonConfigPatcher`) | ✅ با اکانت رایگان پروتون | Android · Windows 10/11 · Linux | دسترسی پایدار به سرورهای رایگان پروتون در ایران با تنظیم خودکار MTU و DNS داخلی |
+| **OpenRung (VLESS Reality)** | رله مستقیم و بروکر WSS (`libopenrung` + Xray Reality) | ✅ بله (بدون نیاز به سرور) | Android · Windows 10/11 · Linux | اتصال مستقیم و سریع بدون کانفیگ + قابل استفاده به‌عنوان پل لایه اول (Chain Bridge) |
 | **Custom Servers** | Xray-core &amp; `sing-box 1.14+` | ❌ کانفیگ شخصی/ساب | Android · Windows · Linux | `VLESS`، `Reality`، `Hy2`، `TUIC v5`، `AnyTLS`، `WG` + ورکر یک‌کلیکی + بکاپ QR + تست ۲۰۴ |
 | **SlipNet DNS Pro** | اسکن نشتی ۵۳ (بدون ICMP) · `DoT (:853)` · `DoH` · اسکنر CIDR + `tg://socks` / پروکسی `ee` | ✅ / لینک `slipnet://` | Android · Windows · Linux | تشخیص مسمومیت DNS، تست رنج‌های آماده، تست FakeTLS پروکسی تلگرام و هات‌اسپات QR |
 | **MasterHttpRelay** | `mhrv-rs` (Apps Script / SNI Front) | رله شخصی گوگل | Android · Windows · Linux | رله امن روی زیرساخت Google Apps Script و SNI Front |
@@ -144,8 +147,13 @@ sha256sum -c SHA256SUMS-linux.txt
   * طراحی هدف‌محور (۴ کارت روشن)، مسکات روباه نارنجی انیمیشنی، نوار شیشه‌ای پایین و سوایپ نرم صفحات، پرچم‌های وکتوری ۳۶+ کشور، اسکن عمیق مودم (`Akamai TLS Cascade`) و کش خودکار Endpoint با نمایش Exit IP و پینگ ۲۰۴.
 * **📡 اسکنر پیشرفته `SlipNet DNS Pro` و بسته نجات تلگرام:**
   * اسکنر CIDR و بازه IP برای `Iran ISP Leak`، `Gaming`، `Global Anycast` و `Cloudflare Subnet`، تست واقعی `DoT (:853)` و `DoH` با راهنمای ساده دوزبانه، واردکننده لینک `slipnet://`، دکمه یک‌کلیکی `tg://socks`، تستر FakeTLS پروکسی‌های `ee` و اشتراک هات‌اسپات `Allow LAN (0.0.0.0)` با QR (بدون وابستگی به `dnstt` منسوخ).
-* **🦊 بخش اختصاصی `Firefox VPN`:**
-  * اتصال Fastly HTTP/2 و HTTP/3 با ۵۰ گیگابایت سهمیه ماهانه رایگان، مدیریت چند اکانت و سهمیه زنده، پشتیبانی از رله شخصی و ECH، تنظیم دستی Edge IP و **پل داخلی Aether برای ایرانسل**.
+* **🦊 بخش‌های اختصاصی `Firefox VPN`، `TunnelBear (OpenVPN)`، `Proton VPN` و `OpenRung`:**
+  * **Firefox VPN (موزیلا):** اتصال Fastly HTTP/2 و HTTP/3 با IP تمیز، مدیریت چند اکانت، اعمال زنده تنظیمات با اتصال مجدد خودکار و **پل زنجیره‌ای (Chain Bridge)** برای ایرانسل و وای‌فای.
+  * **TunnelBear (OpenVPN):** پشتیبانی کامل روی **اندروید و ویندوز ۱۰/۱۱ و لینوکس** برای ۴۴+ کشور، انتخاب خودکار **TCP 443** روی پل WARP (بدون بلک‌هول شدن UDP در `MTU=1280`)، دانلود خودکار بسته سرورها از طریق تونل فعال، بررسی اعتبار اکانت و ویجت اختصاصی صفحه اصلی اندروید.
+  * **Proton VPN و OpenRung (VLESS Reality):** اتصال پایدار WireGuard/Stealth پروتون روی پل WARP یا OpenRung با پچ خودکار MTU/DNS، به‌همراه رله‌های آماده و بدون نیاز به سرور OpenRung.
+* **🔍 اسکنر واقعی SNI برای MASQUE (`HTTP/2` و `HTTP/3 QUIC`) و استودیوی تم (`Theme Studio`):**
+  * اسکن واقعی `HTTP/2 (TCP)` و `HTTP/3 (QUIC)` با تزریق **STUN Binding Request + UDP Noise** جهت دور زدن DPI اپراتورها، انتخاب کانفیگ ذخیره شده WARP به‌عنوان لایه اول (`Saved WARP Hop-1`) و لینک اشتراک فشرده Aether v2.
+  * **Theme Studio** کامل برای شخصی‌سازی رنگ‌ها و الگوهای پس‌زمینه، ویجت‌های صفحه اصلی اندروید و Quick Settings Tile همگام با زبان و وضعیت اتصال.
 * **🎮 گیمینگ، ضدDPI محلی و تست سرعت واقعی (`Ookla + Cloudflare`):**
   * تشخیص مسموم‌سازی DNS (`10.10.34.x`)، تست واقعی `TLS Handshake` سرورهای بازی روی TUN (بدون اعداد فیک `1ms`)، ضدDPI محلی با **Pure TCP SNI Split**، تشخیص نوع NAT با STUN و تست سرعت حرفه‌ای همراه با **سنجش Bufferbloat (A+..F)**، پینگ ۱-RTT و مقایسه ۵ تست اخیر.
 * **🌐 سرورهای شخصی، دیپلوی ورکر کلودفلر و انتقال بین دستگاه‌ها (`Servers`):**
@@ -161,13 +169,14 @@ sha256sum -c SHA256SUMS-linux.txt
 
 ## 🇬🇧 Key Features (English)
 
-**pnifox** (`v3.0.0`) is a native cross-platform anti-censorship client for **Android**, **Windows**, and **Linux x64** built with **Kotlin & Jetpack Compose (Material 3)** plus an embedded pure-Go engine (**`pnifox-core v1.0.1`**):
+**pnifox** (`v3.3.4`) is a native cross-platform anti-censorship client for **Android**, **Windows 10 & 11 (x64)**, and **Linux x64** built with **Kotlin & Jetpack Compose (Material 3)** plus an embedded pure-Go engine (**`pnifox-core v1.0.1`**):
 
 * **Pure-Go `pnifox-core` (`v1.0.1`) Engine:** Native Cloudflare WARP **MASQUE (`HTTP/3 + RFC 5389 STUN`)** with persistent **Gateway Cache** (sub-second reconnects), adaptive **H3 -> H2 TCP + TLS ClientHello Fragmentation** fallback, **Layer-3 Psiphon fallback**, **Opera VPN & Embedded Psiphon CleanExit**, native Go Layer-3 TUN, TLS SNI / HTTP Host sniffing, and a **3-Lane Smart Router** (`DIRECT_IR`, `CLEAN_EXIT`, `FAST_TUNNEL`).
 * **Telegram Voice/Video Calls (`SOCKS5 UDP ASSOCIATE`) & Service Exit Switcher:** Full RFC 1928 UDP forwarding over MASQUE with `UDP/443` QUIC suppression for zero AI/browser WARP leaks, per-session localhost RFC 1929 auth, SPKI pinning, and 1-tap routing overrides for AI platforms (`ChatGPT`, `Gemini`, `Claude`) and messaging.
 * **Official Linux x64 Support + Resumable Updates:** First-class `.deb` and portable `.tar.gz` Linux packages with `Linux TUN` (`pkexec`/`root`), GNOME & KDE Plasma proxy integration, and ABI-aware **resumable (`HTTP Range 206`) SHA-256 verified** in-app updates across Android, Windows, and Linux.
 * **SlipNet DNS Pro & Blackout Toolkit:** CIDR & custom range scanning (`Iran ISP Leak`, `Gaming`, `Cloudflare Subnet`, `Global Anycast`), real `DoT (:853)` & `DoH` checks, zero-ICMP Port-53 poisoning scanner (`10.10.34.x`), `slipnet://` importer, 1-tap `tg://socks`, real MTProto `ee` FakeTLS prober, and QR Hotspot sharing (`0.0.0.0`).
-* **Spatial OS UI & Connectivity Suite:** Aether v2.5.0 with Akamai TLS ClientHello cascade, Mozilla **Firefox VPN** (`Fastly HTTP/2-3` + 50 GB monthly quota + Irancell Aether Bridge), Local TCP SNI DPI Desync, STUN NAT Detector, multi-CDN Clean-IP scanner, real **Ookla + Cloudflare Bufferbloat Speedtest**, and 1-click **Cloudflare Worker Deployer**.
+* **TunnelBear (OpenVPN), Proton VPN, OpenRung & Firefox VPN:** Full cross-platform support on Android, Windows 10/11, and Linux — **TunnelBear** (44+ countries, auto TCP-443 over WARP, active-tunnel config downloader, Android widget), **Proton VPN** (WireGuard/Stealth over WARP/OpenRung Chain Bridge with auto MTU/DNS patching), **OpenRung** (zero-config VLESS Reality relays), and **Firefox VPN** (Fastly H2/H3 + live auto-reconnect + Irancell bridge).
+* **Real MASQUE H2/H3 SNI Scanners, Chain Bridge & Theme Studio:** Live HTTP/2 (`GET /` RFC 8441-safe) and HTTP/3 QUIC (**RFC 5389 STUN + UDP Noise** anti-DPI) SNI scanners, Saved WARP Hop-1 Chain Bridge picker, compact Aether v2 share URIs, full **Theme Studio**, Android home-screen widgets & Quick Settings Tile, Local TCP SNI DPI Desync, STUN NAT Detector, real **Ookla + Cloudflare Bufferbloat Speedtest**, and 1-click **Cloudflare Worker Deployer**.
 * **Modern Protocols, Cross-Device Sync & Accessibility:** `VLESS`, `VMess`, `Trojan`, `Shadowsocks`, `Hysteria2`, `TUIC v5`, `AnyTLS`, `WireGuard` (`sing-box 1.14+` `endpoints`), `Reality`, `XHTTP`, JSON/QR/URI export (`pnifox://backup/v1/...`), TalkBack accessibility telemetry batching, `PARTIAL_WAKE_LOCK` proxy hardening, automatic Android Captive Portal bypass, and strict leak-free `WinTUN` (`strict_route` + IPv6 suppression).
 
 ---
@@ -182,7 +191,7 @@ flowchart TB
     Features["feature/*: home (pnifox-core / Aether) · servers · dns · mhr · scanner · stats · settings"]
     Shared["core:model & core:shared (ConfigBuilders, AetherArgBuilder, WorkerDeployer, Updater, Diagnostics)"]
     Platform["core:vpn / core:database / core:network (Android VpnService & PniProxyService)  |  desktop.core (WinTUN / Linux TUN & SysProxy)"]
-    Cores["Native Engines: pnifox-core (Go v1.0.1) · Aether · Xray-core · sing-box 1.14+ · mhrv-rs · Psiphon · Opera VPN · Tor · Firefox VPN · hev-socks5-tunnel"]
+    Cores["Native Engines: pnifox-core · Aether · Xray-core · sing-box 1.14+ (OpenVPN/WG) · OpenRung · Firefox VPN · Proton · TunnelBear · mhrv-rs · Psiphon · Tor"]
 
     UI --> Features
     Features --> Shared

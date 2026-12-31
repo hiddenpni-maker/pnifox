@@ -48,7 +48,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import ir.pnifox.core.model.ActiveSectionEngine
@@ -252,7 +251,9 @@ fun TunnelBearDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                             }
                             OutlinedButton(onClick = {
                                 holder.clearTunnelBearCredentials()
+                                emailInput = ""
                                 passwordInput = ""
+                                revealSavedEmail = false
                             }) {
                                 Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
@@ -269,7 +270,7 @@ fun TunnelBearDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                             OutlinedTextField(
                                 value = emailInput,
                                 onValueChange = { emailInput = it },
-                                label = { Text(dtr("TunnelBear Email", "ایمیل تانل‌بیر"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text(dtr("TunnelBear Email", "ایمیل تانل‌بیر")) },
                                 placeholder = { Text("name@example.com") },
                                 leadingIcon = { Icon(Icons.Rounded.Person, null, modifier = Modifier.size(18.dp)) },
                                 singleLine = true,
@@ -278,7 +279,7 @@ fun TunnelBearDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                             OutlinedTextField(
                                 value = passwordInput,
                                 onValueChange = { passwordInput = it },
-                                label = { Text(dtr("Password", "رمز عبور"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text(dtr("Password", "رمز عبور")) },
                                 leadingIcon = { Icon(Icons.Rounded.Lock, null, modifier = Modifier.size(18.dp)) },
                                 visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                                 trailingIcon = {
@@ -527,8 +528,14 @@ fun TunnelBearDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                         }
 
                         HorizontalDivider()
-                        filtered.take(25).forEach { srv ->
+                        filtered.forEach { srv ->
                             val selected = app.tunnelBearServerId == srv.id
+                            val effProto = when {
+                                mode == "openrung" -> "TCP"
+                                protoOverride.equals("tcp", ignoreCase = true) -> "TCP"
+                                protoOverride.equals("udp", ignoreCase = true) -> "UDP"
+                                else -> srv.proto.uppercase()
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -543,15 +550,11 @@ fun TunnelBearDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                                         text = srv.name,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = "${srv.host}:${srv.port} • ${srv.proto.uppercase()}${if (srv.keyPem.isNotBlank()) " • mTLS" else ""}",
+                                        text = "${srv.host}:${srv.port} • $effProto${if (srv.keyPem.isNotBlank()) " • mTLS" else ""}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                                 FilterChip(

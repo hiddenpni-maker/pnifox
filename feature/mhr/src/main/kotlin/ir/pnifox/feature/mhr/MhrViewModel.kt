@@ -340,8 +340,33 @@ class MhrViewModel @Inject constructor(
         return key
     }
 
+    private val keyGenLock = Any()
+    @Volatile
+    private var cachedTunnelAppKey: String? = null
+
+    private fun ensureTunnelAppKeySync(): String = synchronized(keyGenLock) {
+        val current = uiState.value.settings.tunnelAppKey.trim()
+        if (current.isNotBlank()) {
+            cachedTunnelAppKey = current
+            return current
+        }
+        val cached = cachedTunnelAppKey?.trim()
+        if (!cached.isNullOrBlank()) {
+            return cached
+        }
+        val fresh = ir.pnifox.core.vpn.MhrConfigBuilder.generateRandomAuthKey()
+        cachedTunnelAppKey = fresh
+        updateMhr { it.copy(tunnelAppKey = fresh) }
+        fresh
+    }
+
     fun generateAndPrepareCodeGs(fullTunnel: Boolean): Pair<String, String> {
-        val key = generateNewAuthKey()
+        val existing = uiState.value.settings.authKey.trim()
+        val key = if (existing.isNotBlank() && existing != "CHANGE_ME_TO_A_STRONG_SECRET") {
+            existing
+        } else {
+            generateNewAuthKey()
+        }
         val raw = readCodeGs(fullTunnel)
         val injected = ir.pnifox.core.vpn.MhrConfigBuilder.injectAuthKeyIntoScript(raw, key)
         return key to injected
@@ -359,11 +384,7 @@ class MhrViewModel @Inject constructor(
     fun generateAndPrepareTunnelCodeGsAsync(onReady: (appKey: String, gateKey: String, code: String) -> Unit) {
         viewModelScope.launch {
             val cur = uiState.value.settings
-            val appKey = cur.tunnelAppKey.trim().ifBlank {
-                val fresh = ir.pnifox.core.vpn.MhrConfigBuilder.generateRandomAuthKey()
-                updateMhr { it.copy(tunnelAppKey = fresh) }
-                fresh
-            }
+            val appKey = ensureTunnelAppKeySync()
             val gateKey = ir.pnifox.core.vpn.MhrConfigBuilder.deriveTunnelGateKey(appKey)
             val code = withContext(Dispatchers.IO) {
                 val raw = mhrEngineManager.readBundledMhrAsset("MhrTunnelCode.gs")
@@ -377,6 +398,72 @@ class MhrViewModel @Inject constructor(
         viewModelScope.launch {
             val text = withContext(Dispatchers.IO) { mhrEngineManager.readBundledMhrAsset(fileName) }
             onReady(text)
+        }
+    }
+
+    fun exportReadyMhrWorkerZipAsync(
+        context: android.content.Context,
+        onResult: (Result<String>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val appKey = ensureTunnelAppKeySync()
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val rawToml = mhrEngineManager.readBundledMhrAsset("MhrTunnelWrangler.toml")
+                    val readyToml = ir.pnifox.core.vpn.MhrConfigBuilder.injectTunnelWranglerToml(rawToml, appKey)
+                    val workerJs = mhrEngineManager.readBundledMhrAsset("MhrTunnelWorker.js")
+                    val deployBat = ir.pnifox.core.vpn.MhrConfigBuilder.buildWorkerDeployBat()
+                    val deploySh = ir.pnifox.core.vpn.MhrConfigBuilder.buildWorkerDeploySh()
+
+                    val baos = java.io.ByteArrayOutputStream()
+                    java.util.zip.ZipOutputStream(baos).use { zos ->
+                        fun addEntry(name: String, content: String) {
+                            zos.putNextEntry(java.util.zip.ZipEntry(name))
+                            zos.write(content.toByteArray(Charsets.UTF_8))
+                            zos.closeEntry()
+                        }
+                        addEntry("pnifox-mhr-worker/wrangler.toml", readyToml)
+                        addEntry("pnifox-mhr-worker/src/index.js", workerJs)
+                        addEntry("pnifox-mhr-worker/DEPLOY.bat", deployBat)
+                        addEntry("pnifox-mhr-worker/deploy.sh", deploySh)
+                    }
+                    val zipBytes = baos.toByteArray()
+                    val fileName = "pnifox-mhr-worker.zip"
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                        val resolver = context.contentResolver
+                        runCatching {
+                            resolver.delete(
+                                android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                                "${android.provider.MediaStore.Downloads.DISPLAY_NAME} = ? AND ${android.provider.MediaStore.Downloads.RELATIVE_PATH} LIKE ?",
+                                arrayOf(fileName, "${android.os.Environment.DIRECTORY_DOWNLOADS}%"),
+                            )
+                        }
+                        val values = android.content.ContentValues().apply {
+                            put(android.provider.MediaStore.Downloads.DISPLAY_NAME, fileName)
+                            put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/zip")
+                            put(android.provider.MediaStore.Downloads.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
+                        }
+                        val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                            ?: error("Could not create Downloads entry")
+                        try {
+                            resolver.openOutputStream(uri)?.use { it.write(zipBytes) }
+                                ?: error("Could not write ZIP to Downloads")
+                        } catch (writeErr: Throwable) {
+                            runCatching { resolver.delete(uri, null, null) }
+                            throw writeErr
+                        }
+                        "Downloads/$fileName"
+                    } else {
+                        val dlDir = context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
+                            ?: context.filesDir
+                        dlDir.mkdirs()
+                        val outFile = java.io.File(dlDir, fileName)
+                        outFile.writeBytes(zipBytes)
+                        outFile.absolutePath
+                    }
+                }
+            }
+            onResult(res)
         }
     }
 

@@ -24,6 +24,50 @@ import javax.inject.Singleton
 @Singleton
 class AetherArgBuilder @Inject constructor() {
 
+    private fun sanitizeCliToken(raw: String, maxLen: Int = 256, allowSpaces: Boolean = false): String? {
+        val cleaned = raw.replace(Regex("[\r\n\t\u0000]"), "").trim().take(maxLen)
+        if (cleaned.isBlank() || cleaned.startsWith("-")) return null
+        if (!allowSpaces && cleaned.any { it.isWhitespace() }) return null
+        return cleaned
+    }
+
+    private fun sanitizeNumericRange(raw: String, fallback: String): String {
+        val cleaned = raw.trim()
+        return if (Regex("""^\d{1,5}(?:-\d{1,5})?$""").matches(cleaned)) cleaned else fallback
+    }
+
+    private fun sanitizeCountryCode(raw: String): String? {
+        val cleaned = raw.trim().uppercase()
+        return if (Regex("^[A-Z]{2,3}$").matches(cleaned)) cleaned else null
+    }
+
+    private fun sanitizePort(port: Int, defaultPort: Int): Int =
+        if (port in 1..65535) port else defaultPort
+
+    private fun isIpv6Literal(host: String): Boolean {
+        val clean = host.trim().removePrefix("[").removeSuffix("]")
+        return clean.count { it == ':' } >= 2
+    }
+
+    private fun parseManualEndpointHost(raw: String): Pair<String, Int?> {
+        val trimmed = sanitizeCliToken(raw, maxLen = 128) ?: return "" to null
+        if (trimmed.startsWith("[")) {
+            val closeIdx = trimmed.indexOf(']')
+            if (closeIdx > 1) {
+                val host = trimmed.substring(1, closeIdx)
+                val portStr = trimmed.substring(closeIdx + 1).removePrefix(":")
+                return host to portStr.toIntOrNull()?.takeIf { it in 1..65535 }
+            }
+        }
+        val colonCount = trimmed.count { it == ':' }
+        if (colonCount == 1) {
+            val host = trimmed.substringBefore(':')
+            val port = trimmed.substringAfter(':').toIntOrNull()?.takeIf { it in 1..65535 }
+            return host to port
+        }
+        return trimmed.removePrefix("[").removeSuffix("]") to null
+    }
+
     fun buildRegisterArgs(
         target: AetherIdentityTarget,
         aether: AetherSettings,
@@ -40,35 +84,35 @@ class AetherArgBuilder @Inject constructor() {
         add("--register")
         add(target.cliValue)
 
-        if (aether.warpApiCustomAddress.isNotBlank()) {
+        sanitizeCliToken(aether.warpApiCustomAddress, 128)?.let {
             add("--api-address")
-            add(aether.warpApiCustomAddress.trim())
+            add(it)
         }
-        if (aether.warpApiSni.isNotBlank()) {
+        sanitizeCliToken(aether.warpApiSni, 128)?.let {
             add("--api-sni")
-            add(aether.warpApiSni.trim())
+            add(it)
         }
-        if (aether.warpApiPrimaryHost.isNotBlank()) {
+        sanitizeCliToken(aether.warpApiPrimaryHost, 128)?.let {
             add("--api-host")
-            add(aether.warpApiPrimaryHost.trim())
+            add(it)
         }
         if (aether.warpApiUseFragment) {
             add("--fragment")
             add("--fragment-size")
-            add(aether.fragmentSizeBytes.ifBlank { "8-16" })
+            add(sanitizeNumericRange(aether.fragmentSizeBytes, "8-16"))
             add("--fragment-delay")
-            add(aether.fragmentDelayMs.ifBlank { "2-10" })
+            add(sanitizeNumericRange(aether.fragmentDelayMs, "2-10"))
         }
         if (aether.warpApiUseEch) {
             add("--ech")
-            add(aether.echBase64Override.trim().ifBlank { "auto" })
-            if (aether.echDns.isNotBlank()) {
+            add(sanitizeCliToken(aether.echBase64Override, 1024) ?: "auto")
+            sanitizeCliToken(aether.echDns, 128)?.let {
                 add("--ech-dns")
-                add(aether.echDns.trim())
+                add(it)
             }
-            if (aether.echDomain.isNotBlank()) {
+            sanitizeCliToken(aether.echDomain, 128)?.let {
                 add("--ech-domain")
-                add(aether.echDomain.trim())
+                add(it)
             }
         }
         add("--log-level")
@@ -77,8 +121,8 @@ class AetherArgBuilder @Inject constructor() {
 
     fun normalizeCliCsvTokens(raw: String): String = raw
         .split(',', ';', '\n', '\r', '\t', ' ')
-        .map { it.trim() }
-        .filter { it.isNotBlank() && !it.startsWith("#") }
+        .map { it.replace(Regex("[\u0000]"), "").trim() }
+        .filter { it.isNotBlank() && !it.startsWith("#") && !it.startsWith("-") }
         .distinct()
         .joinToString(",")
 
@@ -154,6 +198,19 @@ class AetherArgBuilder @Inject constructor() {
         // When psiphonMode.isStandalone, Psiphon exposes localSocksPort directly without WARP outer hop.
         // When psiphonMode.isReverse, Psiphon listens on innerAetherBindPort and WARP dials through it to serve localSocksPort.
         val publicBindHost = if (appSettings.allowLan) "0.0.0.0" else "127.0.0.1"
+        val safeSocksPort = sanitizePort(aether.localSocksPort, 10820)
+        val rawInnerPort = sanitizePort(aether.innerAetherBindPort, 10821)
+        val safeInnerPort = if (rawInnerPort == safeSocksPort) {
+            if (safeSocksPort < 65535) safeSocksPort + 1 else safeSocksPort - 1
+        } else {
+            rawInnerPort
+        }
+        val rawHttpPort = sanitizePort(appSettings.httpProxyPort, 10809)
+        val safeHttpPort = if (rawHttpPort == safeSocksPort || rawHttpPort == safeInnerPort) {
+            (10809..10850).firstOrNull { it != safeSocksPort && it != safeInnerPort } ?: 10809
+        } else {
+            rawHttpPort
+        }
         val enableHttpProxy = exposeLocalHttpProxy || appSettings.allowLan
         val effectivePsiphonMode = effectivePsiphonMode(appSettings, aether)
         val psiphonStandalone = usePsiphon && effectivePsiphonMode.isStandalone
@@ -162,33 +219,33 @@ class AetherArgBuilder @Inject constructor() {
             when {
                 psiphonStandalone -> {
                     add("--bind")
-                    add("$publicBindHost:${aether.localSocksPort}")
+                    add("$publicBindHost:$safeSocksPort")
                     add("--psiphon-only")
                     if (enableHttpProxy) {
                         add("--psiphon-http")
-                        add("$publicBindHost:${appSettings.httpProxyPort}")
+                        add("$publicBindHost:$safeHttpPort")
                     }
                 }
                 psiphonReverse -> {
                     add("--bind")
-                    add("$publicBindHost:${aether.localSocksPort}")
+                    add("$publicBindHost:$safeSocksPort")
                     if (enableHttpProxy) {
                         add("--http-proxy")
-                        add("$publicBindHost:${appSettings.httpProxyPort}")
+                        add("$publicBindHost:$safeHttpPort")
                     }
                     add("--psiphon-reverse")
                     add("--psiphon-bind")
-                    add("127.0.0.1:${aether.innerAetherBindPort}")
+                    add("127.0.0.1:$safeInnerPort")
                 }
                 else -> {
                     add("--bind")
-                    add("127.0.0.1:${aether.innerAetherBindPort}")
+                    add("127.0.0.1:$safeInnerPort")
                     add("--psiphon")
                     add("--psiphon-bind")
-                    add("$publicBindHost:${aether.localSocksPort}")
+                    add("$publicBindHost:$safeSocksPort")
                     if (enableHttpProxy) {
                         add("--psiphon-http")
-                        add("$publicBindHost:${appSettings.httpProxyPort}")
+                        add("$publicBindHost:$safeHttpPort")
                     }
                 }
             }
@@ -209,9 +266,11 @@ class AetherArgBuilder @Inject constructor() {
             }
             // Standalone Akamai/CDN auto-selects reachable CDN egresses (e.g. GB/US); passing
             // incompatible WARP exit codes like CA rejects valid CDN nodes and causes 90s timeouts.
-            if (!psiphonStandalone && aether.psiphonExitCountry != "AUTO" && aether.psiphonExitCountry.isNotBlank()) {
-                add("--psiphon-region")
-                add(aether.psiphonExitCountry.trim())
+            if (!psiphonStandalone && !aether.psiphonExitCountry.equals("AUTO", ignoreCase = true)) {
+                sanitizeCountryCode(aether.psiphonExitCountry)?.let { cc ->
+                    add("--psiphon-region")
+                    add(cc)
+                }
             }
             if (psiphonStandalone || psiphonReverse || effectivePsiphonMode == PsiphonChainMode.CDN_FRONTING) {
                 val cleanCdnIps = normalizeCliCsvTokens(aether.psiphonCdnFrontingIps)
@@ -232,13 +291,13 @@ class AetherArgBuilder @Inject constructor() {
             }
         } else if (useTor) {
             add("--bind")
-            add("127.0.0.1:${aether.innerAetherBindPort}")
+            add("127.0.0.1:$safeInnerPort")
             add("--tor")
             add("--tor-bind")
-            add("$publicBindHost:${aether.localSocksPort}")
+            add("$publicBindHost:$safeSocksPort")
             if (enableHttpProxy) {
                 add("--tor-http")
-                add("$publicBindHost:${appSettings.httpProxyPort}")
+                add("$publicBindHost:$safeHttpPort")
             }
             add("--tor-dir")
             add(File(workDir, "tor-cache").absolutePath)
@@ -253,18 +312,18 @@ class AetherArgBuilder @Inject constructor() {
                 add("--tor-bridges")
             }
             aether.customTorBridges.lineSequence()
-                .map { it.trim() }
-                .filter { it.isNotBlank() && !it.startsWith("#") }
+                .mapNotNull { sanitizeCliToken(it, maxLen = 512, allowSpaces = true) }
+                .filter { !it.startsWith("#") }
                 .forEach { bridgeLine ->
                     add("--tor-bridge")
                     add(bridgeLine)
                 }
         } else {
             add("--bind")
-            add("$publicBindHost:${aether.localSocksPort}")
+            add("$publicBindHost:$safeSocksPort")
             if (enableHttpProxy) {
                 add("--http-proxy")
-                add("$publicBindHost:${appSettings.httpProxyPort}")
+                add("$publicBindHost:$safeHttpPort")
             }
         }
 
@@ -305,23 +364,25 @@ class AetherArgBuilder @Inject constructor() {
         val effectiveMasqueTransport = if (psiphonReverse) MasqueTransport.HTTP2 else aether.masqueTransport
         // Only force --peer when the user explicitly entered a manual endpointIp;
         // otherwise let Aether verify its own cached gateway and rescan automatically if it stalls.
-        val manualIp = aether.endpointIp.trim()
+        val (manualIp, embeddedManualPort) = parseManualEndpointHost(aether.endpointIp)
+        val manualIsIpv6 = isIpv6Literal(manualIp)
         add("--ip")
-        val wantsIpv6 = (!forceFreshScan && manualIp.contains(':')) ||
+        val wantsIpv6 = (!forceFreshScan && manualIsIpv6) ||
             (appSettings.ipv6Enabled && aether.ipVersion == ir.pnifox.core.model.IpVersionMode.V4) ||
             aether.ipVersion == ir.pnifox.core.model.IpVersionMode.V6 ||
             aether.ipVersion == ir.pnifox.core.model.IpVersionMode.BOTH
         val resolvedIpVersion = when {
             wantsIpv6 && !hasGlobalIpv6 -> "v4"
-            !forceFreshScan && manualIp.contains(':') -> "v6"
+            !forceFreshScan && manualIsIpv6 -> "v6"
             appSettings.ipv6Enabled && aether.ipVersion == ir.pnifox.core.model.IpVersionMode.V4 -> "both"
             else -> aether.ipVersion.cliValue
         }
         add(resolvedIpVersion)
-        val rawCachedPort = aether.endpointPort
+        val rawCachedPort = embeddedManualPort ?: aether.endpointPort
         val isH2Masque = usesMasque && effectiveMasqueTransport == MasqueTransport.HTTP2
         val isWgDirect = effectiveProto == AetherProtocol.WIREGUARD || effectiveProto == AetherProtocol.WARP_IN_WARP
-        val isAutoCachedEndpoint = manualIp.isNotBlank() && manualIp == aether.lastScannedEndpointIp
+        val normalizedLastScanned = parseManualEndpointHost(aether.lastScannedEndpointIp).first
+        val isAutoCachedEndpoint = manualIp.isNotBlank() && manualIp.equals(normalizedLastScanned, ignoreCase = true)
         // HTTP/2 MASQUE only runs over TCP 443 (or 8443); never feed a cached H3/WG UDP port
         // (4443/8095/4500/500/1701/2408) into --peer / --h2-peer, which causes Connection refused (111).
         val h2PortIncompatible = isH2Masque && rawCachedPort !in setOf(443, 8443)
@@ -329,18 +390,34 @@ class AetherArgBuilder @Inject constructor() {
         // WireGuard UDP; force a fresh --scan when switching from an auto-cached MASQUE endpoint to WireGuard.
         val wgPortIncompatible = isWgDirect && (rawCachedPort in setOf(443, 8443, 4443, 8095, 8096, 8097) || rawCachedPort <= 0)
         val cachedIp = manualIp
-        val wgIpIncompatible = isWgDirect && (cachedIp.startsWith("162.159.197.") || cachedIp.startsWith("162.159.198."))
+        val wgIpIncompatible = isWgDirect && (
+            cachedIp.startsWith("162.159.197.") ||
+                cachedIp.startsWith("162.159.198.") ||
+                cachedIp.startsWith("162.159.199.") ||
+                cachedIp.lowercase().startsWith("2606:4700:103:")
+            )
+        // WireGuard-only WARP ranges (188.114.x.x, 162.159.192-195.x, 2606:4700:d0/d1::) do NOT serve MASQUE;
+        // forcing them into --masque --peer skips probing and hangs forever (e.g. switching WG -> MASQUE or DNS-Auto).
+        val masqueIpIncompatible = usesMasque && (
+            cachedIp.startsWith("188.114.") ||
+                cachedIp.startsWith("162.159.192.") ||
+                cachedIp.startsWith("162.159.193.") ||
+                cachedIp.startsWith("162.159.195.") ||
+                cachedIp.lowercase().startsWith("2606:4700:d0:") ||
+                cachedIp.lowercase().startsWith("2606:4700:d1:")
+            )
         val cachedPort = when {
             isH2Masque && h2PortIncompatible -> 443
             usesMasque && (rawCachedPort in setOf(2408, 500, 1701, 4500) || rawCachedPort <= 0) -> 443
             wgPortIncompatible -> 2408
             else -> rawCachedPort.coerceIn(1, 65535)
         }
-        val ipv6EndpointUnavailable = cachedIp.contains(':') && !hasGlobalIpv6
+        val ipv6EndpointUnavailable = manualIsIpv6 && !hasGlobalIpv6
         val shouldScanFresh = forceFreshScan ||
             cachedIp.isBlank() ||
             ipv6EndpointUnavailable ||
             (isAutoCachedEndpoint && h2PortIncompatible) ||
+            (isAutoCachedEndpoint && masqueIpIncompatible) ||
             (isAutoCachedEndpoint && (wgPortIncompatible || wgIpIncompatible))
         if (shouldScanFresh) {
             add("--scan")
@@ -375,17 +452,17 @@ class AetherArgBuilder @Inject constructor() {
                         add("--h2-peer")
                         add(peerSpec)
                     }
-                    if (aether.innerEndpointPeer.isNotBlank()) {
+                    sanitizeCliToken(aether.innerEndpointPeer, 128)?.let {
                         add("--mim-inner")
-                        add(aether.innerEndpointPeer.trim())
+                        add(it)
                     }
                 }
                 AetherProtocol.WARP_IN_WARP -> {
                     add("--wiw-outer")
                     add(peerSpec)
-                    if (aether.innerEndpointPeer.isNotBlank()) {
+                    sanitizeCliToken(aether.innerEndpointPeer, 128)?.let {
                         add("--wiw-inner")
-                        add(aether.innerEndpointPeer.trim())
+                        add(it)
                     }
                 }
                 AetherProtocol.WIREGUARD_OVER_MASQUE -> {
@@ -395,29 +472,35 @@ class AetherArgBuilder @Inject constructor() {
                         add("--h2-peer")
                         add(peerSpec)
                     }
-                    if (aether.innerEndpointPeer.isNotBlank()) {
+                    sanitizeCliToken(aether.innerEndpointPeer, 128)?.let {
                         add("--gool-peer")
-                        add(aether.innerEndpointPeer.trim())
+                        add(it)
                     }
                 }
             }
         }
 
-        if (usesMasque && aether.sni.isNotBlank()) {
-            add("--masque-sni")
-            add(aether.sni.trim())
+        if (usesMasque) {
+            sanitizeCliToken(aether.sni, 128)?.let {
+                add("--masque-sni")
+                add(it)
+            }
         }
 
         // Aether v2.5.0: HTTP/3 QUIC Connection Migration foreign IP (--h3 --handshake-via <CC|proxy>)
-        if (usesMasque && effectiveMasqueTransport == MasqueTransport.HTTP3 && aether.h3HandshakeVia.isNotBlank()) {
-            add("--handshake-via")
-            add(aether.h3HandshakeVia.trim())
+        if (usesMasque && effectiveMasqueTransport == MasqueTransport.HTTP3) {
+            sanitizeCliToken(aether.h3HandshakeVia, 128)?.let {
+                add("--handshake-via")
+                add(it)
+            }
         }
 
         // Aether v2.5.0: Gool NAT64 exit country selector (--gool --nat64 NL|GB|FI|US)
-        if (effectiveProto == AetherProtocol.WIREGUARD_OVER_MASQUE && aether.goolNat64Country.isNotBlank()) {
-            add("--nat64")
-            add(aether.goolNat64Country.trim().uppercase())
+        if (effectiveProto == AetherProtocol.WIREGUARD_OVER_MASQUE) {
+            sanitizeCountryCode(aether.goolNat64Country)?.let {
+                add("--nat64")
+                add(it)
+            }
         }
 
         val effectiveNoize = if (usesMasque) {
@@ -435,25 +518,28 @@ class AetherArgBuilder @Inject constructor() {
         if (aether.fragmentEnabled) {
             add("--fragment")
             add("--fragment-size")
-            add(aether.fragmentSizeBytes.ifBlank { "8-16" })
+            add(sanitizeNumericRange(aether.fragmentSizeBytes, "8-16"))
             add("--fragment-delay")
-            add(aether.fragmentDelayMs.ifBlank { "2-10" })
+            add(sanitizeNumericRange(aether.fragmentDelayMs, "2-10"))
         }
 
         if (aether.echEnabled) {
             add("--ech")
-            add(aether.echBase64Override.trim().ifBlank { "auto" })
-            if (aether.echDns.isNotBlank()) {
+            add(sanitizeCliToken(aether.echBase64Override, 1024) ?: "auto")
+            sanitizeCliToken(aether.echDns, 128)?.let {
                 add("--ech-dns")
-                add(aether.echDns.trim())
+                add(it)
             }
-            if (aether.echDomain.isNotBlank()) {
+            sanitizeCliToken(aether.echDomain, 128)?.let {
                 add("--ech-domain")
-                add(aether.echDomain.trim())
+                add(it)
             }
         }
 
-        val aetherDns = appSettings.effectiveDnsIpFor(ir.pnifox.core.model.ActiveSectionEngine.AETHER)
+        val aetherDns = sanitizeCliToken(
+            appSettings.effectiveDnsIpFor(ir.pnifox.core.model.ActiveSectionEngine.AETHER),
+            maxLen = 128,
+        ).orEmpty()
         val hasAetherOverride = !appSettings.perEngineDnsOverrides[ir.pnifox.core.model.ActiveSectionEngine.AETHER.name].isNullOrBlank()
         if ((appSettings.localDns.isNotBlank() || hasAetherOverride) && aetherDns.isNotBlank()) {
             add("--dns")
@@ -536,16 +622,26 @@ class AetherArgBuilder @Inject constructor() {
      */
     fun extractAetherDnsServer(dns: DnsTunnelSettings): String {
         val raw = dns.resolverAddress.trim()
-        val hostPart = raw
+        val authority = raw
             .removePrefix("https://")
             .removePrefix("http://")
             .removePrefix("quic://")
             .removePrefix("tls://")
             .substringBefore('/')
-            .substringBefore(':')
             .trim()
-        val ipv4 = Regex("""^\d{1,3}(?:\.\d{1,3}){3}$""")
-        if (ipv4.matches(hostPart)) return hostPart
+        val hostPart = when {
+            authority.startsWith("[") && authority.contains("]") ->
+                authority.substring(1, authority.indexOf(']')).trim()
+            authority.count { it == ':' } >= 2 -> authority
+            else -> authority.substringBefore(':').trim()
+        }
+        val octets = hostPart.split('.')
+        if (octets.size == 4 && octets.all { it.toIntOrNull() in 0..255 }) {
+            return hostPart
+        }
+        if (hostPart.count { it == ':' } >= 2 && Regex("^[0-9a-fA-F:]+$").matches(hostPart)) {
+            return hostPart
+        }
         return when {
             hostPart.contains("google", ignoreCase = true) -> "8.8.8.8"
             hostPart.contains("adguard", ignoreCase = true) -> "94.140.14.14"
@@ -562,11 +658,13 @@ class AetherArgBuilder @Inject constructor() {
         localSocksPort: Int = 10820,
         bindHost: String = "127.0.0.1",
     ): List<String> = buildList {
-        val addr = dns.resolverAddress.trim()
+        val addr = sanitizeCliToken(dns.resolverAddress, 256) ?: "1.1.1.1"
+        val safePort = sanitizePort(localSocksPort, 10820)
+        val safeBind = sanitizeCliToken(bindHost, 64) ?: "127.0.0.1"
         when (dns.mode) {
             DnsTunnelMode.DOH -> {
                 add("-doh")
-                add(if (addr.startsWith("http")) addr else "https://$addr/dns-query")
+                add(if (addr.startsWith("http://") || addr.startsWith("https://")) addr else "https://$addr/dns-query")
             }
             DnsTunnelMode.DOT, DnsTunnelMode.PDOQ -> {
                 add("-dot")
@@ -584,12 +682,14 @@ class AetherArgBuilder @Inject constructor() {
                 add(udpAddr)
             }
         }
-        if (dns.publicKeyHex.isNotBlank()) {
+        sanitizeCliToken(dns.publicKeyHex, 256)?.let { pub ->
             add("-pubkey")
-            add(dns.publicKeyHex.trim())
+            add(pub)
         }
-        add(dns.nameserver.trim())
-        add("$bindHost:$localSocksPort")
+        sanitizeCliToken(dns.nameserver, 256)?.let { ns ->
+            add(ns)
+        }
+        add("$safeBind:$safePort")
     }
 
     fun formatCommandPreview(

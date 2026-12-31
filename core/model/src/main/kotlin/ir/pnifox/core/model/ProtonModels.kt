@@ -31,9 +31,12 @@ data class ProtonConnectSnapshot(
     val transport: String = "warp-wg",
 ) {
     fun displayEndpointLabel(): String {
-        val modeLabel = when (transport.lowercase()) {
+        val modeLabel = when (transport.trim().lowercase()) {
             "stealth-openrung" -> "Stealth • OpenRung"
+            "stealth-warp" -> "Stealth • WARP"
             "stealth" -> "Stealth TLS"
+            "wg-direct", "wireguard", "direct" -> "WireGuard Direct"
+            "wg-openrung" -> "WireGuard • OpenRung"
             else -> "WARP UDP"
         }
         if (server.isBlank()) return "Proton VPN ($modeLabel)"

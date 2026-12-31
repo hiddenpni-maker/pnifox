@@ -28,9 +28,15 @@ class LocalTcpLoadBalancer(
     private val activeSockets = ConcurrentHashMap.newKeySet<Socket>()
     @Volatile
     private var serverSocket: ServerSocket? = null
-    private val executor = Executors.newCachedThreadPool { r ->
-        Thread(r, "pnifox-dnstt-lb").apply { isDaemon = true }
-    }
+    private val executor = java.util.concurrent.ThreadPoolExecutor(
+        4,
+        128,
+        30L,
+        java.util.concurrent.TimeUnit.SECONDS,
+        java.util.concurrent.SynchronousQueue(),
+        { r -> Thread(r, "pnifox-dnstt-lb").apply { isDaemon = true } },
+        java.util.concurrent.ThreadPoolExecutor.AbortPolicy(),
+    ).apply { allowCoreThreadTimeOut(true) }
 
     fun start(): Boolean {
         if (upstreamPorts.isEmpty()) return false
@@ -56,7 +62,11 @@ class LocalTcpLoadBalancer(
             } catch (_: Exception) {
                 break
             }
-            executor.submit { handleClient(client) }
+            try {
+                executor.submit { handleClient(client) }
+            } catch (_: java.util.concurrent.RejectedExecutionException) {
+                runCatching { client.close() }
+            }
         }
     }
 

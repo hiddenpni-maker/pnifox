@@ -88,6 +88,17 @@ object ConnectionErrorAdvisor {
                 )
             }
 
+            combined.contains("peer public key pin mismatch") -> {
+                ConnectionError.HandshakeTimeout(
+                    reasonEn = "Peer public key pin mismatch detected (stale WARP identity or possible MITM interception). Renew WARP keys and inspect the logs before retrying.",
+                    reasonFa = "عدم تطابق کلید عمومی سرور (احتمال منقضی شدن هویت WARP یا شنود MITM). کلیدهای WARP را تازه‌سازی کنید و پیش از تلاش مجدد لاگ‌ها را بررسی کنید.",
+                    suggestions = listOf(
+                        RecoveryAction.RENEW_WARP_KEYS,
+                        RecoveryAction.OPEN_LOGS,
+                    ),
+                )
+            }
+
             isDnsSection ||
                 combined.contains("port 53") ||
                 combined.contains("no such host") ||
@@ -104,13 +115,15 @@ object ConnectionErrorAdvisor {
                 )
             }
 
-            combined.contains("register") ||
-                combined.contains("identity") ||
-                combined.contains("unauthorized") ||
-                combined.contains("status 403") ||
-                combined.contains("status 429") ||
-                combined.contains("aether-masque.toml") ||
-                combined.contains("aether-wg.toml") -> {
+            !combined.contains("openrung") && !isAkamaiCdn && !combined.contains("akamai") && (
+                combined.contains("register") ||
+                    combined.contains("identity") ||
+                    combined.contains("unauthorized") ||
+                    combined.contains("status 403") ||
+                    combined.contains("status 429") ||
+                    combined.contains("aether-masque.toml") ||
+                    combined.contains("aether-wg.toml")
+                ) -> {
                 ConnectionError.HandshakeTimeout(
                     reasonEn = "WARP key registration or identity verification failed on this network. Renew WARP keys, enable Fragment, or switch to Akamai CDN.",
                     reasonFa = "ثبت یا اعتبارسنجی کلید WARP روی این شبکه با خطا مواجه شد. ساخت کلید جدید WARP، فعال‌سازی Fragment یا سوییچ به فرانتینگ Akamai CDN را امتحان کنید.",
@@ -123,12 +136,30 @@ object ConnectionErrorAdvisor {
                 )
             }
 
-            combined.contains("peer public key pin mismatch") -> {
+            combined.contains("obfs4") ||
+                combined.contains("lyrebird") ||
+                (combined.contains("tor") && (combined.contains("bootstrap") || combined.contains("bridge") || combined.contains("circuit") || combined.contains("pluggable"))) -> {
                 ConnectionError.HandshakeTimeout(
-                    reasonEn = "Peer public key pin mismatch detected (stale WARP identity or possible MITM interception). Renew WARP keys and inspect the logs before retrying.",
-                    reasonFa = "عدم تطابق کلید عمومی سرور (احتمال منقضی شدن هویت WARP یا شنود MITM). کلیدهای WARP را تازه‌سازی کنید و پیش از تلاش مجدد لاگ‌ها را بررسی کنید.",
+                    reasonEn = "Tor / obfs4 bridge bootstrap did not complete on this network. Add fresh obfs4 bridges, switch to Direct WARP, or use Akamai CDN.",
+                    reasonFa = "بوت‌استرپ Tor / پل obfs4 روی این شبکه کامل نشد. پل obfs4 جدید اضافه کنید، به WARP مستقیم برگردید یا Akamai CDN را امتحان کنید.",
                     suggestions = listOf(
-                        RecoveryAction.RENEW_WARP_KEYS,
+                        RecoveryAction.SWITCH_DIRECT_WARP,
+                        RecoveryAction.SWITCH_AKAMAI_CDN,
+                        RecoveryAction.OPEN_LOGS,
+                    ),
+                )
+            }
+
+            combined.contains("proxy connect failed") ||
+                combined.contains("connect_http_5") ||
+                (combined.contains("connect") && (combined.contains("status 500") || combined.contains("status 502") || combined.contains("status 503") || combined.contains("status 504") || combined.contains("status 421"))) -> {
+                ConnectionError.HandshakeTimeout(
+                    reasonEn = "Cloudflare MASQUE edge rejected the CONNECT tunnel on the current SNI (HTTP 50x/421). Run 'Auto-Test SNI' to find an SNI that passes real CONNECT on your active transport, or leave SNI blank.",
+                    reasonFa = "سرور کلودفلر درخواست CONNECT تونل MASQUE را روی SNI فعلی رد کرد (خطای 50x/421). «تست خودکار SNI» را بزنید تا SNI سازگار با پروتکل فعلی (H2 یا H3) پیدا شود یا SNI را خالی بگذارید.",
+                    suggestions = listOf(
+                        RecoveryAction.RESCAN_FRESH_ENDPOINT,
+                        RecoveryAction.ENABLE_FRAGMENT,
+                        RecoveryAction.SWITCH_AKAMAI_CDN,
                         RecoveryAction.OPEN_LOGS,
                     ),
                 )
@@ -312,10 +343,117 @@ object ConnectionErrorAdvisor {
             )
         }
 
-        if (section == ActiveSectionEngine.FIREFOX_VPN && (joined.contains("accounts=0") || joined.contains("no account") || joined.contains("login"))) {
+        if (section == ActiveSectionEngine.PROTON) {
+            if (joined.contains("wireguard certificate expired") || joined.contains("no wireguard cert cached")) {
+                return ConnectionError.HandshakeTimeout(
+                    reasonEn = "Your Proton VPN WireGuard certificate is missing or expired. Sign in again in the Proton VPN tab to renew it.",
+                    reasonFa = "گواهی WireGuard اکانت پروتون وی‌پی‌ان منقضی شده یا وجود ندارد. در تب Proton VPN دوباره وارد حساب خود شوید تا تمدید شود.",
+                    suggestions = listOf(RecoveryAction.OPEN_LOGS),
+                )
+            }
+            if (joined.contains("2fa required") || joined.contains("proton server proof mismatch") || joined.contains("incorrect login credentials")) {
+                return ConnectionError.HandshakeTimeout(
+                    reasonEn = "Proton VPN authentication failed (${bestErrorLine.take(90)}). Check your username, password, and 6-digit 2FA code.",
+                    reasonFa = "احراز هویت Proton VPN ناموفق بود (${bestErrorLine.take(90)}). نام کاربری، رمز عبور و کد ۶ رقمی ۲FA را بررسی کنید.",
+                    suggestions = listOf(RecoveryAction.OPEN_LOGS),
+                )
+            }
+            if (joined.contains("stealth candidates failed") || joined.contains("[stealth-watchdog]") || joined.contains("proton api")) {
+                return ConnectionError.HandshakeTimeout(
+                    reasonEn = "Proton VPN Stealth/API handshake failed (${bestErrorLine.take(90)}). Switch transport chain (OpenRung ↔ WARP) or change country/server.",
+                    reasonFa = "اتصال به سرور یا API پروتون وی‌پی‌ان ناموفق بود (${bestErrorLine.take(90)}). زنجیره اتصال (OpenRung ↔ WARP) یا کشور/سرور را عوض کنید.",
+                    suggestions = listOf(RecoveryAction.OPEN_LOGS),
+                )
+            }
+        }
+
+        if (section == ActiveSectionEngine.TUNNELBEAR) {
+            if (joined.contains("auth_failed") || joined.contains("authentication failed") || joined.contains("bad credentials")) {
+                return ConnectionError.HandshakeTimeout(
+                    reasonEn = "TunnelBear rejected your email or password (AUTH_FAILED). Re-enter your TunnelBear credentials in the TunnelBear tab.",
+                    reasonFa = "سرور TunnelBear ایمیل یا رمز عبور شما را رد کرد (AUTH_FAILED). اطلاعات اکانت تانل‌بیر را دوباره بررسی و ذخیره کنید.",
+                    suggestions = listOf(RecoveryAction.OPEN_LOGS),
+                )
+            }
+            if (joined.contains("certificate verify failed") || joined.contains("x509") || joined.contains("tls error") ||
+                joined.contains("control_wrap") || joined.contains("tls-auth") || joined.contains("client_certificate")
+            ) {
+                return ConnectionError.HandshakeTimeout(
+                    reasonEn = "TunnelBear OpenVPN TLS/certificate handshake failed (${bestErrorLine.take(90)}). Re-import the official openvpn.zip bundle or switch server/protocol.",
+                    reasonFa = "خطای گواهی یا TLS در اتصال OpenVPN تانل‌بیر (${bestErrorLine.take(90)}). فایل رسمی openvpn.zip را دوباره ایمپورت کنید یا سرور/پروتکل را عوض کنید.",
+                    suggestions = listOf(RecoveryAction.OPEN_LOGS),
+                )
+            }
+            if (joined.contains("openrung hop 1 failed") || joined.contains("openrung xray")) {
+                return ConnectionError.HandshakeTimeout(
+                    reasonEn = "OpenRung Hop-1 relay failed before reaching TunnelBear. Switch TunnelBear transport to WARP or retry.",
+                    reasonFa = "رله لایه اول OpenRung قبل از رسیدن به TunnelBear قطع شد. حالت انتقال تانل‌بیر را روی WARP بگذارید یا دوباره تلاش کنید.",
+                    suggestions = listOf(RecoveryAction.OPEN_LOGS),
+                )
+            }
+        }
+
+        if (section == ActiveSectionEngine.FIREFOX_VPN) {
+            if (joined.contains("token_blocked") || Regex("""\b406\b""").containsMatchIn(joined)) {
+                return ConnectionError.HandshakeTimeout(
+                    reasonEn = "Mozilla/Fastly anti-bot check rejected direct sign-in (HTTP 406). Use Browser Panel sign-in or switch Firefox bridge mode to WARP/OpenRung.",
+                    reasonFa = "بررسی ضدربات موزیلا/Fastly درخواست را رد کرد (406). از ورود مرورگر استفاده کنید یا حالت پل فایرفاکس را روی WARP یا OpenRung بگذارید.",
+                    suggestions = listOf(RecoveryAction.OPEN_LOGS),
+                )
+            }
+            if (joined.contains("need_totp") || joined.contains("wrong_totp") || joined.contains("need_captcha") || joined.contains("captcha_required")) {
+                return ConnectionError.HandshakeTimeout(
+                    reasonEn = "Mozilla account sign-in requires additional verification (TOTP or CAPTCHA). Complete verification inside the Firefox VPN tab.",
+                    reasonFa = "ورود به حساب موزیلا نیاز به تایید اضافی (کد Authenticator یا کپچا) دارد. از داخل تب Firefox VPN تایید را تکمیل کنید.",
+                    suggestions = listOf(RecoveryAction.OPEN_LOGS),
+                )
+            }
+            if (joined.contains("local-api.token") || (joined.contains("10820") && (joined.contains("bind") || joined.contains("in use") || joined.contains("occupied")))) {
+                return ConnectionError.HandshakeTimeout(
+                    reasonEn = "Firefox VPN local control panel (127.0.0.1:10820) is busy or missing its local token. Disconnect other VPN engines and retry.",
+                    reasonFa = "پنل محلی فایرفاکس (127.0.0.1:10820) اشغال است یا توکن محلی آن ساخته نشده. ابتدا سایر موتورهای VPN را قطع کنید و دوباره تلاش کنید.",
+                    suggestions = listOf(RecoveryAction.OPEN_LOGS),
+                )
+            }
+            if (joined.contains("accounts=0") || joined.contains("no account") || joined.contains("not logged in") || joined.contains("login required") || joined.contains("signed_out")) {
+                return ConnectionError.HandshakeTimeout(
+                    reasonEn = "Firefox VPN has no active account or token yet. Open the Firefox VPN panel and add/sign in an account first.",
+                    reasonFa = "هیچ حساب فعالی در بخش Firefox VPN ثبت نشده است. ابتدا از پنل فایرفاکس یک حساب اضافه کنید و دوباره متصل شوید.",
+                    suggestions = listOf(RecoveryAction.OPEN_LOGS),
+                )
+            }
+        }
+
+        if (section == ActiveSectionEngine.OPENRUNG) {
+            if (joined.contains("broker discovery failed") || joined.contains("no openrung relays") || joined.contains("no matching openrung relays")) {
+                return ConnectionError.HandshakeTimeout(
+                    reasonEn = "OpenRung broker discovery failed or no relays matched the selected country (${bestErrorLine.take(90)}). Switch country to AUTO or retry.",
+                    reasonFa = "ارتباط با بروکر OpenRung برقرار نشد یا رله‌ای برای کشور انتخابی پیدا نشد (${bestErrorLine.take(90)}). کشور را روی خودکار (AUTO) بگذارید یا دوباره تلاش کنید.",
+                    suggestions = listOf(RecoveryAction.OPEN_LOGS),
+                )
+            }
+            if (joined.contains("relay access auth failed") || joined.contains("device key")) {
+                return ConnectionError.HandshakeTimeout(
+                    reasonEn = "OpenRung anonymous device authentication failed (${bestErrorLine.take(90)}). Retry or check your internet connection.",
+                    reasonFa = "احراز هویت ناشناس دستگاه در OpenRung ناموفق بود (${bestErrorLine.take(90)}). دوباره تلاش کنید یا اتصال اینترنت را بررسی کنید.",
+                    suggestions = listOf(RecoveryAction.OPEN_LOGS),
+                )
+            }
+            if (joined.contains("direct and wss fallback both failed") || joined.contains("no openrung relay reachable") || joined.contains("no direct relay reachable")) {
+                return ConnectionError.HandshakeTimeout(
+                    reasonEn = "Both OpenRung direct (VLESS Reality) and WSS/CDN fallback failed on this ISP (${bestErrorLine.take(90)}). Try WSS mode, change country to AUTO, or switch to another engine.",
+                    reasonFa = "هم اتصال مستقیم OpenRung (VLESS Reality) و هم مسیر جایگزین WSS/CDN روی این اپراتور متصل نشد (${bestErrorLine.take(90)}). حالت WSS یا کشور خودکار را امتحان کنید.",
+                    suggestions = listOf(RecoveryAction.OPEN_LOGS),
+                )
+            }
+        }
+
+        if ((section == ActiveSectionEngine.PROTON || section == ActiveSectionEngine.FIREFOX_VPN) &&
+            (joined.contains("openrung hop 1 failed") || joined.contains("openrung xray") || joined.contains("openrung bridge"))
+        ) {
             return ConnectionError.HandshakeTimeout(
-                reasonEn = "Firefox VPN has no active account or token yet. Open the Firefox VPN panel and add/sign in an account first.",
-                reasonFa = "هیچ حساب فعالی در بخش Firefox VPN ثبت نشده است. ابتدا از پنل فایرفاکس یک حساب اضافه کنید و دوباره متصل شوید.",
+                reasonEn = "OpenRung Hop-1 relay failed before reaching ${section.titleEn} (${bestErrorLine.take(90)}). Switch the chain bridge mode to WARP or retry.",
+                reasonFa = "رله لایه اول OpenRung قبل از رسیدن به ${section.titleFa} قطع شد (${bestErrorLine.take(90)}). حالت پل زنجیره‌ای را روی WARP بگذارید یا دوباره تلاش کنید.",
                 suggestions = listOf(RecoveryAction.OPEN_LOGS),
             )
         }
@@ -329,11 +467,21 @@ object ConnectionErrorAdvisor {
         val hasSpecificLogSignal = joined.contains("authentication failed") ||
             joined.contains("auth-retry none") ||
             joined.contains("auth_failed") ||
+            joined.contains("certificate verify failed") ||
+            joined.contains("control_wrap") ||
+            joined.contains("tls-auth") ||
+            joined.contains("openvpn") ||
             joined.contains("address already in use") ||
             joined.contains("parse sing-box") ||
             joined.contains("legacy dns server") ||
             joined.contains("connect-ip") ||
             joined.contains("goaway") ||
+            joined.contains("rst_stream") ||
+            joined.contains("unexpected alpn") ||
+            joined.contains("status 429") ||
+            joined.contains("aether-masque.toml") ||
+            joined.contains("obfs4") ||
+            joined.contains("lyrebird") ||
             joined.contains("peer public key pin mismatch") ||
             joined.contains("tls:") ||
             joined.contains("x509") ||
@@ -345,12 +493,13 @@ object ConnectionErrorAdvisor {
         }
 
         val combinedLine = if (bestErrorLine.isNotBlank()) bestErrorLine else tail.takeLast(4).joinToString(" | ")
+        val errLower = combinedLine.lowercase()
         return diagnose(
             rawError = rawError,
             lastLogLine = combinedLine,
-            usePsiphon = usePsiphon || joined.contains("psiphon"),
-            isAkamaiCdn = isAkamaiCdn || joined.contains("akamai") || joined.contains("cdn-front"),
-            isMasqueHttp2 = isMasqueHttp2 || joined.contains("masque/h2") || joined.contains("masque"),
+            usePsiphon = usePsiphon || errLower.contains("psiphon"),
+            isAkamaiCdn = isAkamaiCdn || errLower.contains("akamai") || errLower.contains("cdn-front"),
+            isMasqueHttp2 = isMasqueHttp2 || errLower.contains("masque/h2") || errLower.contains("h2-peer"),
             isDnsSection = section == ActiveSectionEngine.DNS,
         )
     }

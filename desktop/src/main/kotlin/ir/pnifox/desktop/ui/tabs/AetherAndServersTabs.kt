@@ -102,7 +102,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ir.pnifox.core.model.ActiveSectionEngine
 import ir.pnifox.core.model.AetherIdentityTarget
@@ -229,8 +228,6 @@ fun AetherDesktopTab(
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Spacer(Modifier.height(8.dp))
@@ -267,7 +264,6 @@ fun AetherDesktopTab(
                                 Text(
                                     text = if (aetherShareCopied) dtr("Link Copied ✓", "لینک اشتراک کپی شد ✓") else dtr("Copy Aether Link", "کپی لینک اشتراک Aether"),
                                     style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             OutlinedButton(
@@ -284,7 +280,6 @@ fun AetherDesktopTab(
                                 Text(
                                     text = if (aetherSavedToServers) dtr("Saved to Servers ✓", "در سرورها ذخیره شد ✓") else dtr("Save to Servers", "ذخیره در بخش سرورها"),
                                     style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -328,7 +323,7 @@ fun AetherDesktopTab(
                                 if (state.isRegisteringWarp) CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                                 else Icon(Icons.Rounded.Key, null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(5.dp))
-                                Text(dtr("Create Free Key", "ساخت کلید رایگان"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(dtr("Create Free Key", "ساخت کلید رایگان"))
                             }
                         }
                     }
@@ -497,8 +492,6 @@ fun AetherDesktopTab(
                             text = dtr("Exit Country (All ${PnifoxRegionsCatalog.psiphonOnly().size - 1} flags)", "انتخاب کشور خروجی (${PnifoxRegionsCatalog.psiphonOnly().size - 1} کشور)"),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                         val liveExitIp = (state.tunnelState as? TunnelState.Connected)?.exitIp.orEmpty()
                         val liveExitLoc = (state.tunnelState as? TunnelState.Connected)?.exitLocation.orEmpty()
@@ -510,8 +503,6 @@ fun AetherDesktopTab(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = DesktopSpatialTokens.Success,
                                     fontFamily = FontFamily.Monospace,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -590,7 +581,6 @@ fun AetherDesktopTab(
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (isFlagSelected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (isFlagSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -620,11 +610,18 @@ fun AetherDesktopTab(
                         )
                         Text(
                             text = if (isAkamaiStandalone) "Akamai CDN • Auto Edge"
-                            else "${aether.protocol.label} (${aether.masqueTransport.label}) • ${aether.scanMode.label}",
+                            else {
+                                val usesMasque = aether.protocol == AetherProtocol.MASQUE ||
+                                    aether.protocol == AetherProtocol.MASQUE_IN_MASQUE ||
+                                    aether.protocol == AetherProtocol.WIREGUARD_OVER_MASQUE
+                                if (usesMasque) {
+                                    "${aether.protocol.label} (${aether.masqueTransport.label}) • ${aether.scanMode.label}"
+                                } else {
+                                    "${aether.protocol.label} (UDP) • ${aether.scanMode.label}"
+                                }
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     Icon(
@@ -653,7 +650,6 @@ fun AetherDesktopTab(
                                     Text(
                                         if (aether.masqueAccountRegistered) dtr("Refresh WARP Keys", "ساخت مجدد کلید WARP")
                                         else dtr("Generate WARP Keys", "ساخت کلید WARP"),
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                                 OutlinedButton(
@@ -662,7 +658,7 @@ fun AetherDesktopTab(
                                 ) {
                                     Icon(Icons.Rounded.Search, null, modifier = Modifier.size(15.dp))
                                     Spacer(Modifier.width(5.dp))
-                                    Text(dtr("Re-scan IP", "اسکن مجدد"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(dtr("Re-scan IP", "اسکن مجدد"))
                                 }
                             }
                             if (hasAppliedIp) {
@@ -672,7 +668,7 @@ fun AetherDesktopTab(
                                 ) {
                                     Icon(Icons.Rounded.Clear, null, modifier = Modifier.size(15.dp))
                                     Spacer(Modifier.width(5.dp))
-                                    Text(dtr("Clear Applied IPs", "پاک کردن IPها"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(dtr("Clear Applied IPs", "پاک کردن IPها"))
                                 }
                             }
                             OutlinedButton(
@@ -681,7 +677,7 @@ fun AetherDesktopTab(
                             ) {
                                 Icon(Icons.Rounded.DeleteOutline, null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(5.dp))
-                                Text(dtr("Clear Cache", "پاکسازی کش"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(dtr("Clear Cache", "پاکسازی کش"))
                             }
                             OutlinedButton(
                                 onClick = { holder.resetAetherKeys() },
@@ -689,12 +685,10 @@ fun AetherDesktopTab(
                             ) {
                                 Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(5.dp))
-                                Text(dtr("Reset WARP Key", "ریست کلید وارپ"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(dtr("Reset WARP Key", "ریست کلید وارپ"))
                             }
                         }
 
-                        DesktopSettingDivider()
-                        ScenarioPresetsDesktopCard(state = state, holder = holder)
                         DesktopSettingDivider()
 
                         Row(
@@ -723,7 +717,7 @@ fun AetherDesktopTab(
                                     holder.updateApp { it.copy(activePreset = OneTapPreset.WARP_FAST_MASQUE_H2, exitNode = ExitNode.DEFAULT) }
                                     holder.updateAether { it.copy(psiphonEnabled = false, psiphonMode = PsiphonChainMode.WARP_TO_PSIPHON, torEnabled = false) }
                                 },
-                                label = { Text(dtr("AETHER (WARP / MASQUE)", "AETHER (وارپ و زنجیره)"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text(dtr("AETHER (WARP / MASQUE)", "AETHER (وارپ و زنجیره)")) },
                             )
                             FilterChip(
                                 selected = isAkamaiStandalone,
@@ -731,7 +725,7 @@ fun AetherDesktopTab(
                                     holder.updateApp { it.copy(activePreset = OneTapPreset.PSIPHON_AKAMAI_CDN, exitNode = ExitNode.PSIPHON) }
                                     holder.updateAether { it.copy(psiphonEnabled = true, psiphonMode = PsiphonChainMode.STANDALONE_CDN, torEnabled = false) }
                                 },
-                                label = { Text(dtr("Akamai / Psiphon CDN", "اکامای / سایفون CDN"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text(dtr("Akamai / Psiphon CDN", "اکامای / سایفون CDN")) },
                             )
                         }
 
@@ -761,7 +755,6 @@ fun AetherDesktopTab(
                                     Text(
                                         text = if (state.isScanning) dtr("Scanning TLS...", "اسکن TLS...") else dtr("Deep Modem Scan", "اسکن عمیق مودم / نت ملی"),
                                         style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                                 OutlinedButton(
@@ -769,13 +762,13 @@ fun AetherDesktopTab(
                                     enabled = !state.isScanning && aether.psiphonCdnFrontingIps.isNotBlank(),
                                     shape = RoundedCornerShape(10.dp),
                                 ) {
-                                    Text(dtr("Verify TLS IPs", "تست TLS من"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(dtr("Verify TLS IPs", "تست TLS من"), style = MaterialTheme.typography.labelSmall)
                                 }
                                 OutlinedButton(
                                     onClick = { holder.selectTab(DesktopTab.SCANNER) },
                                     shape = RoundedCornerShape(10.dp),
                                 ) {
-                                    Text(dtr("Full Scanner", "اسکنر کامل"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(dtr("Full Scanner", "اسکنر کامل"), style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                             if (aether.lastWorkingCdnIps.isNotBlank()) {
@@ -857,7 +850,11 @@ fun AetherDesktopTab(
                                         options = MasqueTransport.entries,
                                         selectedItem = aether.masqueTransport,
                                         optionLabel = { it.label },
-                                        onSelect = { tr -> holder.updateAether { it.copy(masqueTransport = tr) } },
+                                        onSelect = { tr ->
+                                            sniResults = emptyList()
+                                            sniStatusMsg = null
+                                            holder.updateAether { it.copy(masqueTransport = tr) }
+                                        },
                                         optionIcon = { tr -> ir.pnifox.desktop.ui.AnimatedProtocolBrandLogo(ir.pnifox.desktop.ui.logoForTransport(tr), size = 18.dp, animate = false) },
                                     )
                                 }
@@ -959,7 +956,10 @@ fun AetherDesktopTab(
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedTextField(
                                         value = aether.endpointIp,
-                                        onValueChange = { v -> holder.updateAether { it.copy(endpointIp = v, scanForEndpoint = v.isBlank()) } },
+                                        onValueChange = { v ->
+                                            val clean = v.replace(Regex("[\\r\\n\\t ]+"), "").take(128)
+                                            holder.updateAether { it.copy(endpointIp = clean, scanForEndpoint = clean.isBlank()) }
+                                        },
                                         label = { Text(dtr("Saved Endpoint IP", "آی‌پی اندپوینت")) },
                                         trailingIcon = if (aether.endpointIp.isNotBlank()) {
                                             {
@@ -1000,7 +1000,10 @@ fun AetherDesktopTab(
                             ) {
                                 OutlinedTextField(
                                     value = aether.sni,
-                                    onValueChange = { v -> holder.updateAether { it.copy(sni = v) } },
+                                    onValueChange = { v ->
+                                        val clean = v.replace(Regex("[\\r\\n\\t ]+"), "").take(253)
+                                        holder.updateAether { it.copy(sni = clean) }
+                                    },
                                     label = { Text("MASQUE SNI (--masque-sni)") },
                                     placeholder = { Text("grok.com") },
                                     singleLine = true,
@@ -1014,11 +1017,19 @@ fun AetherDesktopTab(
                                         sniScope.launch {
                                             try {
                                                 val targetIp = aether.endpointIp.ifBlank { aether.lastScannedEndpointIp }
-                                                val results = MasqueSniScanner.scanBestSnis(
-                                                    endpointIp = targetIp,
-                                                    endpointPort = aether.endpointPort,
-                                                    currentSni = aether.sni,
-                                                )
+                                                val probeTransport = if (aether.masqueTransport == MasqueTransport.HTTP2) {
+                                                    ir.pnifox.core.vpn.MasqueProbeTransport.HTTP2
+                                                } else {
+                                                    ir.pnifox.core.vpn.MasqueProbeTransport.HTTP3
+                                                }
+                                                val results = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                    MasqueSniScanner.scanBestSnis(
+                                                        endpointIp = targetIp,
+                                                        endpointPort = aether.endpointPort,
+                                                        currentSni = aether.sni,
+                                                        transport = probeTransport,
+                                                    )
+                                                }
                                                 sniResults = results
                                                 val best = results.firstOrNull { it.reachable }
                                                 if (best != null) {
@@ -1042,18 +1053,33 @@ fun AetherDesktopTab(
                                     if (sniScanning) {
                                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                                         Spacer(Modifier.width(6.dp))
-                                        Text(dtr("Testing...", "در حال تست..."), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(dtr("Testing...", "در حال تست..."))
                                     } else {
                                         Icon(Icons.Rounded.Radar, null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text(dtr("Auto-Test SNI", "تست خودکار SNI"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(dtr("Auto-Test SNI", "تست خودکار SNI"))
+                                    }
+                                }
+                            }
+                            if (sniResults.isEmpty()) {
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    MasqueSniScanner.quickSniSuggestions.forEach { presetSni ->
+                                        FilterChip(
+                                            selected = aether.sni.equals(presetSni, ignoreCase = true),
+                                            onClick = { holder.updateAether { it.copy(sni = presetSni) } },
+                                            label = { Text(presetSni, style = MaterialTheme.typography.labelSmall) },
+                                        )
                                     }
                                 }
                             }
                             if (sniStatusMsg != null) {
                                 val isBlocked = sniStatusMsg == "BLOCKED"
                                 Text(
-                                    text = if (isBlocked) dtr("No clean IPv4 SNI responded.", "هیچ SNI بازی جواب نداد.") else dtr("Best SNI: $sniStatusMsg", "بهترین SNI: $sniStatusMsg"),
+                                    text = if (isBlocked) { val isH3 = aether.masqueTransport != MasqueTransport.HTTP2; if (isH3) dtr("No clean H3 (QUIC) SNI responded — try HTTP/2 (TCP).", "هیچ SNI بازی روی H3 (QUIC) جواب نداد — HTTP/2 (TCP) را امتحان کنید.") else dtr("No clean H2 (TCP) SNI responded.", "هیچ SNI بازی روی H2 (TCP) جواب نداد.") } else dtr("Best SNI: $sniStatusMsg", "بهترین SNI: $sniStatusMsg"),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (isBlocked) DesktopSpatialTokens.Warning else DesktopSpatialTokens.Success,
                                 )
@@ -1069,12 +1095,14 @@ fun AetherDesktopTab(
                                             selected = aether.sni.equals(item.sni, ignoreCase = true),
                                             onClick = { holder.updateAether { it.copy(sni = item.sni) } },
                                             label = {
+                                                val protoTag = if (item.transport == ir.pnifox.core.vpn.MasqueProbeTransport.HTTP3) "H3" else "H2"
                                                 val lbl = when {
-                                                    item.reachable -> "${item.sni} ✓ ${item.latencyMs}ms"
+                                                    item.reachable -> "${item.sni} ✓ $protoTag ${item.latencyMs}ms"
+                                                    item.connectStatusCode != null -> "${item.sni} ✕ CONNECT ${item.connectStatusCode}"
                                                     item.tlsOnlyReachable -> "${item.sni} ⚠ فقط TLS"
                                                     else -> "${item.sni} ✕"
                                                 }
-                                                Text(lbl, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(lbl, style = MaterialTheme.typography.labelSmall)
                                             },
                                         )
                                     }
@@ -1108,7 +1136,7 @@ fun AetherDesktopTab(
                                     ) {
                                         if (state.isFetchingEch) CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                                         Spacer(Modifier.width(6.dp))
-                                        Text(dtr("Fetch ECH Now", "دریافت ECH"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(dtr("Fetch ECH Now", "دریافت ECH"))
                                     }
                                     if (aether.echBase64Override.isNotBlank()) {
                                         DesktopBadgePill(
@@ -1168,15 +1196,11 @@ private fun DesktopBeginnerGoalTile(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = if (selected) accent else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -1231,8 +1255,6 @@ fun ServersDesktopTab(
                                 ?: dtr("No server selected", "سروری انتخاب نشده است"),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     Spacer(Modifier.width(16.dp))
@@ -1268,13 +1290,13 @@ fun ServersDesktopTab(
                     OutlinedButton(onClick = { showSubDialog = true }, shape = RoundedCornerShape(10.dp)) {
                         Icon(Icons.Rounded.Link, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(5.dp))
-                        Text(dtr("Add Sub", "افزودن ساب"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(dtr("Add Sub", "افزودن ساب"))
                     }
                     OutlinedButton(onClick = { holder.refreshAllSubscriptions() }, enabled = !state.isSyncingSubs, shape = RoundedCornerShape(10.dp)) {
                         if (state.isSyncingSubs) CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
                         else Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(5.dp))
-                        Text(if (state.isSyncingSubs) dtr("Syncing...", "دریافت...") else dtr("Sync Subs", "بروزرسانی ساب"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (state.isSyncingSubs) dtr("Syncing...", "دریافت...") else dtr("Sync Subs", "بروزرسانی ساب"))
                     }
                     OutlinedButton(
                         onClick = { holder.pingAllProfiles(useRealDelay = false) },
@@ -1283,7 +1305,7 @@ fun ServersDesktopTab(
                     ) {
                         Icon(Icons.Rounded.NetworkCheck, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(5.dp))
-                        Text(dtr("TCP Ping", "پینگ TCP"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(dtr("TCP Ping", "پینگ TCP"))
                     }
                     OutlinedButton(
                         onClick = { holder.pingAllProfiles(useRealDelay = true) },
@@ -1296,7 +1318,7 @@ fun ServersDesktopTab(
                             Icon(Icons.Rounded.Speed, null, modifier = Modifier.size(16.dp))
                         }
                         Spacer(Modifier.width(5.dp))
-                        Text(if (state.isTestingAllServers) dtr("Stop Test", "توقف تست") else dtr("Real Delay 204", "پینگ واقعی ۲۰۴"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (state.isTestingAllServers) dtr("Stop Test", "توقف تست") else dtr("Real Delay 204", "پینگ واقعی ۲۰۴"))
                     }
                     OutlinedButton(
                         onClick = { holder.sortProfilesByFastest() },
@@ -1305,7 +1327,7 @@ fun ServersDesktopTab(
                     ) {
                         Icon(Icons.Rounded.SwapVert, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(dtr("Sort Fast", "مرتب‌سازی"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(dtr("Sort Fast", "مرتب‌سازی"))
                     }
                     OutlinedButton(
                         onClick = { holder.removeDeadProfiles() },
@@ -1314,15 +1336,15 @@ fun ServersDesktopTab(
                     ) {
                         Icon(Icons.Rounded.CleaningServices, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(dtr("Prune Dead", "حذف خراب‌ها"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(dtr("Prune Dead", "حذف خراب‌ها"))
                     }
                     OutlinedButton(onClick = { holder.importPublicFreeConfigs() }, enabled = !state.isSyncingSubs, shape = RoundedCornerShape(10.dp)) {
-                        Text(dtr("4 Working Servers", "۴ سرور سالم"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(dtr("4 Working Servers", "۴ سرور سالم"))
                     }
                     OutlinedButton(onClick = { holder.deleteAllProfiles() }, enabled = persisted.profiles.isNotEmpty(), shape = RoundedCornerShape(10.dp)) {
                         Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(dtr("Delete All", "حذف همه"), color = MaterialTheme.colorScheme.error, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(dtr("Delete All", "حذف همه"), color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
@@ -1336,8 +1358,8 @@ fun ServersDesktopTab(
                     persisted.subscriptions.forEach { sub ->
                         Row(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(sub.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${sub.profileCount} servers • ${sub.url}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(sub.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                Text("${sub.profileCount} servers • ${sub.url}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             IconButton(onClick = { holder.syncSingleSubscription(sub) }, enabled = !state.isSyncingSubs, modifier = Modifier.size(30.dp)) {
                                 Icon(Icons.Rounded.Refresh, contentDescription = "Sync Subscription", modifier = Modifier.size(16.dp))
@@ -1416,7 +1438,7 @@ fun ServersDesktopTab(
                         )
                         Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(profile.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(profile.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                             Text(
                                 text = if (profile.spoofLocalhost40443) {
                                     "127.0.0.1:40443 <- ${profile.address}:${profile.port}"
@@ -1425,8 +1447,6 @@ fun ServersDesktopTab(
                                 },
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         val pingLabel = when {
@@ -1453,7 +1473,7 @@ fun ServersDesktopTab(
                         FilterChip(
                             selected = profile.spoofLocalhost40443,
                             onClick = { holder.toggleSpoof(profile) },
-                            label = { Text("Spoof 40443", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            label = { Text("Spoof 40443", style = MaterialTheme.typography.labelSmall) },
                         )
                         IconButton(onClick = { holder.pingProfile(profile) }, enabled = !isPinging) {
                             if (isPinging) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -1606,9 +1626,9 @@ fun ServersDesktopTab(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = shareTab == 0, onClick = { shareTab = 0 }, label = { Text(dtr("URI Link", "لینک"), maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.weight(1f))
-                        FilterChip(selected = shareTab == 1, onClick = { shareTab = 1 }, label = { Text(dtr("QR Code", "کد QR"), maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.weight(1f))
-                        FilterChip(selected = shareTab == 2, onClick = { shareTab = 2 }, label = { Text("JSON", maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.weight(1f))
+                        FilterChip(selected = shareTab == 0, onClick = { shareTab = 0 }, label = { Text(dtr("URI Link", "لینک")) }, modifier = Modifier.weight(1f))
+                        FilterChip(selected = shareTab == 1, onClick = { shareTab = 1 }, label = { Text(dtr("QR Code", "کد QR")) }, modifier = Modifier.weight(1f))
+                        FilterChip(selected = shareTab == 2, onClick = { shareTab = 2 }, label = { Text("JSON") }, modifier = Modifier.weight(1f))
                     }
                     when (shareTab) {
                         0 -> {

@@ -79,11 +79,17 @@ func main() {
 		fmt.Printf("openrung-bridge/%s (brokerapi/0.13.1 wsscore/0.9.0)\n", bridgeVersion)
 	case "list":
 		if err := runList(os.Args[2:]); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				os.Exit(0)
+			}
 			emitError(err)
 			os.Exit(1)
 		}
 	case "connect":
 		if err := runConnect(os.Args[2:]); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				os.Exit(0)
+			}
 			emitError(err)
 			os.Exit(1)
 		}
@@ -98,11 +104,119 @@ func usage() {
 }
 
 func emitError(err error) {
-	b, _ := json.Marshal(map[string]string{
+	b, mErr := json.Marshal(map[string]string{
 		"status": "error",
 		"error":  err.Error(),
 	})
+	if mErr != nil {
+		fmt.Fprintf(os.Stderr, "openrung-bridge error: %v\n", err)
+		return
+	}
 	fmt.Println(string(b))
+}
+
+func isPrivateOrLocalHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if h == "" || h == "localhost" || strings.HasSuffix(h, ".local") || strings.HasSuffix(h, ".internal") {
+		return true
+	}
+	if ip := net.ParseIP(strings.Trim(h, "[]")); ip != nil {
+		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
+			return true
+		}
+		// CGNAT 100.64.0.0/10
+		if v4 := ip.To4(); v4 != nil && v4[0] == 100 && v4[1] >= 64 && v4[1] <= 127 {
+			return true
+		}
+	}
+	return false
+}
+
+func validateBrokerOverride(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return "", fmt.Errorf("invalid broker URL: %w", err)
+	}
+	if !strings.EqualFold(u.Scheme, "https") {
+		return "", fmt.Errorf("broker URL must use https:// scheme")
+	}
+	if isPrivateOrLocalHost(u.Hostname()) {
+		return "", fmt.Errorf("broker URL host %q is not allowed", u.Hostname())
+	}
+	return trimmed, nil
+}
+
+func validateWSSTicketURL(raw string) error {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return errors.New("empty WSS ticket URL")
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return fmt.Errorf("invalid WSS ticket URL: %w", err)
+	}
+	if !strings.EqualFold(u.Scheme, "wss") {
+		return fmt.Errorf("WSS ticket URL must use wss:// scheme, got %q", u.Scheme)
+	}
+	if isPrivateOrLocalHost(u.Hostname()) {
+		return fmt.Errorf("WSS ticket URL host %q is not allowed", u.Hostname())
+	}
+	return nil
+}
+
+func resolveStateDir(explicit string) (string, error) {
+	if d := strings.TrimSpace(explicit); d != "" {
+		return d, nil
+	}
+	if cfgDir, err := os.UserConfigDir(); err == nil && strings.TrimSpace(cfgDir) != "" {
+		return filepath.Join(cfgDir, "pnifox", "openrung"), nil
+	}
+	if homeDir, err := os.UserHomeDir(); err == nil && strings.TrimSpace(homeDir) != "" {
+		return filepath.Join(homeDir, ".config", "pnifox", "openrung"), nil
+	}
+	return "", errors.New("cannot resolve private state directory (pass --state-dir)")
+}
+
+func writeFileAtomic0600(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".openrung_*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		cleanup()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		cleanup()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		cleanup()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	_ = os.Chmod(path, 0o600)
+	return nil
 }
 
 func newBrokerClient() *brokerapi.Client {
@@ -162,8 +276,12 @@ func runList(args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(*timeoutSec)*time.Second)
 	defer cancel()
 
+	safeBroker, bErr := validateBrokerOverride(*brokerOverride)
+	if bErr != nil {
+		return bErr
+	}
 	client := newBrokerClient()
-	fetch, candidates, err := discoverBroker(ctx, client, *brokerOverride, reqLimit)
+	fetch, candidates, err := discoverBroker(ctx, client, safeBroker, reqLimit)
 	if err != nil {
 		return fmt.Errorf("broker discovery failed: %w", err)
 	}
@@ -178,15 +296,12 @@ func runList(args []string) error {
 	if cc != "" && cc != "AUTO" {
 		relaysToUse = filterRelays(decoded.Relays, "", cc)
 		if len(relaysToUse) < 2 {
-			dir := *stateDir
-			if dir == "" {
-				if cfgDir, err := os.UserConfigDir(); err == nil {
-					dir = filepath.Join(cfgDir, "pnifox", "openrung")
-				} else {
-					dir = os.TempDir()
-				}
-			}
-			if privKey, kErr := loadOrCreateDeviceKey(filepath.Join(dir, "openrung_device_key.pem")); kErr == nil {
+			dir, dErr := resolveStateDir(*stateDir)
+			if dErr != nil {
+				fmt.Fprintf(os.Stderr, "[openrung] warn: resolve state dir: %v\n", dErr)
+			} else if privKey, kErr := loadOrCreateDeviceKey(filepath.Join(dir, "openrung_device_key.pem")); kErr != nil {
+				fmt.Fprintf(os.Stderr, "[openrung] warn: load device key: %v\n", kErr)
+			} else {
 				authURLs := []string{fetch.BrokerURL}
 				for _, u := range candidates.URLs {
 					if u != fetch.BrokerURL {
@@ -361,25 +476,48 @@ func runConnect(args []string) error {
 	country := fs.String("country", "", "optional ISO-2 country code (e.g. DE, FI, US)")
 	mode := fs.String("mode", "auto", "transport mode: auto, direct, or wss")
 	stateDir := fs.String("state-dir", "", "directory for persistent anonymous device key")
-	socksPort := fs.Int("socks-port", 10820, "local SOCKS5 port for generated Xray config")
+	socksPort := fs.Int("socks-port", 10822, "local SOCKS5 port for generated Xray config")
 	httpPort := fs.Int("http-port", 0, "optional local HTTP proxy port (0 = disabled)")
 	xrayConfigPath := fs.String("xray-config", "", "path to write generated Xray VLESS+REALITY JSON config")
 	brokerOverride := fs.String("broker", "", "optional broker URL override")
+	timeoutSec := fs.Int("timeout", 90, "overall connection setup timeout in seconds")
 	keepAlive := fs.Bool("keep-alive", false, "stay running even in direct mode until SIGTERM")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 
 	normalizedMode := strings.ToLower(strings.TrimSpace(*mode))
+	if normalizedMode == "reality" {
+		normalizedMode = "direct"
+	}
 	if normalizedMode != "auto" && normalizedMode != "direct" && normalizedMode != "wss" {
 		return fmt.Errorf("invalid mode %q (want auto, direct, or wss)", *mode)
+	}
+	if *socksPort < 1 || *socksPort > 65535 {
+		return fmt.Errorf("invalid --socks-port %d (want 1..65535)", *socksPort)
+	}
+	if *httpPort < 0 || *httpPort > 65535 {
+		return fmt.Errorf("invalid --http-port %d (want 0 or 1..65535)", *httpPort)
+	}
+	if *httpPort > 0 && *httpPort == *socksPort {
+		return fmt.Errorf("--http-port (%d) must not equal --socks-port", *httpPort)
+	}
+	safeBroker, bErr := validateBrokerOverride(*brokerOverride)
+	if bErr != nil {
+		return bErr
+	}
+	if *timeoutSec <= 0 {
+		*timeoutSec = 90
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	setupCtx, setupCancel := context.WithTimeout(ctx, time.Duration(*timeoutSec)*time.Second)
+	defer setupCancel()
+
 	client := newBrokerClient()
-	fetch, candidates, err := discoverBroker(ctx, client, *brokerOverride, 20)
+	fetch, candidates, err := discoverBroker(setupCtx, client, safeBroker, 20)
 	if err != nil {
 		return fmt.Errorf("broker discovery failed: %w", err)
 	}
@@ -391,19 +529,27 @@ func runConnect(args []string) error {
 		return fmt.Errorf("decode relay list: %w", err)
 	}
 
-	relays := filterRelays(decoded.Relays, *relayID, *country)
+	reqRelayID := strings.TrimSpace(*relayID)
+	reqCountry := strings.ToUpper(strings.TrimSpace(*country))
+	if reqCountry == "AUTO" {
+		reqCountry = ""
+	}
+	if reqRelayID != "" {
+		reqCountry = ""
+	}
+	relays := filterRelays(decoded.Relays, reqRelayID, reqCountry)
 	leaseExpiresAt := ""
-	clientIdentityID := "pnifox-" + randomHex(6)
+	idRand, rErr := randomHex(6)
+	if rErr != nil {
+		return fmt.Errorf("generate client identity: %w", rErr)
+	}
+	clientIdentityID := "pnifox-" + idRand
 
 	// If directory descriptors omit client_id (per-user lease mode), perform anonymous ECDSA auth + RequestAccess
 	if !hasUsableClientID(relays) {
-		dir := *stateDir
-		if dir == "" {
-			if cfgDir, err := os.UserConfigDir(); err == nil {
-				dir = filepath.Join(cfgDir, "pnifox", "openrung")
-			} else {
-				dir = os.TempDir()
-			}
+		dir, dErr := resolveStateDir(*stateDir)
+		if dErr != nil {
+			return fmt.Errorf("state dir: %w", dErr)
 		}
 		privKey, kErr := loadOrCreateDeviceKey(filepath.Join(dir, "openrung_device_key.pem"))
 		if kErr != nil {
@@ -422,7 +568,7 @@ func runConnect(args []string) error {
 			if u == brokerURL && !brokerapi.EndpointUnboundBrokerFront(u) {
 				trySNI = useAzureSNI
 			}
-			authCtx := brokerapi.WithAzureSNI(ctx, trySNI)
+			authCtx := brokerapi.WithAzureSNI(setupCtx, trySNI)
 			cCtx, cCancel := context.WithTimeout(authCtx, 12*time.Second)
 			challenge, cErr := client.RequestUserChallenge(cCtx, u)
 			cCancel()
@@ -442,11 +588,6 @@ func runConnect(args []string) error {
 				continue
 			}
 			rCtx, rCancel := context.WithTimeout(authCtx, 12*time.Second)
-			reqRelayID := strings.TrimSpace(*relayID)
-			reqCountry := strings.ToUpper(strings.TrimSpace(*country))
-			if reqRelayID != "" {
-				reqCountry = ""
-			}
 			accResp, accErr := client.RequestAccess(rCtx, u, brokerapi.AccessRequest{
 				Limit:       5,
 				RelayID:     reqRelayID,
@@ -459,8 +600,12 @@ func runConnect(args []string) error {
 				continue
 			}
 			relays = filterRelays(accResp.Relays, reqRelayID, reqCountry)
-			if len(relays) == 0 && reqCountry != "" {
-				lastAuthErr = fmt.Errorf("no OpenRung relays currently available for country %s", reqCountry)
+			if len(relays) == 0 {
+				if reqCountry != "" {
+					lastAuthErr = fmt.Errorf("no OpenRung relays currently available for country %s", reqCountry)
+				} else {
+					lastAuthErr = errors.New("broker returned no matching OpenRung relays")
+				}
 				continue
 			}
 			brokerURL = u
@@ -492,10 +637,10 @@ func runConnect(args []string) error {
 
 	if normalizedMode == "auto" || normalizedMode == "direct" {
 		poolLimit := defaultDirectPoolSize
-		if strings.TrimSpace(*relayID) != "" {
+		if reqRelayID != "" {
 			poolLimit = 1
 		}
-		if picked, ok := pickTopDirectRelays(ctx, relays, poolLimit); ok {
+		if picked, ok := pickTopDirectRelays(setupCtx, relays, poolLimit); ok {
 			chosen = picked[0].relay
 			chosenLatency = picked[0].ms
 			transport = "direct"
@@ -508,7 +653,7 @@ func runConnect(args []string) error {
 					host:  p.relay.PublicHost,
 					port:  p.relay.PublicPort,
 				})
-				for _, ip := range resolveIPv4Strings(p.relay.PublicHost) {
+				for _, ip := range resolveIPStrings(setupCtx, p.relay.PublicHost) {
 					if _, dup := seenIPs[ip]; !dup {
 						seenIPs[ip] = struct{}{}
 						poolAddresses = append(poolAddresses, ip)
@@ -524,14 +669,25 @@ func runConnect(args []string) error {
 		// Fall back to WSS/CDN (CloudFront/Bunny no-SNI) via wsscore.
 		// RequestWSSTicket requires exact TLS authentication of the broker endpoint,
 		// so skip unbound domain-fronted brokers and try every exact-TLS candidate.
-		sessionID := randomHex(8)
+		sessionID, sRandErr := randomHex(8)
+		if sRandErr != nil {
+			return fmt.Errorf("generate session id: %w", sRandErr)
+		}
 		wssBrokerURLs := buildWSSBrokerURLs(brokerURL, candidates.URLs)
-		if len(wssBrokerURLs) == 0 && strings.TrimSpace(brokerURL) != "" {
+		if len(wssBrokerURLs) == 0 && strings.TrimSpace(brokerURL) != "" && !brokerapi.EndpointUnboundBrokerFront(brokerURL) {
 			wssBrokerURLs = []string{brokerURL}
 		}
+		if len(wssBrokerURLs) == 0 {
+			return errors.New("no exact-TLS OpenRung broker available for WSS ticket issuance")
+		}
 		failedBrokers := make(map[string]bool, len(wssBrokerURLs))
+		brokerFailures := make(map[string]int, len(wssBrokerURLs))
 		var lastWSSErr error
 		for _, rel := range relays {
+			if setupCtx.Err() != nil {
+				lastWSSErr = setupCtx.Err()
+				break
+			}
 			if len(rel.WSSFronts) == 0 {
 				continue
 			}
@@ -540,7 +696,11 @@ func runConnect(args []string) error {
 					if failedBrokers[wssBroker] {
 						continue
 					}
-					tCtx, tCancel := context.WithTimeout(brokerapi.WithAzureSNI(ctx, false), 8*time.Second)
+					if setupCtx.Err() != nil {
+						lastWSSErr = setupCtx.Err()
+						break
+					}
+					tCtx, tCancel := context.WithTimeout(brokerapi.WithAzureSNI(setupCtx, false), 8*time.Second)
 					ticket, tErr := client.RequestWSSTicket(tCtx, wssBroker, brokerapi.WSSTicketRequest{
 						RelayID: rel.ID,
 						FrontID: front.ID,
@@ -553,8 +713,9 @@ func runConnect(args []string) error {
 					if tErr != nil {
 						lastWSSErr = tErr
 						errText := strings.ToLower(tErr.Error())
-						if errors.Is(tErr, context.DeadlineExceeded) ||
-							strings.Contains(errText, "tls authentication of the exact broker endpoint") ||
+						if strings.Contains(errText, "tls authentication of the exact broker endpoint") {
+							failedBrokers[wssBroker] = true
+						} else if errors.Is(tErr, context.DeadlineExceeded) ||
 							strings.Contains(errText, "deadline exceeded") ||
 							strings.Contains(errText, "timeout") ||
 							strings.Contains(errText, "forcibly closed") ||
@@ -562,11 +723,18 @@ func runConnect(args []string) error {
 							strings.Contains(errText, "connection refused") ||
 							strings.Contains(errText, "broken pipe") ||
 							strings.Contains(errText, "eof") {
-							failedBrokers[wssBroker] = true
+							brokerFailures[wssBroker]++
+							if brokerFailures[wssBroker] >= 2 {
+								failedBrokers[wssBroker] = true
+							}
 						}
 						continue
 					}
-					dialCtx, dialCancel := context.WithTimeout(ctx, 12*time.Second)
+					if vErr := validateWSSTicketURL(ticket.URL); vErr != nil {
+						lastWSSErr = vErr
+						continue
+					}
+					dialCtx, dialCancel := context.WithTimeout(setupCtx, 12*time.Second)
 					wc, dErr := wsscore.DialClient(dialCtx, wsscore.ClientOptions{
 						URL:              ticket.URL,
 						Ticket:           ticket.Ticket,
@@ -576,7 +744,7 @@ func runConnect(args []string) error {
 					dialCancel()
 					if dErr != nil {
 						lastWSSErr = dErr
-						break
+						continue
 					}
 					h, p := wc.Endpoint()
 					chosen = rel
@@ -586,15 +754,15 @@ func runConnect(args []string) error {
 					targetHost = h
 					targetPort = p
 					if u, uErr := url.Parse(ticket.URL); uErr == nil && u.Hostname() != "" {
-						poolAddresses = resolveIPv4Strings(u.Hostname())
+						poolAddresses = resolveIPStrings(setupCtx, u.Hostname())
 					}
 					break
 				}
-				if wssClient != nil || len(failedBrokers) >= len(wssBrokerURLs) {
+				if wssClient != nil || len(failedBrokers) >= len(wssBrokerURLs) || setupCtx.Err() != nil {
 					break
 				}
 			}
-			if wssClient != nil || len(failedBrokers) >= len(wssBrokerURLs) {
+			if wssClient != nil || len(failedBrokers) >= len(wssBrokerURLs) || setupCtx.Err() != nil {
 				break
 			}
 		}
@@ -618,13 +786,7 @@ func runConnect(args []string) error {
 			}
 			return fmt.Errorf("build xray config: %w", err)
 		}
-		if err := os.MkdirAll(filepath.Dir(*xrayConfigPath), 0o755); err != nil {
-			if wssClient != nil {
-				_ = wssClient.Close()
-			}
-			return err
-		}
-		if err := os.WriteFile(*xrayConfigPath, cfgBytes, 0o600); err != nil {
+		if err := writeFileAtomic0600(*xrayConfigPath, cfgBytes); err != nil {
 			if wssClient != nil {
 				_ = wssClient.Close()
 			}
@@ -655,14 +817,20 @@ func runConnect(args []string) error {
 		XrayConfigPath: *xrayConfigPath,
 		Note:           "TCP/Web/YouTube/Telegram chat ready (UDP/Voice calls are blocked by OpenRung relays)",
 	}
-	b, _ := json.Marshal(out)
+	b, mErr := json.Marshal(out)
+	if mErr != nil {
+		if wssClient != nil {
+			_ = wssClient.Close()
+		}
+		return fmt.Errorf("marshal connect output: %w", mErr)
+	}
 	fmt.Println(string(b))
 
 	if wssClient != nil {
 		defer wssClient.Close()
 		err := wssClient.Serve(ctx)
-		end := wssClient.SessionEnd()
-		fmt.Fprintf(os.Stderr, "wss session ended: %+v\n", end)
+		_ = wssClient.SessionEnd()
+		fmt.Fprintf(os.Stderr, "wss session ended (transport=wss)\n")
 		if err != nil && !errors.Is(err, context.Canceled) {
 			return err
 		}
@@ -734,34 +902,37 @@ func pickFastestDirectRelay(ctx context.Context, relays []brokerapi.RelayDescrip
 	return picked[0].relay, picked[0].ms, true
 }
 
-func resolveIPv4Strings(host string) []string {
+func resolveIPStrings(parentCtx context.Context, host string) []string {
 	clean := strings.TrimSpace(host)
 	if clean == "" {
 		return nil
 	}
-	if ip := net.ParseIP(clean); ip != nil {
-		if v4 := ip.To4(); v4 != nil {
-			return []string{v4.String()}
-		}
-		return nil
+	if ip := net.ParseIP(strings.Trim(clean, "[]")); ip != nil {
+		return []string{ip.String()}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parentCtx, 1200*time.Millisecond)
 	defer cancel()
-	ips, err := net.DefaultResolver.LookupIP(ctx, "ip4", clean)
+	ips, err := net.DefaultResolver.LookupIP(ctx, "ip", clean)
 	if err != nil {
 		return nil
 	}
+	seen := make(map[string]struct{}, len(ips))
 	var out []string
 	for _, ip := range ips {
-		if v4 := ip.To4(); v4 != nil {
-			out = append(out, v4.String())
+		s := ip.String()
+		if _, dup := seen[s]; !dup {
+			seen[s] = struct{}{}
+			out = append(out, s)
 		}
 	}
 	return out
 }
 
 func probeTCP(ctx context.Context, host string, port int, timeout time.Duration) int {
-	if host == "" || port <= 0 {
+	if host == "" || port <= 0 || port > 65535 {
 		return -1
 	}
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
@@ -775,12 +946,26 @@ func probeTCP(ctx context.Context, host string, port int, timeout time.Duration)
 }
 
 func loadOrCreateDeviceKey(path string) (*ecdsa.PrivateKey, error) {
-	if raw, err := os.ReadFile(path); err == nil {
-		if block, _ := pem.Decode(raw); block != nil {
-			if key, err := x509.ParseECPrivateKey(block.Bytes); err == nil {
-				return key, nil
+	raw, err := os.ReadFile(path)
+	if err == nil {
+		block, _ := pem.Decode(raw)
+		if block == nil {
+			return nil, fmt.Errorf("device key at %s is corrupt (invalid PEM); refusing to overwrite", path)
+		}
+		if key, pErr := x509.ParseECPrivateKey(block.Bytes); pErr == nil {
+			_ = os.Chmod(path, 0o600)
+			return key, nil
+		}
+		if anyKey, pErr := x509.ParsePKCS8PrivateKey(block.Bytes); pErr == nil {
+			if ecKey, ok := anyKey.(*ecdsa.PrivateKey); ok {
+				_ = os.Chmod(path, 0o600)
+				return ecKey, nil
 			}
 		}
+		return nil, fmt.Errorf("device key at %s is unsupported or corrupt; refusing to overwrite", path)
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("read device key %s: %w", path, err)
 	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -791,18 +976,18 @@ func loadOrCreateDeviceKey(path string) (*ecdsa.PrivateKey, error) {
 		return nil, err
 	}
 	pemBytes := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der})
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		fmt.Fprintf(os.Stderr, "[openrung] warn: mkdir device key dir %s: %v\n", filepath.Dir(path), err)
-	} else if err := os.WriteFile(path, pemBytes, 0o600); err != nil {
-		fmt.Fprintf(os.Stderr, "[openrung] warn: write device key %s: %v\n", path, err)
+	if err := writeFileAtomic0600(path, pemBytes); err != nil {
+		return nil, fmt.Errorf("persist device key %s: %w", path, err)
 	}
 	return key, nil
 }
 
-func randomHex(n int) string {
+func randomHex(n int) (string, error) {
 	b := make([]byte, n)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
 }
 
 func buildXrayConfig(relay brokerapi.RelayDescriptor, targetHost string, targetPort, socksPort, httpPort int) ([]byte, error) {
@@ -813,6 +998,15 @@ func buildXrayConfigPool(targets []xrayTarget, socksPort, httpPort int) ([]byte,
 	if len(targets) == 0 {
 		return nil, errors.New("at least one OpenRung relay target is required")
 	}
+	if socksPort < 1 || socksPort > 65535 {
+		return nil, fmt.Errorf("invalid socksPort %d", socksPort)
+	}
+	if httpPort < 0 || httpPort > 65535 {
+		return nil, fmt.Errorf("invalid httpPort %d", httpPort)
+	}
+	if httpPort > 0 && httpPort == socksPort {
+		return nil, fmt.Errorf("httpPort (%d) collides with socksPort", httpPort)
+	}
 	inbounds := []map[string]any{
 		{
 			"tag":      "socks-in",
@@ -821,11 +1015,11 @@ func buildXrayConfigPool(targets []xrayTarget, socksPort, httpPort int) ([]byte,
 			"protocol": "socks",
 			"settings": map[string]any{
 				"auth": "noauth",
-				"udp":  true,
+				"udp":  false,
 			},
 			"sniffing": map[string]any{
 				"enabled":      true,
-				"destOverride": []string{"http", "tls", "quic"},
+				"destOverride": []string{"http", "tls"},
 			},
 		},
 	}
@@ -845,6 +1039,20 @@ func buildXrayConfigPool(targets []xrayTarget, socksPort, httpPort int) ([]byte,
 
 	outbounds := make([]map[string]any, 0, len(targets)+1)
 	for idx, t := range targets {
+		if strings.TrimSpace(t.host) == "" || t.port < 1 || t.port > 65535 {
+			return nil, fmt.Errorf("invalid relay target[%d] endpoint %q:%d", idx, t.host, t.port)
+		}
+		if strings.TrimSpace(t.relay.ClientID) == "" {
+			return nil, fmt.Errorf("missing ClientID for relay target[%d]", idx)
+		}
+		if strings.TrimSpace(t.relay.ServerName) == "" || strings.TrimSpace(t.relay.RealityPublicKey) == "" {
+			return nil, fmt.Errorf("missing Reality TLS parameters for relay target[%d]", idx)
+		}
+		if sid := strings.TrimSpace(t.relay.ShortID); sid != "" {
+			if _, hexErr := hex.DecodeString(sid); hexErr != nil {
+				return nil, fmt.Errorf("invalid hex ShortID for relay target[%d]", idx)
+			}
+		}
 		flow := t.relay.Flow
 		if flow == "" {
 			flow = brokerapi.FlowVision
@@ -857,19 +1065,11 @@ func buildXrayConfigPool(targets []xrayTarget, socksPort, httpPort int) ([]byte,
 			"tag":      tag,
 			"protocol": "vless",
 			"settings": map[string]any{
-				"vnext": []map[string]any{
-					{
-						"address": t.host,
-						"port":    t.port,
-						"users": []map[string]any{
-							{
-								"id":         t.relay.ClientID,
-								"encryption": "none",
-								"flow":       flow,
-							},
-						},
-					},
-				},
+				"address":    t.host,
+				"port":       t.port,
+				"id":         t.relay.ClientID,
+				"encryption": "none",
+				"flow":       flow,
 			},
 			"streamSettings": map[string]any{
 				"network":  "tcp",
@@ -892,7 +1092,7 @@ func buildXrayConfigPool(targets []xrayTarget, socksPort, httpPort int) ([]byte,
 	rules := []map[string]any{
 		{
 			"type":        "field",
-			"ip":          []string{"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7"},
+			"ip":          []string{"0.0.0.0/8", "127.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7", "fe80::/10"},
 			"outboundTag": "direct",
 		},
 	}
@@ -912,7 +1112,7 @@ func buildXrayConfigPool(targets []xrayTarget, socksPort, httpPort int) ([]byte,
 		}
 		rules = append(rules, map[string]any{
 			"type":        "field",
-			"network":     "tcp,udp",
+			"network":     "tcp",
 			"balancerTag": "openrung-pool",
 		})
 	}

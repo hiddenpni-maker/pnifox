@@ -36,6 +36,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.lang.reflect.InvocationTargetException
@@ -71,13 +73,13 @@ class NativeProcessManager @Inject constructor(
     )
     private val geoLock = Any()
     private val stopLifecycleGen = java.util.concurrent.atomic.AtomicLong(0L)
-    private var activeProcess: Process? = null
-    private var secondaryProcess: Process? = null
+    @Volatile private var activeProcess: Process? = null
+    @Volatile private var secondaryProcess: Process? = null
     private val extraDnsttProcesses = java.util.concurrent.CopyOnWriteArrayList<Process>()
     private val officialPsiphonManager = OfficialPsiphonTunnelManager(context, logs)
     @Volatile private var dnsttLoadBalancer: LocalTcpLoadBalancer? = null
-    private var outputPumpJob: Job? = null
-    private var secondaryOutputPumpJob: Job? = null
+    @Volatile private var outputPumpJob: Job? = null
+    @Volatile private var secondaryOutputPumpJob: Job? = null
     private val extraPumpJobs = java.util.concurrent.CopyOnWriteArrayList<Job>()
     @Volatile private var xrayStarted = false
     @Volatile private var sniSpoofAarStarted = false
@@ -97,12 +99,28 @@ class NativeProcessManager @Inject constructor(
     @Volatile var lastScannedPnifoxGateway: Pair<String, String>? = null
         private set
 
+    private val aetherScanStateLock = Any()
     private val aetherForceFreshScanNext = AtomicBoolean(false)
     private val aetherRescanEscalationStage = java.util.concurrent.atomic.AtomicInteger(0)
 
-    fun markAetherFreshScanNeeded(escalationStage: Int = 0) {
+    fun markAetherFreshScanNeeded(escalationStage: Int = 0) = synchronized(aetherScanStateLock) {
         aetherForceFreshScanNext.set(true)
         aetherRescanEscalationStage.set(escalationStage.coerceAtLeast(0))
+    }
+
+    private fun consumeAetherScanOverrides(): Pair<Boolean, Int> = synchronized(aetherScanStateLock) {
+        val force = aetherForceFreshScanNext.getAndSet(false)
+        val stage = aetherRescanEscalationStage.getAndSet(0)
+        force to stage
+    }
+
+    private fun setPrivateFileMode(file: File) {
+        runCatching {
+            file.setReadable(false, false)
+            file.setReadable(true, true)
+            file.setWritable(false, false)
+            file.setWritable(true, true)
+        }
     }
 
     fun clearPnifoxCoreGatewayCache() {
@@ -132,7 +150,8 @@ class NativeProcessManager @Inject constructor(
         else -> {
             val primaryOk = activeProcess?.let { isProcessAlive(it) } ?: xrayStarted
             val secondaryOk = secondaryProcess?.let { isProcessAlive(it) } ?: true
-            primaryOk && secondaryOk
+            val auxOk = extraDnsttProcesses.toList().all { isProcessAlive(it) }
+            primaryOk && secondaryOk && auxOk
         }
     }
 
@@ -142,6 +161,7 @@ class NativeProcessManager @Inject constructor(
         activeProcess != null && !isProcessAlive(activeProcess!!) -> "primary-core"
         activeProcess == null && !xrayStarted -> "primary-core(null)"
         secondaryProcess != null && !isProcessAlive(secondaryProcess!!) -> "secondary-bridge"
+        extraDnsttProcesses.toList().any { !isProcessAlive(it) } -> "auxiliary-bridge"
         else -> "unknown"
     }
 
@@ -258,23 +278,41 @@ class NativeProcessManager @Inject constructor(
             logs.append("AETHER-Reg", LogLevel.INFO, "Executing: libaether.so ${args.joinToString(" ")}")
 
             return runCatching {
-                val pb = ProcessBuilder(cmd)
+                val pb = ProcessBuilder(cmd).withGoMemoryLimits(64)
                     .directory(aetherWorkDir)
                     .redirectErrorStream(true)
                 runCatching { pb.redirectInput(ProcessBuilder.Redirect.from(File("/dev/null"))) }
                 val proc = pb.start()
-                val outLines = mutableListOf<String>()
-                proc.inputStream.bufferedReader().useLines { lines ->
-                    lines.forEach { line ->
-                        outLines += line
-                        logs.append("AETHER-Reg", LogLevel.INFO, line)
+                try {
+                    val outLines = java.util.Collections.synchronizedList(mutableListOf<String>())
+                    val readerThread = Thread({
+                        runCatching {
+                            proc.inputStream.bufferedReader().useLines { lines ->
+                                lines.forEach { line ->
+                                    if (outLines.size < 200) outLines += line
+                                    logs.append("AETHER-Reg", LogLevel.INFO, line)
+                                }
+                            }
+                        }
+                    }, "pnifox-aether-reg-reader").apply { isDaemon = true; start() }
+                    val finished = waitForCompat(proc, 45_000L)
+                    if (!finished) {
+                        destroyProcessSafely(proc)
+                        error("Aether registration timed out after 45s")
                     }
+                    runCatching { readerThread.join(1_500L) }
+                    val code = proc.exitValue()
+                    if (code != 0) {
+                        error("Exit code $code: ${outLines.lastOrNull() ?: "Registration failed"}")
+                    }
+                    aetherWorkDir.listFiles()?.forEach { f ->
+                        if (f.isFile && f.name.endsWith(".toml")) setPrivateFileMode(f)
+                    }
+                    outLines.lastOrNull() ?: "Keys registered cleanly in aether/*.toml"
+                } catch (t: Throwable) {
+                    destroyProcessSafely(proc)
+                    throw t
                 }
-                val code = proc.waitFor()
-                if (code != 0) {
-                    error("Exit code $code: ${outLines.lastOrNull() ?: "Registration failed"}")
-                }
-                outLines.lastOrNull() ?: "Keys registered cleanly in aether/*.toml"
             }
         }
 
@@ -468,6 +506,7 @@ class NativeProcessManager @Inject constructor(
         bindTimeoutOverrideMs: Long? = null,
     ): ConnectionError? = withContext(Dispatchers.IO) {
         stopAll()
+        val startGen = stopLifecycleGen.get()
         val exe = File(nativeDir, "libaether.so")
         if (!exe.exists()) {
             return@withContext ConnectionError.MissingBinary(
@@ -513,7 +552,7 @@ class NativeProcessManager @Inject constructor(
         } else {
             aether
         }
-        val escalationStage = aetherRescanEscalationStage.getAndSet(0)
+        val (queuedForceFreshScan, escalationStage) = consumeAetherScanOverrides()
         val usesMasqueProto = baseAether.protocol == ir.pnifox.core.model.AetherProtocol.MASQUE ||
             baseAether.protocol == ir.pnifox.core.model.AetherProtocol.MASQUE_IN_MASQUE ||
             baseAether.protocol == ir.pnifox.core.model.AetherProtocol.WIREGUARD_OVER_MASQUE
@@ -542,6 +581,16 @@ class NativeProcessManager @Inject constructor(
                     endpointIp = "",
                 )
             }
+            escalationStage >= 2 && !usesMasqueProto && !strengthenedBase.psiphonMode.isStandalone -> {
+                logs.append("AETHER", LogLevel.WARN, "Dead data-plane escalation (stage $escalationStage): WireGuard UDP dropped after handshake — switching fresh scan to MASQUE HTTP/2 TCP (--h2 --noize gfw) (saved settings preserved).")
+                strengthenedBase.copy(
+                    protocol = ir.pnifox.core.model.AetherProtocol.MASQUE,
+                    masqueTransport = ir.pnifox.core.model.MasqueTransport.HTTP2,
+                    noizeProfile = ir.pnifox.core.model.AetherNoizeProfile.GFW,
+                    scanMode = ir.pnifox.core.model.AetherScanMode.BALANCED,
+                    endpointIp = "",
+                )
+            }
             else -> strengthenedBase
         }
         val usePsiphon = argBuilder.isPsiphonActive(appSettings, effectiveAether)
@@ -557,7 +606,7 @@ class NativeProcessManager @Inject constructor(
         }
         val isAkamaiCdn = false
         // AetherArgBuilder only forces --peer when manual endpointIp is set; when blank, Aether runs --scan (needs >15s).
-        val effectiveForceFreshScan = forceFreshScan || aetherForceFreshScanNext.getAndSet(false)
+        val effectiveForceFreshScan = forceFreshScan || queuedForceFreshScan
         val hasManualPeer = effectiveAether.endpointIp.isNotBlank()
         val usingCachedAttempt = !effectiveForceFreshScan && hasManualPeer
         val timeoutMs = when {
@@ -614,6 +663,10 @@ class NativeProcessManager @Inject constructor(
 
         // Auto-fallback to fresh scan FIRST if a cached/pinned endpoint timed out or failed MASQUE data-plane validation
         // (must run before Psiphon-region fallback so dead MASQUE edges don't falsely blame Psiphon region & re-dial the same dead IP)
+        if (stopLifecycleGen.get() != startGen || !currentCoroutineContext().isActive) {
+            return@withContext ConnectionError.ProcessExited(-1, "Connection cancelled by user")
+        }
+
         if (firstErr != null && usingCachedAttempt && !regionUnavailableRef.get() && bindTimeoutOverrideMs == null &&
             (firstErr is ConnectionError.HandshakeTimeout || firstErr is ConnectionError.ProcessExited)
         ) {
@@ -621,6 +674,9 @@ class NativeProcessManager @Inject constructor(
             logs.append("AETHER", LogLevel.WARN, "Cached endpoint failed fast; clearing stale cache & retrying with fresh scan...")
             onCachedEndpointFailed()
             stopAll()
+            if (!currentCoroutineContext().isActive) {
+                return@withContext ConnectionError.ProcessExited(-1, "Connection cancelled by user")
+            }
             if (usePsiphon) killOrphanedProcesses("libpsiphon.so")
             val freshArgs = argBuilder.buildRunArgs(
                 appSettings = appSettings,
@@ -639,6 +695,8 @@ class NativeProcessManager @Inject constructor(
                 timeoutMs = 120_000L,
                 readyMarkers = readyMarkers,
                 verifySocksReply = true,
+                abortOnIdentityRejection = !effectiveAether.psiphonMode.isStandalone,
+                onIdentityRejected = { identityRejectedRef.set(true) },
                 onStageUpdate = onStageUpdate,
                 onEndpointDiscovered = onEndpointDiscovered,
                 onExitInfoDiscovered = onExitInfoDiscovered,
@@ -685,6 +743,8 @@ class NativeProcessManager @Inject constructor(
                 timeoutMs = 95_000L,
                 readyMarkers = readyMarkers,
                 verifySocksReply = true,
+                abortOnIdentityRejection = !effectiveAether.psiphonMode.isStandalone,
+                onIdentityRejected = { identityRejectedRef.set(true) },
                 onStageUpdate = onStageUpdate,
                 onEndpointDiscovered = onEndpointDiscovered,
                 onExitInfoDiscovered = onExitInfoDiscovered,
@@ -755,25 +815,30 @@ class NativeProcessManager @Inject constructor(
                 "Verifying live tunnel traffic...",
                 "در حال تایید عبور واقعی ترافیک از اندپوینت...",
             )
+            val preConnectTimeoutMs = if (usePsiphon || useTor) 4000 else 2800
             val preConnectMs = RealDelaySocketProber.probeHttp204ViaSocks5(
                 socksHost = "127.0.0.1",
                 socksPort = aether.localSocksPort,
-                timeoutMs = 4000,
+                timeoutMs = preConnectTimeoutMs,
                 fastSingleTarget = false,
             )
+            val canFallbackToMasqueH2 = (usesMasqueProto && effectiveAether.masqueTransport != MasqueTransport.HTTP2) ||
+                (!usesMasqueProto && !effectiveAether.psiphonMode.isStandalone)
             if (preConnectMs != null) {
                 logs.append("AETHER", LogLevel.INFO, "Pre-connect live data-plane verified (${preConnectMs}ms) before entering Connected state.")
-            } else if (usesMasqueProto && effectiveAether.masqueTransport != MasqueTransport.HTTP2) {
-                logs.append("AETHER", LogLevel.WARN, "Pre-connect verification failed on H3/UDP (handshake succeeded but no HTTP traffic passed) — switching directly to MASQUE HTTP/2 TCP (--h2 --noize gfw) before connecting...")
+            } else if (canFallbackToMasqueH2) {
+                val udpKind = if (usesMasqueProto) "H3/UDP" else "WireGuard UDP"
+                logs.append("AETHER", LogLevel.WARN, "Pre-connect verification failed on $udpKind (handshake succeeded but stateful DPI dropped HTTP traffic) — switching directly to MASQUE HTTP/2 TCP (--h2 --noize gfw) before connecting...")
                 onStageUpdate(
-                    "UDP throttled — switching directly to MASQUE TCP (H2)...",
-                    "ترافیک UDP محدود است — سوییچ مستقیم به MASQUE TCP (H2)...",
+                    if (usesMasqueProto) "UDP throttled — switching directly to MASQUE TCP (H2)..." else "WireGuard UDP blocked — switching to MASQUE TCP (H2)...",
+                    if (usesMasqueProto) "ترافیک UDP محدود است — سوییچ مستقیم به MASQUE TCP (H2)..." else "ترافیک UDP وایرگارد مسدود است — سوییچ مستقیم به MASQUE TCP (H2)...",
                 )
                 onCachedEndpointFailed()
                 stopAll()
                 if (usePsiphon) killOrphanedProcesses("libpsiphon.so")
                 delay(250L)
                 val h2Aether = effectiveAether.copy(
+                    protocol = if (usesMasqueProto) effectiveAether.protocol else ir.pnifox.core.model.AetherProtocol.MASQUE,
                     masqueTransport = MasqueTransport.HTTP2,
                     noizeProfile = ir.pnifox.core.model.AetherNoizeProfile.GFW,
                     scanMode = ir.pnifox.core.model.AetherScanMode.BALANCED,
@@ -796,11 +861,24 @@ class NativeProcessManager @Inject constructor(
                     timeoutMs = 120_000L,
                     readyMarkers = readyMarkers,
                     verifySocksReply = true,
+                    abortOnIdentityRejection = !effectiveAether.psiphonMode.isStandalone,
+                    onIdentityRejected = { identityRejectedRef.set(true) },
                     onStageUpdate = onStageUpdate,
                     onEndpointDiscovered = onEndpointDiscovered,
                     onExitInfoDiscovered = onExitInfoDiscovered,
                     onLastLineObserved = { lastObservedLine = it },
                 )
+                if (h2Err == null && isPrimaryDaemonAlive()) {
+                    val h2ProbeMs = RealDelaySocketProber.probeHttp204ViaSocks5(
+                        socksHost = "127.0.0.1",
+                        socksPort = aether.localSocksPort,
+                        timeoutMs = 4000,
+                        fastSingleTarget = false,
+                    )
+                    if (h2ProbeMs != null) {
+                        logs.append("AETHER", LogLevel.INFO, "MASQUE HTTP/2 TCP fallback verified (${h2ProbeMs}ms).")
+                    }
+                }
                 return@withContext h2Err?.let {
                     ConnectionErrorAdvisor.diagnose(
                         rawError = it,
@@ -857,7 +935,6 @@ class NativeProcessManager @Inject constructor(
                 "اتصال سریع با سایفون رسمی اندروید (CDN + IPv6 بدون تاخیر)...",
             )
             stopAll()
-            officialPsiphonSessionActive = true
             val fastAarErr = officialPsiphonManager.startStandalone(
                 aether = aether,
                 psiphonCacheDir = psiphonCacheDir,
@@ -867,8 +944,10 @@ class NativeProcessManager @Inject constructor(
                 onStageUpdate = onStageUpdate,
                 onExitInfoDiscovered = onExitInfoDiscovered,
             )
-            if (fastAarErr == null) return null
-            officialPsiphonSessionActive = false
+            if (fastAarErr == null && currentCoroutineContext().isActive) {
+                officialPsiphonSessionActive = true
+                return null
+            }
             if (!currentCoroutineContext().isActive) return null
             lastError = fastAarErr
         }
@@ -976,7 +1055,6 @@ class NativeProcessManager @Inject constructor(
                 "نجات نت ملی: تست همه پروتکل‌های سایفون رسمی (Inproxy / TLS / CDN)...",
             )
             stopAll()
-            officialPsiphonSessionActive = true
             val rescueErr = officialPsiphonManager.startStandalone(
                 aether = aether,
                 psiphonCacheDir = psiphonCacheDir,
@@ -986,8 +1064,10 @@ class NativeProcessManager @Inject constructor(
                 onStageUpdate = onStageUpdate,
                 onExitInfoDiscovered = onExitInfoDiscovered,
             )
-            if (rescueErr == null) return null
-            officialPsiphonSessionActive = false
+            if (rescueErr == null && currentCoroutineContext().isActive) {
+                officialPsiphonSessionActive = true
+                return null
+            }
             lastError = rescueErr
         }
 
@@ -1022,7 +1102,7 @@ class NativeProcessManager @Inject constructor(
             profileId = null,
             socksPort = localSocksPort,
             xrayErrFile = xrayErrFile,
-            logLabel = "DNS-Changer (${dns.mode.label}: ${dns.resolverAddress})",
+            logLabel = "DNS-Changer (${if (dns.resolverAddress.trim().endsWith(":853") || dns.resolverAddress.trim().startsWith("tls://", true)) "DoT" else dns.mode.label}: ${dns.resolverAddress})",
         )
     }
 
@@ -1289,7 +1369,10 @@ class NativeProcessManager @Inject constructor(
     ): ConnectionError? {
         val xrayBin = File(nativeDir, "libxray.so")
         if (xrayBin.exists()) {
-            val cfg = File(context.filesDir, "xray-active.json").apply { writeText(xrayConfig) }
+            val cfg = File(context.filesDir, "xray-active.json").apply {
+                writeText(xrayConfig)
+                setPrivateFileMode(this)
+            }
             activeXrayProfileId = profileId
             logs.append("Xray", LogLevel.INFO, logLabel)
             return launchAndAwaitCoreReady("Xray", listOf(xrayBin.absolutePath, "run", "-c", cfg.absolutePath), socksPort, 10_000L, verifySocksReply = true)
@@ -1357,16 +1440,21 @@ class NativeProcessManager @Inject constructor(
         }
     }
 
+    private fun ProcessBuilder.withGoMemoryLimits(limitMiB: Int = 64): ProcessBuilder = apply {
+        environment().putIfAbsent("GOGC", "50")
+        environment().putIfAbsent("GOMEMLIMIT", "${limitMiB}MiB")
+    }
+
     private suspend fun launchSecondaryAndAwaitTcpBind(
         tag: String,
         command: List<String>,
         port: Int,
         timeoutMs: Long,
     ): ConnectionError? = withContext(Dispatchers.IO) {
-        ensureLocalPortFree(port, tag)
+        ensureLocalPortFree(port, tag, targetBinary = command.firstOrNull()?.substringAfterLast('/'))
         logs.append(tag, LogLevel.INFO, "Launching: ${command.first().substringAfterLast('/')} ${command.drop(1).joinToString(" ")}")
         val proc = runCatching {
-            ProcessBuilder(command).directory(aetherWorkDir).redirectErrorStream(true).apply {
+            ProcessBuilder(command).withGoMemoryLimits(64).directory(aetherWorkDir).redirectErrorStream(true).apply {
                 runCatching { redirectInput(ProcessBuilder.Redirect.from(File("/dev/null"))) }
             }.start()
         }.getOrElse { err ->
@@ -1481,7 +1569,7 @@ class NativeProcessManager @Inject constructor(
         extraEnv: Map<String, String> = emptyMap(),
         onLastLineObserved: (String) -> Unit = {},
     ): ConnectionError? = withContext(Dispatchers.IO) {
-        ensureLocalPortFree(socksPort, tag)
+        ensureLocalPortFree(socksPort, tag, targetBinary = command.firstOrNull()?.substringAfterLast('/'))
         logs.append(tag, LogLevel.INFO, "Launching: ${command.first().substringAfterLast('/')} ${command.drop(1).joinToString(" ")}")
         val proc = runCatching {
             val pb = ProcessBuilder(command)
@@ -1618,12 +1706,22 @@ class NativeProcessManager @Inject constructor(
         extraReadyCheck: () -> Boolean = { true },
         earlyAbortCheck: () -> Boolean = { false },
     ): ConnectionError? {
-        val deadline = System.currentTimeMillis() + timeoutMs
+        val startedAtMs = System.currentTimeMillis()
+        val deadline = startedAtMs + timeoutMs
+        var lastProgressLogMs = startedAtMs
         var lastMismatchError: ConnectionError? = null
         try {
             while (System.currentTimeMillis() < deadline && currentCoroutineContext().isActive) {
+                val nowMs = System.currentTimeMillis()
+                if (tag.equals("AETHER", ignoreCase = true) && nowMs - lastProgressLogMs >= 4_000L) {
+                    lastProgressLogMs = nowMs
+                    val elapsedSec = ((nowMs - startedAtMs) / 1000L).coerceAtLeast(1L)
+                    val lastLine = lastLineProvider().trim()
+                    val detail = if (lastLine.isNotBlank()) " — ${lastLine.take(120)}" else ""
+                    logs.append(tag, LogLevel.INFO, "Scanning endpoints & testing tunnel... (${elapsedSec}s)$detail")
+                }
                 if (earlyAbortCheck()) {
-                    stopAll()
+                    runCatching { proc?.destroyForcibly() }
                     return ConnectionError.HandshakeTimeout(
                         reasonEn = "$tag cached endpoint failed validation early. ${lastLineProvider()}".trim(),
                     )
@@ -1695,11 +1793,15 @@ class NativeProcessManager @Inject constructor(
 
     @Volatile
     private var firefoxPanelProcess: Process? = null
+    private val firefoxPanelMutex = Mutex()
 
     private fun ensureAndroidCaBundlePem(): File {
         val out = File(firefoxVpnDir, "cacerts.pem")
         val hasExtraRoots = out.exists() && out.length() > 8_192L &&
-            runCatching { out.readText(Charsets.UTF_8).contains("GlobalSign Root R46") }.getOrDefault(false)
+            runCatching {
+                val txt = out.readText(Charsets.UTF_8)
+                txt.contains("GlobalSign Root R46") && txt.contains("GlobalSign Root E46")
+            }.getOrDefault(false)
         if (hasExtraRoots) return out
         runCatching {
             val sb = StringBuilder(262_144)
@@ -1709,12 +1811,13 @@ class NativeProcessManager @Inject constructor(
                     sb.append(r.readText()).append('\n')
                 }
             }
-            // 2. Append Android system CA store
+            // 2. Append Android system CA store ONLY (exclude user-installed CAs to prevent silent MITM)
             val ks = java.security.KeyStore.getInstance("AndroidCAStore")
             ks.load(null, null)
             val aliases = ks.aliases()
             while (aliases.hasMoreElements()) {
                 val alias = aliases.nextElement()
+                if (!alias.startsWith("system:")) continue
                 val cert = ks.getCertificate(alias) as? java.security.cert.X509Certificate ?: continue
                 val b64 = android.util.Base64.encodeToString(cert.encoded, android.util.Base64.NO_WRAP)
                 sb.append("-----BEGIN CERTIFICATE-----\n")
@@ -1727,7 +1830,18 @@ class NativeProcessManager @Inject constructor(
                 sb.append("-----END CERTIFICATE-----\n")
             }
             if (sb.length > 1024) {
-                out.writeText(sb.toString(), Charsets.UTF_8)
+                val tmp = File.createTempFile("cacerts-", ".tmp", firefoxVpnDir)
+                try {
+                    setPrivateFileMode(tmp)
+                    tmp.writeText(sb.toString(), Charsets.UTF_8)
+                    if (!tmp.renameTo(out)) {
+                        tmp.copyTo(out, overwrite = true)
+                        runCatching { tmp.delete() }
+                    }
+                    setPrivateFileMode(out)
+                } finally {
+                    if (tmp.exists()) runCatching { tmp.delete() }
+                }
             }
         }
         return out
@@ -1744,54 +1858,68 @@ class NativeProcessManager @Inject constructor(
         }
         try {
             val code = conn.responseCode
-            code in 200..499
+            code == 200 || code == 401 || code == 403
         } finally {
             conn.disconnect()
         }
     }.getOrDefault(false)
 
     suspend fun ensureFirefoxPanelDaemon(): Boolean = withContext(Dispatchers.IO) {
-        val bin = File(nativeDir, "libfirefoxvpn.so")
-        if (!bin.exists()) {
-            logs.append("FirefoxVPN", LogLevel.ERROR, "libfirefoxvpn.so missing from nativeLibraryDir")
-            return@withContext false
-        }
-        if (isFirefoxPanelHttpResponding()) return@withContext true
+        firefoxPanelMutex.withLock {
+            val bin = File(nativeDir, "libfirefoxvpn.so")
+            if (!bin.exists() || !bin.isFile || bin.length() <= 1024L) {
+                logs.append("FirefoxVPN", LogLevel.ERROR, "libfirefoxvpn.so missing or corrupt in nativeLibraryDir")
+                return@withLock false
+            }
+            if (isFirefoxPanelHttpResponding()) return@withLock true
+            if (activeProcess?.let { isProcessAlive(it) } == true) {
+                // Do not overwrite config.json or kill a running VPN session.
+                return@withLock false
+            }
 
-        val port10820Busy = runCatching {
-            Socket().use { s -> s.connect(InetSocketAddress("127.0.0.1", 10820), 250) }
+            val port10820Busy = runCatching {
+                Socket().use { s -> s.connect(InetSocketAddress("127.0.0.1", 10820), 250) }
+                true
+            }.getOrDefault(false)
+            if (port10820Busy) {
+                logs.append("FirefoxVPN", LogLevel.WARN, "Port 127.0.0.1:10820 is occupied by another active VPN core; disconnect first to manage Firefox VPN.")
+                return@withLock false
+            }
+
+            firefoxPanelPumpJob?.cancel()
+            firefoxPanelPumpJob = null
+            firefoxPanelProcess?.let { destroyProcessSafely(it) }
+            firefoxPanelProcess = null
+            ir.pnifox.core.network.FirefoxPanelClient.patchConfigJson(
+                dataDir = firefoxVpnDir,
+                enableBridge = false,
+                ensureResilientDns = true,
+            )
+            val proc = runCatching {
+                val pb = ProcessBuilder(bin.absolutePath, "-plain", "-data-dir", firefoxVpnDir.absolutePath).withGoMemoryLimits(64)
+                    .directory(firefoxVpnDir)
+                    .redirectErrorStream(true)
+                val caPem = ensureAndroidCaBundlePem()
+                if (caPem.exists() && caPem.length() > 1024L) pb.environment()["SSL_CERT_FILE"] = caPem.absolutePath
+                pb.environment()["SSL_CERT_DIR"] = "/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts"
+                pb.start()
+            }.getOrNull() ?: return@withLock false
+            firefoxPanelProcess = proc
+            firefoxPanelPumpJob = pumpProcessOutput("FirefoxPanel", proc, AtomicReference(""))
+            val deadline = System.currentTimeMillis() + 4500L
+            while (System.currentTimeMillis() < deadline && isProcessAlive(proc)) {
+                if (isFirefoxPanelHttpResponding()) return@withLock true
+                delay(150L)
+            }
+            if (!isFirefoxPanelHttpResponding()) {
+                firefoxPanelPumpJob?.cancel()
+                firefoxPanelPumpJob = null
+                destroyProcessSafely(proc)
+                if (firefoxPanelProcess === proc) firefoxPanelProcess = null
+                return@withLock false
+            }
             true
-        }.getOrDefault(false)
-        if (port10820Busy) {
-            logs.append("FirefoxVPN", LogLevel.WARN, "Port 127.0.0.1:10820 is occupied by another active VPN core; disconnect first to manage Firefox VPN.")
-            return@withContext false
         }
-
-        firefoxPanelPumpJob?.cancel()
-        firefoxPanelPumpJob = null
-        firefoxPanelProcess?.let { destroyProcessSafely(it) }
-        ir.pnifox.core.network.FirefoxPanelClient.patchConfigJson(
-            dataDir = firefoxVpnDir,
-            enableBridge = false,
-            ensureResilientDns = true,
-        )
-        val proc = runCatching {
-            val pb = ProcessBuilder(bin.absolutePath, "-plain", "-data-dir", firefoxVpnDir.absolutePath)
-                .directory(firefoxVpnDir)
-                .redirectErrorStream(true)
-            val caPem = ensureAndroidCaBundlePem()
-            if (caPem.exists() && caPem.length() > 1024L) pb.environment()["SSL_CERT_FILE"] = caPem.absolutePath
-            pb.environment()["SSL_CERT_DIR"] = "/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts"
-            pb.start()
-        }.getOrNull() ?: return@withContext false
-        firefoxPanelProcess = proc
-        firefoxPanelPumpJob = pumpProcessOutput("FirefoxPanel", proc, AtomicReference(""))
-        val deadline = System.currentTimeMillis() + 4500L
-        while (System.currentTimeMillis() < deadline && isProcessAlive(proc)) {
-            if (isFirefoxPanelHttpResponding()) return@withContext true
-            delay(150L)
-        }
-        isProcessAlive(proc)
     }
 
     suspend fun startFirefoxVpnDaemon(
@@ -1801,12 +1929,13 @@ class NativeProcessManager @Inject constructor(
         onStageUpdate: (stageEn: String, stageFa: String) -> Unit = { _, _ -> },
     ): ConnectionError? = withContext(Dispatchers.IO) {
         stopAll()
+        val startGen = stopLifecycleGen.get()
         firefoxPanelPumpJob?.cancel()
         firefoxPanelPumpJob = null
         firefoxPanelProcess?.let { destroyProcessSafely(it) }
         firefoxPanelProcess = null
         val bin = File(nativeDir, "libfirefoxvpn.so")
-        if (!bin.exists()) {
+        if (!bin.exists() || !bin.isFile || bin.length() <= 1024L) {
             return@withContext ConnectionError.MissingBinary(
                 binaryName = "libfirefoxvpn.so",
                 expectedAbiPath = "jniLibs/${nativeDir.substringAfterLast('/')}/libfirefoxvpn.so",
@@ -1839,7 +1968,7 @@ class NativeProcessManager @Inject constructor(
             )
             val cToken = LocalSocksSessionAuth.activeControlToken ?: LocalSocksSessionAuth.generateControlToken()
             val bridgeProc = runCatching {
-                ProcessBuilder(warpCmd)
+                ProcessBuilder(warpCmd).withGoMemoryLimits(64)
                     .directory(ffWarpStateDir)
                     .redirectErrorStream(true)
                     .apply {
@@ -1914,7 +2043,7 @@ class NativeProcessManager @Inject constructor(
             )
             logs.append("FirefoxBridge", LogLevel.INFO, "Launching internal Aether bridge on 127.0.0.1:$bridgePort for Firefox VPN")
             val bridgeProc = runCatching {
-                val pb = ProcessBuilder(listOf(aetherExe.absolutePath) + bridgeArgs)
+                val pb = ProcessBuilder(listOf(aetherExe.absolutePath) + bridgeArgs).withGoMemoryLimits(64)
                     .directory(aetherWorkDir)
                     .redirectErrorStream(true)
                 val ldPaths = listOfNotNull(nativeDir, pb.environment()["LD_LIBRARY_PATH"]?.takeIf { it.isNotBlank() }).joinToString(":")
@@ -1995,7 +2124,7 @@ class NativeProcessManager @Inject constructor(
                         socksPort = bridgePort,
                         settings = appSettings.chainBridgeSettings,
                     ),
-                ).directory(orStateDir).redirectErrorStream(true).apply { environment()["LD_LIBRARY_PATH"] = nativeDir }.start()
+                ).withGoMemoryLimits(64).directory(orStateDir).redirectErrorStream(true).apply { environment()["LD_LIBRARY_PATH"] = nativeDir }.start()
             }.getOrElse { err ->
                 return@withContext ConnectionError.ProcessExited(-1, err.message ?: "Failed to start libopenrung.so")
             }
@@ -2012,7 +2141,7 @@ class NativeProcessManager @Inject constructor(
                     val ln = runCatching { orReader.readLine() }.getOrNull() ?: break
                     val t = ln.trim()
                     if (t.isEmpty()) continue
-                    logs.append("Firefox-OR", LogLevel.INFO, t)
+                    logs.append("Firefox-OR", LogLevel.INFO, DiagnosticReportBuilder.sanitizeText(t))
                     if (t.startsWith("{") && t.endsWith("}")) {
                         if (t.contains("\"status\":\"ready\"") || t.contains("\"status\": \"ready\"")) {
                             orReady = true
@@ -2026,8 +2155,10 @@ class NativeProcessManager @Inject constructor(
             } finally {
                 orWatch.cancel()
             }
-            if (!orReady || !orCfgFile.exists()) {
+            if (stopLifecycleGen.get() != startGen || !orReady || !orCfgFile.exists()) {
+                runCatching { orReader.close() }
                 terminateProcessGracefully(orProc)
+                runCatching { orCfgFile.delete() }
                 stopAll()
                 return@withContext ConnectionError.HandshakeTimeout("OpenRung chain bridge failed for Firefox VPN")
             }
@@ -2035,33 +2166,43 @@ class NativeProcessManager @Inject constructor(
                 extraDnsttProcesses.add(orProc)
                 extraPumpJobs.add(scope.launch {
                     runCatching {
-                        while (isActive) {
-                            val ln = orReader.readLine() ?: break
-                            if (ln.isNotBlank()) logs.append("Firefox-OR-WSS", LogLevel.INFO, ln)
+                        orReader.use { r ->
+                            while (isActive) {
+                                val ln = r.readLine() ?: break
+                                if (ln.isNotBlank()) logs.append("Firefox-OR-WSS", LogLevel.INFO, DiagnosticReportBuilder.sanitizeText(ln))
+                            }
                         }
                     }
                 })
             } else {
+                runCatching { orReader.close() }
                 waitForCompat(orProc, 2_000L)
                 if (isProcessAlive(orProc)) terminateProcessGracefully(orProc)
             }
+            if (stopLifecycleGen.get() != startGen) {
+                stopAll()
+                return@withContext ConnectionError.HandshakeTimeout("Cancelled by user")
+            }
             val orXrayProc = runCatching {
-                ProcessBuilder(listOf(xrayBin.absolutePath, "run", "-c", orCfgFile.absolutePath))
+                ProcessBuilder(listOf(xrayBin.absolutePath, "run", "-c", orCfgFile.absolutePath)).withGoMemoryLimits(96)
                     .directory(orStateDir)
                     .redirectErrorStream(true)
                     .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
                     .start()
             }.getOrElse { err ->
+                runCatching { orCfgFile.delete() }
                 stopAll()
                 return@withContext ConnectionError.ProcessExited(-1, err.message ?: "Failed to start libxray.so")
             }
+            secondaryProcess = orXrayProc
             extraDnsttProcesses.add(orXrayProc)
             extraPumpJobs.add(scope.launch {
                 runCatching {
-                    val xrReader = orXrayProc.inputStream.bufferedReader()
-                    while (isActive) {
-                        val ln = xrReader.readLine() ?: break
-                        if (ln.isNotBlank()) logs.append("Firefox-OR-Xray", LogLevel.INFO, ln)
+                    orXrayProc.inputStream.bufferedReader().use { xrReader ->
+                        while (isActive) {
+                            val ln = xrReader.readLine() ?: break
+                            if (ln.isNotBlank()) logs.append("Firefox-OR-Xray", LogLevel.INFO, DiagnosticReportBuilder.sanitizeText(ln))
+                        }
                     }
                 }
             })
@@ -2092,12 +2233,17 @@ class NativeProcessManager @Inject constructor(
             logs.append("FirefoxBridge", LogLevel.INFO, "OpenRung bridge confirmed ready on 127.0.0.1:$bridgePort; chaining Firefox VPN through it.")
         }
 
+        if (stopLifecycleGen.get() != startGen) {
+            stopAll()
+            return@withContext ConnectionError.HandshakeTimeout("Cancelled by user")
+        }
         ir.pnifox.core.network.FirefoxPanelClient.patchConfigJson(
             dataDir = firefoxVpnDir,
             enableBridge = bridgeEnabled,
             bridgeSocksAddr = "127.0.0.1:$bridgePort",
             ensureResilientDns = true,
             preferredDns = appSettings.effectiveDnsFor(ActiveSectionEngine.FIREFOX_VPN),
+            ipVersion = if (appSettings.ipv6Enabled) null else "ipv4",
         )
 
         onStageUpdate(
@@ -2122,40 +2268,9 @@ class NativeProcessManager @Inject constructor(
         )
         if (launchErr != null) return@withContext launchErr
 
-        // Wait until Mozilla Fastly session + exit server info actually load (avoids fake-connected ~400ms ping)
-        val statusClient = ir.pnifox.core.network.FirefoxPanelClient(
-            baseUrl = "http://127.0.0.1:$localSocksPort/api",
-            dataDirProvider = { firefoxVpnDir },
-        )
-        val accounts = statusClient.getAccounts().getOrDefault(emptyList())
-        val hasActiveAccount = accounts.any { it.active && it.enabled }
-        if (hasActiveAccount) {
-            onStageUpdate(
-                "Waiting for Mozilla server info & real tunnel...",
-                "در حال دریافت اطلاعات سرور موزیلا و آماده شدن تونل...",
-            )
-            val waitDeadline = System.currentTimeMillis() + 18_000L
-            while (System.currentTimeMillis() < waitDeadline && isPrimaryDaemonAlive()) {
-                val snap = statusClient.getStatus().getOrNull()
-                if (snap != null) {
-                    val phase = snap.phase.lowercase()
-                    val serverReady = snap.exitIpv4.isNotBlank() ||
-                        (phase in setOf("connected", "ready", "active") && snap.countryCode.isNotBlank())
-                    if (serverReady) {
-                        val loc = listOf(snap.exitCountryCode.ifBlank { snap.countryCode }, snap.exitCity.ifBlank { snap.cityName })
-                            .filter { it.isNotBlank() }
-                            .joinToString(" • ")
-                        logs.append("FirefoxVPN", LogLevel.INFO, "Mozilla tunnel verified: ${snap.exitIpv4.ifBlank { "ready" }} ($loc, transport=${snap.transport})")
-                        break
-                    }
-                    if (snap.wakeError.isNotBlank()) {
-                        logs.append("FirefoxVPN", LogLevel.WARN, "Firefox wake warning: ${snap.wakeError}")
-                    }
-                    if (phase in setOf("signed_out", "error", "failed")) break
-                }
-                delay(700L)
-            }
-        }
+        // libfirefoxvpn.so is lazy: it connects to Mozilla on first TUN/SOCKS5 packet.
+        // Return immediately once SOCKS5 on localSocksPort is listening so TUN starts in <1s without an 18s stall.
+        logs.append("FirefoxVPN", LogLevel.INFO, "Firefox VPN SOCKS5 ready on 127.0.0.1:$localSocksPort; starting TUN immediately.")
         null
     }
 
@@ -2252,7 +2367,7 @@ class NativeProcessManager @Inject constructor(
                 hasGlobalIpv6 = AetherArgBuilder.hasRoutableGlobalIpv6(),
             )
             val cleanProc = runCatching {
-                ProcessBuilder(listOf(aetherExe.absolutePath) + cleanArgs)
+                ProcessBuilder(listOf(aetherExe.absolutePath) + cleanArgs).withGoMemoryLimits(96)
                     .directory(cleanDir)
                     .redirectErrorStream(true)
                     .apply { environment()["LD_LIBRARY_PATH"] = ldPaths }
@@ -2309,16 +2424,10 @@ class NativeProcessManager @Inject constructor(
             if (appSettings.pnifoxCoreAutoPilot) "Running PNIFOX Auto-Pilot & 3-Lane Smart Router..." else "Starting PNIFOX Core v1.0.1...",
             if (appSettings.pnifoxCoreAutoPilot) "در حال اجرای Auto-Pilot و روتر هوشمند ۳-مسیره..." else "در حال راه‌اندازی هسته اختصاصی PNIFOX Core v1.0.1...",
         )
-        if (nativeMasqueEnabled) {
-            val gwCacheFile = File(context.filesDir, "pnifox-gateway-cache.json")
-            if (lastScannedPnifoxGateway == null && !gwCacheFile.exists()) {
-                onStageUpdate(
-                    "Deep-scanning 36 Cloudflare gateways for cleanest route...",
-                    "در حال اسکن عمیق ۳۶ گیت‌وی برای انتخاب سالم‌ترین مسیر...",
-                )
-                runCatching { runPnifoxCoreScanOnce() }
-            }
-        }
+        // Do NOT pre-run --mode scan (which probes Cloudflare WireGuard/CDN IPv4:443, not MASQUE
+        // consumer endpoints) and pin its result to --masque-endpoint: doing so overrides pnifox-core's
+        // built-in IPv6/UDP:500 MASQUE H3+STUN edges ([2606:4700:103::1]:500) and causes H2 peer public
+        // key pin mismatch on non-MASQUE IPs (162.159.192.x / 162.159.195.x).
         val publicBindHost = if (appSettings.allowLan) "0.0.0.0" else "127.0.0.1"
         val cmd = buildList {
             add(bin.absolutePath)
@@ -2333,12 +2442,21 @@ class NativeProcessManager @Inject constructor(
             add("--prewarm-ttl"); add(appSettings.pnifoxCorePrewarmTtlSec.coerceIn(0, 60).toString())
             if (nativeMasqueEnabled) {
                 val scannedGw = lastScannedPnifoxGateway
-                val preferredTransport = scannedGw?.second?.takeIf { it == "h2" || it == "h3" } ?: "auto"
+                val scannedHost = scannedGw?.first?.trim().orEmpty()
+                val isVerifiedMasqueRange = scannedHost.startsWith("[2606:4700:103:") ||
+                    scannedHost.startsWith("2606:4700:103:") ||
+                    scannedHost.startsWith("162.159.198.") ||
+                    scannedHost.startsWith("162.159.197.")
+                val preferredTransport = if (isVerifiedMasqueRange) {
+                    scannedGw?.second?.takeIf { it == "h2" || it == "h3" } ?: "auto"
+                } else {
+                    "auto"
+                }
                 add("--native-masque=true")
                 add("--masque-transport"); add(preferredTransport)
-                if (scannedGw != null && scannedGw.first.isNotBlank()) {
-                    add("--masque-endpoint"); add(scannedGw.first)
-                    logs.append("PNIFOX-Core", LogLevel.INFO, "Using freshly scanned gateway ${scannedGw.first} (transport=$preferredTransport)")
+                if (isVerifiedMasqueRange && scannedHost.isNotBlank()) {
+                    add("--masque-endpoint"); add(scannedHost)
+                    logs.append("PNIFOX-Core", LogLevel.INFO, "Using verified MASQUE endpoint $scannedHost (transport=$preferredTransport)")
                 }
                 if (aetherSettings.sni.isNotBlank()) {
                     add("--masque-sni"); add(aetherSettings.sni.trim())
@@ -2431,7 +2549,7 @@ class NativeProcessManager @Inject constructor(
                 }
             }
             val operaProc = runCatching {
-                ProcessBuilder(operaCmd)
+                ProcessBuilder(operaCmd).withGoMemoryLimits(64)
                     .directory(context.filesDir)
                     .redirectErrorStream(true)
                     .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
@@ -2450,15 +2568,6 @@ class NativeProcessManager @Inject constructor(
     private fun protonStateDir(): File = File(context.filesDir, "proton").apply { mkdirs() }
 
     private fun tunnelBearStateDir(): File = File(context.filesDir, "tunnelbear").apply { mkdirs() }
-
-    private fun setPrivateFileMode(file: File) {
-        runCatching {
-            file.setReadable(false, false)
-            file.setReadable(true, true)
-            file.setWritable(false, false)
-            file.setWritable(true, true)
-        }
-    }
 
     private fun getOrCreateTunnelBearKey(): javax.crypto.SecretKey? = runCatching {
         val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -2541,13 +2650,24 @@ class NativeProcessManager @Inject constructor(
         runCatching { File(tunnelBearStateDir(), "creds.json").delete() }
     }
 
+    private val tunnelBearVerifyMutex = Mutex()
+
     fun clearTunnelBearConfigs() {
         val dir = tunnelBearStateDir()
-        runCatching { File(dir, "servers.json").delete() }
-        runCatching { File(dir, "ca.pem").delete() }
-        runCatching { File(dir, "client.crt").delete() }
-        runCatching { File(dir, "client.key").delete() }
-        runCatching { File(dir, "tunnelbear-singbox.json").delete() }
+        listOf(
+            "servers.json",
+            "PrivateKey.key",
+            "warp-masque-id.json",
+            "ca.pem",
+            "client.crt",
+            "client.key",
+            "tunnelbear-singbox.json",
+            "tunnelbear-verify.json",
+            "verify-ca.pem",
+            "verify-client.crt",
+            "verify-client.key",
+        ).forEach { name -> runCatching { File(dir, name).delete() } }
+        runCatching { File(context.filesDir, "openrung/tunnelbear-openrung-xray.json").delete() }
     }
 
     fun listTunnelBearServers(): List<ir.pnifox.core.model.TunnelBearServerOption> {
@@ -2691,7 +2811,6 @@ class NativeProcessManager @Inject constructor(
     ): ir.pnifox.core.model.TunnelBearServerOption {
         if (server.certPem.isBlank() || server.keyPem.isNotBlank()) return server
         val keyPem = fetchTunnelBearPrivateKeyPem(socksPortOverride)
-            .ifBlank { if (socksPortOverride != null) fetchTunnelBearPrivateKeyPem(null) else "" }
         if (keyPem.isBlank()) {
             logs.append("TunnelBear", LogLevel.WARN, "TunnelBear mTLS PrivateKey.key missing and could not be downloaded")
             return server
@@ -2744,157 +2863,257 @@ class NativeProcessManager @Inject constructor(
             if (chosen.keyPem.isNotBlank()) { writeText(chosen.keyPem, Charsets.UTF_8); setPrivateFileMode(this) } else delete()
         }
 
-        val verifyPort = 10896
-        val tempWarpPort = 10897
-        val tempWarpCtrlPort = 19897
-        var tempWarpProc: Process? = null
-        var verifyProc: Process? = null
-        try {
-            var upstreamPort: Int? = activeTunnelSocksPort?.takeIf { it in 1024..65535 }
-            // Active tunnel may be TCP-only (OpenRung/MHR/Xray); only enable UDP when we spawn our own WARP MASQUE bridge.
-            var upstreamSupportsUdp = false
-            val mode = appSettings.tunnelBearTransportMode.trim().lowercase()
-            if (upstreamPort == null && mode != "direct") {
-                val warpBin = File(nativeDir, "libpnifoxcore.so")
-                if (warpBin.exists()) {
+        return@withContext tunnelBearVerifyMutex.withLock {
+            val verifyPort = 10896
+            val tempBridgePort = 10897
+            val tempWarpCtrlPort = 19897
+            var tempWarpProc: Process? = null
+            var tempOrProc: Process? = null
+            var tempOrXrayProc: Process? = null
+            var verifyProc: Process? = null
+            val tempOrCfg = File(stateDir, "tunnelbear-verify-openrung-xray.json")
+            try {
+                var upstreamPort: Int? = activeTunnelSocksPort?.takeIf { it in 1024..65535 }
+                // Active tunnel may be TCP-only (OpenRung/MHR/Xray); only enable UDP when we spawn our own WARP MASQUE bridge.
+                var upstreamSupportsUdp = false
+                val mode = appSettings.tunnelBearTransportMode.trim().lowercase()
+                if (upstreamPort == null && mode == "openrung") {
+                    val orBin = File(nativeDir, "libopenrung.so")
+                    val xrBin = File(nativeDir, "libxray.so")
+                    if (!orBin.exists() || !xrBin.exists()) {
+                        return@withLock Result.failure(
+                            IllegalStateException("OpenRung bridge binaries (libopenrung.so / libxray.so) are missing for TunnelBear verification."),
+                        )
+                    }
+                    runCatching { tempOrCfg.delete() }
+                    val orStateDir = File(context.filesDir, "openrung").apply { mkdirs() }
+                    val orProc = ProcessBuilder(
+                        ChainBridgeArgBuilder.buildOpenRungBridgeArgs(
+                            binPath = orBin.absolutePath,
+                            stateDir = orStateDir.absolutePath,
+                            xrayConfigPath = tempOrCfg.absolutePath,
+                            socksPort = tempBridgePort,
+                            settings = appSettings.chainBridgeSettings,
+                        ),
+                    ).withGoMemoryLimits(64).directory(orStateDir).redirectErrorStream(true).apply {
+                        environment()["LD_LIBRARY_PATH"] = nativeDir
+                    }.start()
+                    tempOrProc = orProc
+                    val orReader = orProc.inputStream.bufferedReader()
+                    var orReady = false
+                    var orWss = false
+                    val orDeadline = System.currentTimeMillis() + 25_000L
+                    while (System.currentTimeMillis() < orDeadline) {
+                        val ln = runCatching { orReader.readLine() }.getOrNull() ?: break
+                        val t = ln.trim()
+                        if (t.startsWith("{") && t.endsWith("}")) {
+                            if (t.contains("\"status\":\"ready\"") || t.contains("\"status\": \"ready\"")) {
+                                orReady = true
+                                orWss = t.contains("\"transport\":\"wss\"", ignoreCase = true) ||
+                                    t.contains("\"transport\": \"wss\"", ignoreCase = true)
+                                break
+                            } else if (t.contains("\"status\":\"error\"") || t.contains("\"status\": \"error\"")) {
+                                break
+                            }
+                        }
+                    }
+                    if (!orWss) {
+                        runCatching { orReader.close() }
+                        destroyProcessSafely(orProc)
+                        tempOrProc = null
+                    }
+                    if (!orReady || !tempOrCfg.exists()) {
+                        return@withLock Result.failure(
+                            IllegalStateException("OpenRung Hop 1 failed during TunnelBear verification (refusing unproxied direct fallback)."),
+                        )
+                    }
+                    val xrProc = ProcessBuilder(listOf(xrBin.absolutePath, "run", "-c", tempOrCfg.absolutePath)).withGoMemoryLimits(64)
+                        .directory(orStateDir)
+                        .redirectErrorStream(true)
+                        .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
+                        .start()
+                    tempOrXrayProc = xrProc
+                    val xrDeadline = System.currentTimeMillis() + 10_000L
+                    var xrReady = false
+                    while (System.currentTimeMillis() < xrDeadline && isProcessAlive(xrProc)) {
+                        if (runCatching { Socket().use { it.connect(InetSocketAddress("127.0.0.1", tempBridgePort), 250) }; true }.getOrDefault(false)) {
+                            xrReady = true
+                            break
+                        }
+                        delay(200L)
+                    }
+                    if (!xrReady) {
+                        return@withLock Result.failure(
+                            IllegalStateException("OpenRung Xray SOCKS5 bridge did not become ready for TunnelBear verification."),
+                        )
+                    }
+                    upstreamPort = tempBridgePort
+                    upstreamSupportsUdp = false
+                } else if (upstreamPort == null && mode != "direct") {
+                    val warpBin = File(nativeDir, "libpnifoxcore.so")
+                    if (!warpBin.exists()) {
+                        return@withLock Result.failure(
+                            IllegalStateException("WARP bridge binary (libpnifoxcore.so) is missing for TunnelBear verification."),
+                        )
+                    }
                     val warpIdentity = File(stateDir, "warp-masque-id.json")
                     val cToken = LocalSocksSessionAuth.activeControlToken ?: LocalSocksSessionAuth.generateControlToken()
                     val wp = runCatching {
                         ProcessBuilder(
                             ChainBridgeArgBuilder.buildWarpBridgeArgs(
                                 binPath = warpBin.absolutePath,
-                                bindPort = tempWarpPort,
+                                bindPort = tempBridgePort,
                                 controlPort = tempWarpCtrlPort,
                                 identityPath = warpIdentity.absolutePath,
                                 settings = appSettings.chainBridgeSettings,
                             ),
-                        ).directory(stateDir).redirectErrorStream(true).apply {
+                        ).withGoMemoryLimits(64).directory(stateDir).redirectErrorStream(true).apply {
                             environment()["LD_LIBRARY_PATH"] = nativeDir
                             environment()["PNIFOX_CONTROL_TOKEN"] = cToken
                         }.start()
                     }.getOrNull()
-                    if (wp != null) {
-                        tempWarpProc = wp
-                        val warpActive = AtomicBoolean(false)
-                        val pump = scope.launch {
-                            runCatching {
-                                wp.inputStream.bufferedReader().forEachLine { ln ->
-                                    if (isWarpBridgeActiveLine(ln)) warpActive.set(true)
-                                }
+                    if (wp == null) {
+                        return@withLock Result.failure(
+                            IllegalStateException("Failed to start WARP Hop 1 bridge for TunnelBear verification."),
+                        )
+                    }
+                    tempWarpProc = wp
+                    val warpActive = AtomicBoolean(false)
+                    val pump = scope.launch {
+                        runCatching {
+                            wp.inputStream.bufferedReader().forEachLine { ln ->
+                                if (isWarpBridgeActiveLine(ln)) warpActive.set(true)
                             }
                         }
-                        val ok = awaitWarpBridgeReady("TunnelBear-VerifyWARP", wp, tempWarpPort, warpActive, timeoutMs = 18_000L)
-                        pump.cancel()
-                        if (ok) {
-                            delay(400L)
-                            upstreamPort = tempWarpPort
-                            upstreamSupportsUdp = true
-                        } else {
-                            destroyProcessSafely(wp)
-                            tempWarpProc = null
+                    }
+                    val ok = awaitWarpBridgeReady("TunnelBear-VerifyWARP", wp, tempBridgePort, warpActive, timeoutMs = 18_000L)
+                    pump.cancel()
+                    if (ok) {
+                        delay(400L)
+                        upstreamPort = tempBridgePort
+                        upstreamSupportsUdp = true
+                    } else {
+                        destroyProcessSafely(wp)
+                        tempWarpProc = null
+                        return@withLock Result.failure(
+                            IllegalStateException("WARP Hop 1 bridge failed during TunnelBear verification (refusing unproxied direct fallback)."),
+                        )
+                    }
+                }
+
+                val effectiveChosen = ensureTunnelBearServerKey(chosen, upstreamPort)
+                if (effectiveChosen.keyPem.isNotBlank() && !keyFile.exists()) {
+                    runCatching { keyFile.createNewFile() }
+                    setPrivateFileMode(keyFile)
+                    keyFile.writeText(effectiveChosen.keyPem, Charsets.UTF_8)
+                    setPrivateFileMode(keyFile)
+                }
+                // Only run direct DoH pre-resolution when unchained (direct mode).
+                val preResolvedIp = if (upstreamPort == null) {
+                    DnsWireCodec.resolveCleanIpv4Direct(effectiveChosen.host, timeoutMs = 2500)
+                } else {
+                    null
+                }
+                val cfgJson = OpenVpnConfigBuilder.buildSingBoxOpenVpnConfig(
+                    server = effectiveChosen,
+                    username = email,
+                    password = password,
+                    localSocksPort = verifyPort,
+                    allowLan = false,
+                    httpProxyPort = 0,
+                    upstreamSocksPort = upstreamPort,
+                    protocolOverride = appSettings.tunnelBearProtocolOverride,
+                    caPath = if (caFile.exists()) caFile.absolutePath else "",
+                    clientCertPath = if (certFile.exists()) certFile.absolutePath else "",
+                    clientKeyPath = if (keyFile.exists()) keyFile.absolutePath else "",
+                    resolvedServerIp = preResolvedIp,
+                    upstreamSupportsUdp = upstreamSupportsUdp,
+                    dnsServerIp = appSettings.effectiveDnsIpFor(ActiveSectionEngine.TUNNELBEAR),
+                    ipv6Enabled = appSettings.ipv6Enabled,
+                )
+                runCatching { verifyCfg.createNewFile() }
+                setPrivateFileMode(verifyCfg)
+                verifyCfg.writeText(cfgJson, Charsets.UTF_8)
+                setPrivateFileMode(verifyCfg)
+
+                val proc = ProcessBuilder(listOf(sbBin.absolutePath, "-mode", "singbox", "-config", verifyCfg.absolutePath)).withGoMemoryLimits(64)
+                    .directory(stateDir)
+                    .redirectErrorStream(true)
+                    .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
+                    .start()
+                verifyProc = proc
+
+                val authFailed = AtomicBoolean(false)
+                val fatalErr = AtomicReference("")
+                val logReaderJob = scope.launch {
+                    runCatching {
+                        proc.inputStream.bufferedReader().forEachLine { line ->
+                            val low = line.lowercase()
+                            if (low.contains("auth_failed") || low.contains("authentication failed") || low.contains("bad credentials")) {
+                                authFailed.set(true)
+                                fatalErr.set(line)
+                            } else if (low.contains("certificate verify failed") || low.contains("tls error") || low.contains("fatal")) {
+                                fatalErr.compareAndSet("", line)
+                            }
                         }
                     }
                 }
-            }
 
-            val effectiveChosen = ensureTunnelBearServerKey(chosen, upstreamPort)
-            if (effectiveChosen.keyPem.isNotBlank() && !keyFile.exists()) {
-                keyFile.writeText(effectiveChosen.keyPem, Charsets.UTF_8)
-                setPrivateFileMode(keyFile)
-            }
-            val preResolvedIp = if (upstreamPort == null || upstreamSupportsUdp) {
-                DnsWireCodec.resolveCleanIpv4Direct(effectiveChosen.host, timeoutMs = 2500)
-            } else {
-                null
-            }
-            val cfgJson = OpenVpnConfigBuilder.buildSingBoxOpenVpnConfig(
-                server = effectiveChosen,
-                username = email,
-                password = password,
-                localSocksPort = verifyPort,
-                allowLan = false,
-                httpProxyPort = 0,
-                upstreamSocksPort = upstreamPort,
-                protocolOverride = appSettings.tunnelBearProtocolOverride,
-                caPath = if (caFile.exists()) caFile.absolutePath else "",
-                clientCertPath = if (certFile.exists()) certFile.absolutePath else "",
-                clientKeyPath = if (keyFile.exists()) keyFile.absolutePath else "",
-                resolvedServerIp = preResolvedIp,
-                upstreamSupportsUdp = upstreamSupportsUdp,
-            )
-            verifyCfg.writeText(cfgJson, Charsets.UTF_8)
-            setPrivateFileMode(verifyCfg)
-
-            val proc = ProcessBuilder(listOf(sbBin.absolutePath, "-mode", "singbox", "-config", verifyCfg.absolutePath))
-                .directory(stateDir)
-                .redirectErrorStream(true)
-                .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
-                .start()
-            verifyProc = proc
-
-            val authFailed = AtomicBoolean(false)
-            val fatalErr = AtomicReference("")
-            val logReaderJob = scope.launch {
-                runCatching {
-                    proc.inputStream.bufferedReader().forEachLine { line ->
-                        val low = line.lowercase()
-                        if (low.contains("auth_failed") || low.contains("authentication failed") || low.contains("bad credentials")) {
-                            authFailed.set(true)
-                            fatalErr.set(line)
-                        } else if (low.contains("certificate verify failed") || low.contains("tls error") || low.contains("fatal")) {
-                            fatalErr.compareAndSet("", line)
+                val deadline = System.currentTimeMillis() + 20_000L
+                delay(1_800L)
+                var verifiedOk = false
+                while (System.currentTimeMillis() < deadline && isProcessAlive(proc)) {
+                    if (authFailed.get()) break
+                    val httpOk = runCatching {
+                        RealDelaySocketProber.openSocks5TcpTunnel(
+                            socksHost = "127.0.0.1",
+                            socksPort = verifyPort,
+                            targetHost = "1.1.1.1",
+                            targetPort = 80,
+                            timeoutMs = 2200,
+                        ).use { sock ->
+                            sock.soTimeout = 2200
+                            sock.getOutputStream().write("GET / HTTP/1.1\r\nHost: 1.1.1.1\r\nConnection: close\r\n\r\n".toByteArray())
+                            sock.getOutputStream().flush()
+                            val buf = ByteArray(64)
+                            val n = sock.getInputStream().read(buf)
+                            n > 0 && String(buf, 0, n, Charsets.ISO_8859_1).startsWith("HTTP/")
                         }
+                    }.getOrDefault(false)
+                    if (httpOk) {
+                        verifiedOk = true
+                        break
+                    }
+                    delay(1_200L)
+                }
+                logReaderJob.cancel()
+
+                when {
+                    authFailed.get() -> Result.failure(
+                        IllegalArgumentException("ایمیل یا رمز عبور توسط سرور TunnelBear رد شد (AUTH_FAILED) — اکانت فیک یا اشتباه ذخیره نشد!"),
+                    )
+                    verifiedOk -> Result.success("اکانت با موفقیت توسط سرور TunnelBear (${chosen.name}) تایید و ذخیره شد!")
+                    else -> {
+                        val detail = fatalErr.get().trim().take(180)
+                        val suffix = if (detail.isNotBlank()) " ($detail)" else ""
+                        Result.failure(
+                            IllegalStateException("سرور TunnelBear برای تایید اکانت در دسترس نبود یا دست‌دهی کامل نشد$suffix. اگر فیلتر است ابتدا با رفع فیلتر وصل شوید یا حالت OpenRung/WARP را انتخاب کنید و دوباره بزنید."),
+                        )
                     }
                 }
+            } catch (e: Exception) {
+                Result.failure(e)
+            } finally {
+                verifyProc?.let { runCatching { destroyProcessSafely(it) } }
+                tempOrXrayProc?.let { runCatching { destroyProcessSafely(it) } }
+                tempOrProc?.let { runCatching { destroyProcessSafely(it) } }
+                tempWarpProc?.let { runCatching { destroyProcessSafely(it) } }
+                runCatching { verifyCfg.delete() }
+                runCatching { tempOrCfg.delete() }
+                runCatching { caFile.delete() }
+                runCatching { certFile.delete() }
+                runCatching { keyFile.delete() }
             }
-
-            val deadline = System.currentTimeMillis() + 20_000L
-            delay(1_800L)
-            var verifiedOk = false
-            while (System.currentTimeMillis() < deadline && isProcessAlive(proc)) {
-                if (authFailed.get()) break
-                val httpOk = runCatching {
-                    RealDelaySocketProber.openSocks5TcpTunnel(
-                        socksHost = "127.0.0.1",
-                        socksPort = verifyPort,
-                        targetHost = "1.1.1.1",
-                        targetPort = 80,
-                        timeoutMs = 2200,
-                    ).use { sock ->
-                        sock.soTimeout = 2200
-                        sock.getOutputStream().write("GET / HTTP/1.1\r\nHost: 1.1.1.1\r\nConnection: close\r\n\r\n".toByteArray())
-                        sock.getOutputStream().flush()
-                        val buf = ByteArray(64)
-                        val n = sock.getInputStream().read(buf)
-                        n > 0 && String(buf, 0, n, Charsets.ISO_8859_1).startsWith("HTTP/")
-                    }
-                }.getOrDefault(false)
-                if (httpOk) {
-                    verifiedOk = true
-                    break
-                }
-                delay(1_200L)
-            }
-            logReaderJob.cancel()
-
-            when {
-                authFailed.get() -> Result.failure(
-                    IllegalArgumentException("ایمیل یا رمز عبور توسط سرور TunnelBear رد شد (AUTH_FAILED) — اکانت فیک یا اشتباه ذخیره نشد!"),
-                )
-                verifiedOk -> Result.success("اکانت با موفقیت توسط سرور TunnelBear (${chosen.name}) تایید و ذخیره شد!")
-                else -> Result.failure(
-                    IllegalStateException("سرور TunnelBear برای تایید اکانت در دسترس نبود یا دست‌دهی کامل نشد. اگر فیلتر است ابتدا با رفع فیلتر وصل شوید یا حالت WARP را انتخاب کنید و دوباره بزنید."),
-                )
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
-        } finally {
-            verifyProc?.let { runCatching { destroyProcessSafely(it) } }
-            tempWarpProc?.let { runCatching { destroyProcessSafely(it) } }
-            runCatching { verifyCfg.delete() }
-            runCatching { caFile.delete() }
-            runCatching { certFile.delete() }
-            runCatching { keyFile.delete() }
         }
     }
 
@@ -2979,7 +3198,7 @@ class NativeProcessManager @Inject constructor(
                         identityPath = warpIdentity.absolutePath,
                         settings = appSettings.chainBridgeSettings,
                     ),
-                ).directory(stateDir).redirectErrorStream(true).apply {
+                ).withGoMemoryLimits(64).directory(stateDir).redirectErrorStream(true).apply {
                     environment()["LD_LIBRARY_PATH"] = nativeDir
                     environment()["PNIFOX_CONTROL_TOKEN"] = cToken
                 }.start()
@@ -3010,6 +3229,8 @@ class NativeProcessManager @Inject constructor(
                 )
             }
             val openRungPort = 10874
+            val startGen = stopLifecycleGen.get()
+            ensureLocalPortFree(openRungPort, "TunnelBear-OR")
             val orStateDir = File(context.filesDir, "openrung").apply { mkdirs() }
             val orCfgFile = File(orStateDir, "tunnelbear-openrung-xray.json")
             runCatching { if (orCfgFile.exists()) orCfgFile.delete() }
@@ -3026,7 +3247,7 @@ class NativeProcessManager @Inject constructor(
                         socksPort = openRungPort,
                         settings = appSettings.chainBridgeSettings,
                     ),
-                ).directory(orStateDir).redirectErrorStream(true).apply { environment()["LD_LIBRARY_PATH"] = nativeDir }.start()
+                ).withGoMemoryLimits(64).directory(orStateDir).redirectErrorStream(true).apply { environment()["LD_LIBRARY_PATH"] = nativeDir }.start()
             }.getOrElse { err ->
                 return@withContext ConnectionError.ProcessExited(-1, err.message ?: "Failed to start libopenrung.so")
             }
@@ -3035,21 +3256,29 @@ class NativeProcessManager @Inject constructor(
             var orWss = false
             val orDeadline = System.currentTimeMillis() + 30_000L
             val orWatch = scope.launch {
-                delay(32_000L)
+                while (System.currentTimeMillis() < orDeadline + 2_000L && isProcessAlive(orProc)) {
+                    if (stopLifecycleGen.get() != startGen) {
+                        destroyProcessSafely(orProc)
+                        break
+                    }
+                    delay(200L)
+                }
                 if (isProcessAlive(orProc)) destroyProcessSafely(orProc)
             }
             try {
-                while (System.currentTimeMillis() < orDeadline) {
+                while (stopLifecycleGen.get() == startGen && System.currentTimeMillis() < orDeadline) {
                     val ln = runCatching { orReader.readLine() }.getOrNull() ?: break
                     val t = ln.trim()
                     if (t.isEmpty()) continue
-                    logs.append("TunnelBear-OR", LogLevel.INFO, t)
+                    logs.append("TunnelBear-OR", LogLevel.INFO, DiagnosticReportBuilder.sanitizeText(ConnectionErrorAdvisor.stripAnsi(t)))
                     if (t.startsWith("{") && t.endsWith("}")) {
-                        if (t.contains("\"status\":\"ready\"") || t.contains("\"status\": \"ready\"")) {
+                        val obj = runCatching { org.json.JSONObject(t) }.getOrNull()
+                        val st = obj?.optString("status").orEmpty().lowercase()
+                        if (st == "ready") {
                             orReady = true
-                            orWss = t.contains("\"transport\":\"wss\"", ignoreCase = true)
+                            orWss = obj?.optString("transport").orEmpty().equals("wss", ignoreCase = true)
                             break
-                        } else if (t.contains("\"status\":\"error\"") || t.contains("\"status\": \"error\"")) {
+                        } else if (st == "error") {
                             break
                         }
                     }
@@ -3057,27 +3286,36 @@ class NativeProcessManager @Inject constructor(
             } finally {
                 orWatch.cancel()
             }
-            if (!orReady || !orCfgFile.exists()) {
+            if (stopLifecycleGen.get() != startGen || !orReady || !orCfgFile.exists()) {
+                runCatching { orReader.close() }
                 terminateProcessGracefully(orProc)
                 stopAll()
                 return@withContext ConnectionError.HandshakeTimeout("OpenRung Hop 1 failed for TunnelBear")
             }
+            setPrivateFileMode(orCfgFile)
             if (orWss) {
                 extraDnsttProcesses.add(orProc)
                 extraPumpJobs.add(scope.launch {
                     runCatching {
-                        while (isActive) {
-                            val ln = orReader.readLine() ?: break
-                            if (ln.isNotBlank()) logs.append("TunnelBear-OR-WSS", LogLevel.INFO, ln)
+                        orReader.use { r ->
+                            while (isActive) {
+                                val ln = r.readLine() ?: break
+                                if (ln.isNotBlank()) logs.append("TunnelBear-OR-WSS", LogLevel.INFO, DiagnosticReportBuilder.sanitizeText(ConnectionErrorAdvisor.stripAnsi(ln)))
+                            }
                         }
                     }
                 })
             } else {
+                runCatching { orReader.close() }
                 waitForCompat(orProc, 2_000L)
                 if (isProcessAlive(orProc)) terminateProcessGracefully(orProc)
             }
+            if (stopLifecycleGen.get() != startGen) {
+                stopAll()
+                return@withContext ConnectionError.HandshakeTimeout("Cancelled")
+            }
             val orXrayProc = runCatching {
-                ProcessBuilder(listOf(xrayBin.absolutePath, "run", "-c", orCfgFile.absolutePath))
+                ProcessBuilder(listOf(xrayBin.absolutePath, "run", "-c", orCfgFile.absolutePath)).withGoMemoryLimits(96)
                     .directory(orStateDir)
                     .redirectErrorStream(true)
                     .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
@@ -3089,23 +3327,34 @@ class NativeProcessManager @Inject constructor(
             extraDnsttProcesses.add(orXrayProc)
             extraPumpJobs.add(scope.launch {
                 runCatching {
-                    val xrReader = orXrayProc.inputStream.bufferedReader()
-                    while (isActive) {
-                        val ln = xrReader.readLine() ?: break
-                        if (ln.isNotBlank()) logs.append("TunnelBear-OR-Xray", LogLevel.INFO, ln)
+                    orXrayProc.inputStream.bufferedReader().use { xrReader ->
+                        while (isActive) {
+                            val ln = xrReader.readLine() ?: break
+                            if (ln.isNotBlank()) logs.append("TunnelBear-OR-Xray", LogLevel.INFO, DiagnosticReportBuilder.sanitizeText(ConnectionErrorAdvisor.stripAnsi(ln)))
+                        }
                     }
                 }
             })
             val xrDeadline = System.currentTimeMillis() + 12_000L
             var xrReady = false
-            while (System.currentTimeMillis() < xrDeadline && isProcessAlive(orXrayProc)) {
-                if (runCatching { Socket().use { it.connect(InetSocketAddress("127.0.0.1", openRungPort), 250) }; true }.getOrDefault(false)) {
+            while (stopLifecycleGen.get() == startGen && System.currentTimeMillis() < xrDeadline && isProcessAlive(orXrayProc)) {
+                val ok = runCatching {
+                    Socket().use { sock ->
+                        sock.soTimeout = 400
+                        sock.connect(InetSocketAddress("127.0.0.1", openRungPort), 300)
+                        sock.getOutputStream().write(byteArrayOf(0x05, 0x01, 0x00))
+                        sock.getOutputStream().flush()
+                        val resp = ByteArray(2)
+                        sock.getInputStream().read(resp) == 2 && resp[0] == 0x05.toByte()
+                    }
+                }.getOrDefault(false)
+                if (ok) {
                     xrReady = true
                     break
                 }
                 delay(250L)
             }
-            if (!xrReady) {
+            if (stopLifecycleGen.get() != startGen || !xrReady) {
                 stopAll()
                 return@withContext ConnectionError.HandshakeTimeout("OpenRung Xray SOCKS5 did not start for TunnelBear")
             }
@@ -3129,7 +3378,8 @@ class NativeProcessManager @Inject constructor(
             logs.append("TunnelBear", LogLevel.INFO, "OpenVPN mTLS client cert + PrivateKey.key ready")
         }
 
-        val preResolvedIp = if (mode == "direct" || mode == "warp") {
+        // Only pre-resolve via direct DoH/DoT in direct mode; in warp/openrung keep DNS inside Hop 1.
+        val preResolvedIp = if (mode == "direct") {
             val resolved = DnsWireCodec.resolveCleanIpv4Direct(effectiveChosen.host, timeoutMs = 2500)
             if (!resolved.isNullOrBlank() && resolved != effectiveChosen.host) {
                 logs.append("TunnelBear", LogLevel.INFO, "Pre-resolved ${effectiveChosen.host} -> $resolved via encrypted DoH/DoT (bypassing ISP DNS reset)")
@@ -3152,6 +3402,8 @@ class NativeProcessManager @Inject constructor(
             clientKeyPath = if (keyFile.exists()) keyFile.absolutePath else "",
             resolvedServerIp = preResolvedIp,
             upstreamSupportsUdp = (mode == "warp"),
+            dnsServerIp = appSettings.effectiveDnsIpFor(ActiveSectionEngine.TUNNELBEAR),
+            ipv6Enabled = appSettings.ipv6Enabled,
         )
         cfgFile.writeText(cfgJson, Charsets.UTF_8)
         setPrivateFileMode(cfgFile)
@@ -3172,6 +3424,7 @@ class NativeProcessManager @Inject constructor(
             upstreamPort != null && mode != "warp" -> "tcp"
             appSettings.tunnelBearProtocolOverride.equals("tcp", ignoreCase = true) -> "tcp"
             appSettings.tunnelBearProtocolOverride.equals("udp", ignoreCase = true) -> "udp"
+            upstreamPort != null -> "tcp"
             else -> if (chosen.proto.equals("tcp", ignoreCase = true)) "tcp" else "udp"
         }
         logs.append("TunnelBear", LogLevel.INFO, "Starting ${snap.displayEndpointLabel()} (${chosen.host}:${chosen.port}/$tbNet)")
@@ -3343,7 +3596,7 @@ class NativeProcessManager @Inject constructor(
             )
             val cToken = LocalSocksSessionAuth.activeControlToken ?: LocalSocksSessionAuth.generateControlToken()
             val warpProc = runCatching {
-                ProcessBuilder(warpCmd)
+                ProcessBuilder(warpCmd).withGoMemoryLimits(64)
                     .directory(stateDir)
                     .redirectErrorStream(true)
                     .apply {
@@ -3381,6 +3634,8 @@ class NativeProcessManager @Inject constructor(
                     buildHint = "Rebuild Android binaries with scripts/build-cores.sh",
                 )
             }
+            val startGen = stopLifecycleGen.get()
+            ensureLocalPortFree(openRungPort, "Proton-OpenRung")
             val orStateDir = File(context.filesDir, "openrung").apply { mkdirs() }
             val orCfgFile = File(orStateDir, "proton-openrung-xray.json")
             runCatching { if (orCfgFile.exists()) orCfgFile.delete() }
@@ -3397,7 +3652,7 @@ class NativeProcessManager @Inject constructor(
                         socksPort = openRungPort,
                         settings = appSettings.chainBridgeSettings,
                     ),
-                ).directory(orStateDir).redirectErrorStream(true).apply { environment()["LD_LIBRARY_PATH"] = nativeDir }.start()
+                ).withGoMemoryLimits(64).directory(orStateDir).redirectErrorStream(true).apply { environment()["LD_LIBRARY_PATH"] = nativeDir }.start()
             }.getOrElse { err ->
                 return@withContext ConnectionError.ProcessExited(-1, err.message ?: "Failed to start libopenrung.so")
             }
@@ -3406,21 +3661,29 @@ class NativeProcessManager @Inject constructor(
             var orWss = false
             val orDeadline = System.currentTimeMillis() + 30_000L
             val orReadWatchdog = scope.launch {
-                delay(32_000L)
+                while (System.currentTimeMillis() < orDeadline + 2_000L && isProcessAlive(orProc)) {
+                    if (stopLifecycleGen.get() != startGen) {
+                        destroyProcessSafely(orProc)
+                        break
+                    }
+                    delay(200L)
+                }
                 if (isProcessAlive(orProc)) destroyProcessSafely(orProc)
             }
             try {
-                while (System.currentTimeMillis() < orDeadline) {
+                while (stopLifecycleGen.get() == startGen && System.currentTimeMillis() < orDeadline) {
                     val ln = runCatching { orReader.readLine() }.getOrNull() ?: break
                     val t = ln.trim()
                     if (t.isEmpty()) continue
-                    logs.append("Proton-OpenRung", LogLevel.INFO, t)
+                    logs.append("Proton-OpenRung", LogLevel.INFO, DiagnosticReportBuilder.sanitizeText(ConnectionErrorAdvisor.stripAnsi(t)))
                     if (t.startsWith("{") && t.endsWith("}")) {
-                        if (t.contains("\"status\":\"ready\"") || t.contains("\"status\": \"ready\"")) {
+                        val obj = runCatching { org.json.JSONObject(t) }.getOrNull()
+                        val st = obj?.optString("status").orEmpty().lowercase()
+                        if (st == "ready") {
                             orReady = true
-                            orWss = t.contains("\"transport\":\"wss\"", ignoreCase = true)
+                            orWss = obj?.optString("transport").orEmpty().equals("wss", ignoreCase = true)
                             break
-                        } else if (t.contains("\"status\":\"error\"") || t.contains("\"status\": \"error\"")) {
+                        } else if (st == "error") {
                             break
                         }
                     }
@@ -3428,27 +3691,36 @@ class NativeProcessManager @Inject constructor(
             } finally {
                 orReadWatchdog.cancel()
             }
-            if (!orReady || !orCfgFile.exists()) {
+            if (stopLifecycleGen.get() != startGen || !orReady || !orCfgFile.exists()) {
+                runCatching { orReader.close() }
                 terminateProcessGracefully(orProc)
                 stopAll()
                 return@withContext ConnectionError.HandshakeTimeout("OpenRung Hop 1 failed for Proton Stealth")
             }
+            setPrivateFileMode(orCfgFile)
             if (orWss) {
                 extraDnsttProcesses.add(orProc)
                 extraPumpJobs.add(scope.launch {
                     runCatching {
-                        while (isActive) {
-                            val ln = orReader.readLine() ?: break
-                            if (ln.isNotBlank()) logs.append("Proton-OpenRung-WSS", LogLevel.INFO, ln)
+                        orReader.use { r ->
+                            while (isActive) {
+                                val ln = r.readLine() ?: break
+                                if (ln.isNotBlank()) logs.append("Proton-OpenRung-WSS", LogLevel.INFO, DiagnosticReportBuilder.sanitizeText(ConnectionErrorAdvisor.stripAnsi(ln)))
+                            }
                         }
                     }
                 })
             } else {
+                runCatching { orReader.close() }
                 waitForCompat(orProc, 2_000L)
                 if (isProcessAlive(orProc)) terminateProcessGracefully(orProc)
             }
+            if (stopLifecycleGen.get() != startGen) {
+                stopAll()
+                return@withContext ConnectionError.HandshakeTimeout("Cancelled")
+            }
             val orXrayProc = runCatching {
-                ProcessBuilder(listOf(xrayBin.absolutePath, "run", "-c", orCfgFile.absolutePath))
+                ProcessBuilder(listOf(xrayBin.absolutePath, "run", "-c", orCfgFile.absolutePath)).withGoMemoryLimits(96)
                     .directory(orStateDir)
                     .redirectErrorStream(true)
                     .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
@@ -3460,23 +3732,34 @@ class NativeProcessManager @Inject constructor(
             extraDnsttProcesses.add(orXrayProc)
             extraPumpJobs.add(scope.launch {
                 runCatching {
-                    val xrReader = orXrayProc.inputStream.bufferedReader()
-                    while (isActive) {
-                        val ln = xrReader.readLine() ?: break
-                        if (ln.isNotBlank()) logs.append("Proton-OpenRung-Xray", LogLevel.INFO, ln)
+                    orXrayProc.inputStream.bufferedReader().use { xrReader ->
+                        while (isActive) {
+                            val ln = xrReader.readLine() ?: break
+                            if (ln.isNotBlank()) logs.append("Proton-OpenRung-Xray", LogLevel.INFO, DiagnosticReportBuilder.sanitizeText(ConnectionErrorAdvisor.stripAnsi(ln)))
+                        }
                     }
                 }
             })
             val xrDeadline = System.currentTimeMillis() + 12_000L
             var xrReady = false
-            while (System.currentTimeMillis() < xrDeadline && isProcessAlive(orXrayProc)) {
-                if (runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", openRungPort), 250) }; true }.getOrDefault(false)) {
+            while (stopLifecycleGen.get() == startGen && System.currentTimeMillis() < xrDeadline && isProcessAlive(orXrayProc)) {
+                val ok = runCatching {
+                    java.net.Socket().use { sock ->
+                        sock.soTimeout = 400
+                        sock.connect(java.net.InetSocketAddress("127.0.0.1", openRungPort), 300)
+                        sock.getOutputStream().write(byteArrayOf(0x05, 0x01, 0x00))
+                        sock.getOutputStream().flush()
+                        val resp = ByteArray(2)
+                        sock.getInputStream().read(resp) == 2 && resp[0] == 0x05.toByte()
+                    }
+                }.getOrDefault(false)
+                if (ok) {
                     xrReady = true
                     break
                 }
                 delay(250L)
             }
-            if (!xrReady) {
+            if (stopLifecycleGen.get() != startGen || !xrReady) {
                 stopAll()
                 return@withContext ConnectionError.HandshakeTimeout("OpenRung Xray SOCKS5 did not start on 127.0.0.1:$openRungPort")
             }
@@ -3510,16 +3793,16 @@ class NativeProcessManager @Inject constructor(
             }
             add("--singbox-schema"); add("v14")
             val c = appSettings.protonCountry.trim().uppercase()
-            if (c.isNotBlank() && c != "AUTO") {
+            if (c.length == 2 && c.all { it in 'A'..'Z' } && c != "AUTO") {
                 add("--country"); add(c)
             }
             val sn = appSettings.protonServerName.trim()
-            if (sn.isNotBlank()) {
+            if (sn.isNotBlank() && !sn.startsWith("-") && sn.none { it.isISOControl() || it.isWhitespace() }) {
                 add("--server"); add(sn)
             }
         }
         val bridgeProc = runCatching {
-            ProcessBuilder(cmd)
+            ProcessBuilder(cmd).withGoMemoryLimits(64)
                 .directory(stateDir)
                 .redirectErrorStream(true)
                 .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
@@ -3555,6 +3838,7 @@ class NativeProcessManager @Inject constructor(
         }
         val obj = jsonLine?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
         if (obj == null || obj.optString("status") != "ready" || !cfgFile.exists()) {
+            runCatching { reader.close() }
             terminateProcessGracefully(bridgeProc)
             stopAll()
             val errMsg = obj?.optString("error").orEmpty().ifBlank { "Proton connection failed. Check account or try Stealth via OpenRung." }
@@ -3564,26 +3848,37 @@ class NativeProcessManager @Inject constructor(
         if (bridgeMode == "stealth") {
             extraDnsttProcesses.add(bridgeProc)
             extraPumpJobs.add(scope.launch {
-                runCatching {
+                try {
                     while (isActive) {
                         val ln = reader.readLine() ?: break
                         if (ln.isNotBlank()) logs.append("Proton-Stealth", LogLevel.INFO, ln)
                     }
+                } catch (_: Throwable) {
+                } finally {
+                    runCatching { reader.close() }
                 }
             })
         } else {
+            runCatching { reader.close() }
             waitForCompat(bridgeProc, 2_000L)
             if (isProcessAlive(bridgeProc)) terminateProcessGracefully(bridgeProc)
         }
 
         runCatching {
-            val needsLowerMtu = bridgeMode == "warp-wg" || bridgeMode == "stealth"
+            val needsLowerMtu = protonChain != "direct"
+            val protonDns = appSettings.effectiveDnsIpFor(ActiveSectionEngine.PROTON)
             val patched = ProtonConfigPatcher.patchSingBoxConfig(
                 rawJson = cfgFile.readText(Charsets.UTF_8),
                 isChainedOverWarp = needsLowerMtu,
+                dnsServerIp = protonDns,
             )
+            setPrivateFileMode(cfgFile)
             cfgFile.writeText(patched, Charsets.UTF_8)
-            logs.append("Proton", LogLevel.INFO, "Applied Proton sing-box tuning (wgMtu=${if (needsLowerMtu) 1160 else "default"}, dns=udp://1.1.1.1:53 [in-tunnel])")
+            setPrivateFileMode(cfgFile)
+            logs.append("Proton", LogLevel.INFO, "Applied Proton sing-box tuning (wgMtu=${if (needsLowerMtu) 1160 else "default"}, dns=udp://10.2.0.1:53 [in-tunnel])")
+        }.onFailure { err ->
+            logs.append("Proton", LogLevel.WARN, "ProtonConfigPatcher failed: ${err.message}")
+            setPrivateFileMode(cfgFile)
         }
 
         val snap = ir.pnifox.core.model.ProtonConnectSnapshot(
@@ -3637,7 +3932,7 @@ class NativeProcessManager @Inject constructor(
         if (!bridgeBin.exists()) return@withContext ir.pnifox.core.model.ProtonAccountStatus()
         runCatching {
             val stateDir = protonStateDir()
-            val proc = ProcessBuilder(bridgeBin.absolutePath, "status", "--state-dir", stateDir.absolutePath)
+            val proc = ProcessBuilder(bridgeBin.absolutePath, "status", "--state-dir", stateDir.absolutePath).withGoMemoryLimits(48)
                 .directory(stateDir)
                 .redirectErrorStream(true)
                 .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
@@ -3689,11 +3984,15 @@ class NativeProcessManager @Inject constructor(
         val xrayBin = File(nativeDir, "libxray.so")
         val warpBin = File(nativeDir, "libpnifoxcore.so")
         val stateDir = protonStateDir()
+        val loginOrCfgFile = File(File(context.filesDir, "openrung").apply { mkdirs() }, "proton-login-openrung-xray.json")
         var tempOrBridge: Process? = null
         var tempOrXray: Process? = null
         var tempWarp: Process? = null
-        val tempOrPort = 10865
-        val tempWarpPort = 10864
+        val tempOrPort = 10867
+        val tempWarpPort = 10866
+        ensureLocalPortFree(tempOrPort, "ProtonLoginOpenRung")
+        ensureLocalPortFree(tempWarpPort, "ProtonLoginWarp")
+        return@withContext tunnelBearVerifyMutex.withLock {
         try {
             var apiProxyArg = ""
 
@@ -3723,7 +4022,7 @@ class NativeProcessManager @Inject constructor(
             // Priority 2: If not connected, spin up a temporary OpenRung relay (works on Iran Wi-Fi even when WARP is blocked)
             if (apiProxyArg.isBlank() && openRungBin.exists() && xrayBin.exists()) {
                 val orStateDir = File(context.filesDir, "openrung").apply { mkdirs() }
-                val orCfgFile = File(orStateDir, "proton-login-openrung-xray.json")
+                val orCfgFile = loginOrCfgFile
                 runCatching { if (orCfgFile.exists()) orCfgFile.delete() }
                 val orProc = runCatching {
                     ProcessBuilder(
@@ -3734,7 +4033,7 @@ class NativeProcessManager @Inject constructor(
                             "--socks-port", tempOrPort.toString(),
                             "--mode", "auto",
                         ),
-                    ).directory(orStateDir)
+                    ).withGoMemoryLimits(64).directory(orStateDir)
                         .redirectErrorStream(true)
                         .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
                         .start()
@@ -3781,7 +4080,7 @@ class NativeProcessManager @Inject constructor(
                             tempOrBridge = null
                         }
                         val xrProc = runCatching {
-                            ProcessBuilder(listOf(xrayBin.absolutePath, "run", "-c", orCfgFile.absolutePath))
+                            ProcessBuilder(listOf(xrayBin.absolutePath, "run", "-c", orCfgFile.absolutePath)).withGoMemoryLimits(96)
                                 .directory(orStateDir)
                                 .redirectErrorStream(true)
                                 .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
@@ -3831,7 +4130,7 @@ class NativeProcessManager @Inject constructor(
                     "--stun-preamble=true",
                     "--identity", idFile.absolutePath,
                     "--control-bind", "127.0.0.1:19866",
-                ).directory(stateDir)
+                ).withGoMemoryLimits(64).directory(stateDir)
                     .redirectErrorStream(true)
                     .apply {
                         environment()["LD_LIBRARY_PATH"] = nativeDir
@@ -3873,7 +4172,7 @@ class NativeProcessManager @Inject constructor(
                     add("--api-proxy"); add(apiProxyArg)
                 }
             }
-            val proc = ProcessBuilder(cmd)
+            val proc = ProcessBuilder(cmd).withGoMemoryLimits(64)
                 .directory(stateDir)
                 .redirectErrorStream(true)
                 .apply {
@@ -3896,10 +4195,10 @@ class NativeProcessManager @Inject constructor(
                 if (isProcessAlive(proc)) destroyProcessSafely(proc)
             }
             val jsonLine = text.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("{") && it.endsWith("}") }
-                ?: return@withContext Result.failure(IllegalStateException("No response from Proton login"))
+                ?: return@withLock Result.failure(IllegalStateException("No response from Proton login"))
             val o = org.json.JSONObject(jsonLine)
             if (o.optString("status") != "ok") {
-                return@withContext Result.failure(IllegalStateException(o.optString("error").ifBlank { "Proton login failed" }))
+                return@withLock Result.failure(IllegalStateException(o.optString("error").ifBlank { "Proton login failed" }))
             }
             Result.success(getProtonAccountStatus())
         } catch (ce: kotlinx.coroutines.CancellationException) {
@@ -3907,9 +4206,11 @@ class NativeProcessManager @Inject constructor(
         } catch (t: Throwable) {
             Result.failure(t)
         } finally {
-            tempOrXray?.let { destroyProcessSafely(it) }
-            tempOrBridge?.let { destroyProcessSafely(it) }
-            tempWarp?.let { destroyProcessSafely(it) }
+            tempOrXray?.let { terminateProcessGracefully(it) }
+            tempOrBridge?.let { terminateProcessGracefully(it) }
+            tempWarp?.let { terminateProcessGracefully(it) }
+            runCatching { if (loginOrCfgFile.exists()) loginOrCfgFile.delete() }
+        }
         }
     }
 
@@ -3923,11 +4224,11 @@ class NativeProcessManager @Inject constructor(
                 add("servers")
                 add("--state-dir"); add(stateDir.absolutePath)
                 val c = country.trim().uppercase()
-                if (c.isNotBlank() && c != "AUTO") {
+                if (c.length == 2 && c.all { it in 'A'..'Z' } && c != "AUTO") {
                     add("--country"); add(c)
                 }
             }
-            val proc = ProcessBuilder(cmd)
+            val proc = ProcessBuilder(cmd).withGoMemoryLimits(64)
                 .directory(stateDir)
                 .redirectErrorStream(true)
                 .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
@@ -3937,7 +4238,7 @@ class NativeProcessManager @Inject constructor(
                 if (isProcessAlive(proc)) destroyProcessSafely(proc)
             }
             val text = try {
-                proc.inputStream.bufferedReader().readText()
+                proc.inputStream.bufferedReader().use { it.readText() }
             } finally {
                 srvWatchdog.cancel()
                 waitForCompat(proc, 10_000L)
@@ -3973,7 +4274,7 @@ class NativeProcessManager @Inject constructor(
         runCatching {
             val stateDir = protonStateDir()
             if (bridgeBin.exists()) {
-                val proc = ProcessBuilder(bridgeBin.absolutePath, "logout", "--state-dir", stateDir.absolutePath)
+                val proc = ProcessBuilder(bridgeBin.absolutePath, "logout", "--state-dir", stateDir.absolutePath).withGoMemoryLimits(48)
                     .directory(stateDir)
                     .redirectErrorStream(true)
                     .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
@@ -3983,7 +4284,7 @@ class NativeProcessManager @Inject constructor(
                     if (isProcessAlive(proc)) destroyProcessSafely(proc)
                 }
                 try {
-                    runCatching { proc.inputStream.bufferedReader().readText() }
+                    runCatching { proc.inputStream.bufferedReader().use { it.readText() } }
                     waitForCompat(proc, 5_000L)
                 } finally {
                     loWatchdog.cancel()
@@ -3994,6 +4295,12 @@ class NativeProcessManager @Inject constructor(
                 File(stateDir, "wg_cert.json").delete()
                 File(stateDir, "servers.json").delete()
             }
+            listOf(
+                "proton/proton-singbox.json",
+                "proton/warp-masque-id.json",
+                "openrung/proton-openrung-xray.json",
+                "openrung/proton-login-openrung-xray.json",
+            ).forEach { rel -> runCatching { File(context.filesDir, rel).delete() } }
             Unit
         }
     }
@@ -4004,6 +4311,7 @@ class NativeProcessManager @Inject constructor(
         onStageUpdate: (stageEn: String, stageFa: String) -> Unit = { _, _ -> },
     ): ConnectionError? = withContext(Dispatchers.IO) {
         stopAll()
+        val startGen = stopLifecycleGen.get()
         lastOpenRungSnapshot = null
         val bridgeBin = File(nativeDir, "libopenrung.so")
         if (!bridgeBin.exists()) {
@@ -4031,27 +4339,35 @@ class NativeProcessManager @Inject constructor(
             "در حال یافتن رله‌های فعال OpenRung...",
         )
 
+        val requestedMode = when (appSettings.openRungTransportMode.trim().lowercase()) {
+            "reality", "direct" -> "direct"
+            "wss" -> "wss"
+            else -> "auto"
+        }
         val cmd = buildList {
             add(bridgeBin.absolutePath)
             add("connect")
-            add("--state-dir"); add(stateDir.absolutePath)
-            add("--xray-config"); add(xrayCfgFile.absolutePath)
-            add("--socks-port"); add(localSocksPort.toString())
-            val c = appSettings.openRungCountry.trim().uppercase()
-            if (c.isNotBlank() && c != "AUTO") {
-                add("--country"); add(c)
+            add("--state-dir=${stateDir.absolutePath}")
+            add("--xray-config=${xrayCfgFile.absolutePath}")
+            add("--socks-port=$localSocksPort")
+            val c = ChainBridgeArgBuilder.sanitizeCliValue(appSettings.openRungCountry).uppercase()
+            if (c.length == 2 && c != "AUTO" && c.all { it in 'A'..'Z' }) {
+                add("--country=$c")
             }
-            val rid = appSettings.openRungRelayId.trim()
+            val rid = ChainBridgeArgBuilder.sanitizeCliValue(appSettings.openRungRelayId)
             if (rid.isNotBlank()) {
-                add("--relay-id"); add(rid)
+                add("--relay-id=$rid")
             }
-            val tr = when (appSettings.openRungTransportMode.trim().lowercase()) { "reality", "direct" -> "direct"; "wss" -> "wss"; else -> "auto" }
-            add("--mode"); add(tr)
+            val customBroker = ChainBridgeArgBuilder.sanitizeCliValue(appSettings.chainBridgeSettings.openRungBrokerUrl)
+            if (appSettings.chainBridgeSettings.openRungManualMode && ChainBridgeArgBuilder.isSafeOpenRungBrokerUrl(customBroker)) {
+                add("--broker=$customBroker")
+            }
+            add("--mode=$requestedMode")
         }
-        logs.append("OpenRung", LogLevel.INFO, "Running libopenrung.so connect (country=${appSettings.openRungCountry}, transport=${appSettings.openRungTransportMode})")
+        logs.append("OpenRung", LogLevel.INFO, "Running libopenrung.so connect (country=${appSettings.openRungCountry}, transport=$requestedMode)")
 
         val proc = runCatching {
-            ProcessBuilder(cmd)
+            ProcessBuilder(cmd).withGoMemoryLimits(64)
                 .directory(stateDir)
                 .redirectErrorStream(true)
                 .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
@@ -4065,15 +4381,21 @@ class NativeProcessManager @Inject constructor(
         var errorMessage: String? = null
         val deadline = System.currentTimeMillis() + 35_000L
         val readWatchdog = scope.launch {
-            delay(37_000L)
+            while (System.currentTimeMillis() < deadline + 2_000L && isProcessAlive(proc)) {
+                if (stopLifecycleGen.get() != startGen) {
+                    destroyProcessSafely(proc)
+                    break
+                }
+                delay(200L)
+            }
             if (isProcessAlive(proc)) destroyProcessSafely(proc)
         }
         try {
-            while (System.currentTimeMillis() < deadline) {
+            while (stopLifecycleGen.get() == startGen && System.currentTimeMillis() < deadline) {
                 val line = runCatching { reader.readLine() }.getOrNull() ?: break
                 val trimmed = line.trim()
                 if (trimmed.isEmpty()) continue
-                logs.append("OpenRung", LogLevel.INFO, trimmed)
+                logs.append("OpenRung", LogLevel.INFO, DiagnosticReportBuilder.sanitizeText(ConnectionErrorAdvisor.stripAnsi(trimmed)))
                 if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
                     val obj = runCatching { org.json.JSONObject(trimmed) }.getOrNull()
                     val st = obj?.optString("status").orEmpty()
@@ -4092,21 +4414,20 @@ class NativeProcessManager @Inject constructor(
 
         var activeBridgeProc = proc
         var activeBridgeReader = reader
-        val requestedMode = when (appSettings.openRungTransportMode.trim().lowercase()) {
-            "reality", "direct" -> "direct"
-            "wss" -> "wss"
-            else -> "auto"
-        }
-        val hitCloudfrontReset = (errorMessage.orEmpty().contains("cloudfront", ignoreCase = true) ||
-            errorMessage.orEmpty().contains("connection reset", ignoreCase = true) ||
-            errorMessage.orEmpty().contains("wss ticket", ignoreCase = true))
-        if (readyJson == null && requestedMode == "auto" && hitCloudfrontReset) {
+        val errLower = errorMessage.orEmpty().lowercase()
+        val hitCloudfrontReset = errLower.contains("cloudfront") ||
+            errLower.contains("connection reset") ||
+            errLower.contains("wss ticket") ||
+            errLower.contains("eof") ||
+            errLower.contains("timeout")
+        if (stopLifecycleGen.get() == startGen && readyJson == null && requestedMode == "auto" && hitCloudfrontReset) {
+            runCatching { activeBridgeReader.close() }
             destroyProcessSafely(activeBridgeProc)
-            logs.append("OpenRung", LogLevel.WARN, "Auto mode hit CloudFront/WSS ticket reset — retrying directly with --mode wss...")
+            logs.append("OpenRung", LogLevel.WARN, "Auto mode hit ISP reset/timeout — retrying directly with --mode=wss...")
             onStageUpdate("Auto mode reset by ISP — retrying OpenRung WSS...", "حالت خودکار ریست شد — تلاش مجدد با OpenRung WSS...")
-            val wssCmd = cmd.mapIndexed { idx, v -> if (idx > 0 && cmd[idx - 1] == "--mode") "wss" else v }
+            val wssCmd = cmd.map { if (it.startsWith("--mode=")) "--mode=wss" else it }
             val wssProc = runCatching {
-                ProcessBuilder(wssCmd)
+                ProcessBuilder(wssCmd).withGoMemoryLimits(64)
                     .directory(stateDir)
                     .redirectErrorStream(true)
                     .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
@@ -4117,15 +4438,21 @@ class NativeProcessManager @Inject constructor(
                 activeBridgeReader = wssProc.inputStream.bufferedReader()
                 val wssDeadline = System.currentTimeMillis() + 30_000L
                 val wssWatchdog = scope.launch {
-                    delay(32_000L)
+                    while (System.currentTimeMillis() < wssDeadline + 2_000L && isProcessAlive(wssProc)) {
+                        if (stopLifecycleGen.get() != startGen) {
+                            destroyProcessSafely(wssProc)
+                            break
+                        }
+                        delay(200L)
+                    }
                     if (isProcessAlive(wssProc)) destroyProcessSafely(wssProc)
                 }
                 try {
-                    while (System.currentTimeMillis() < wssDeadline) {
+                    while (stopLifecycleGen.get() == startGen && System.currentTimeMillis() < wssDeadline) {
                         val line = runCatching { activeBridgeReader.readLine() }.getOrNull() ?: break
                         val trimmed = line.trim()
                         if (trimmed.isEmpty()) continue
-                        logs.append("OpenRung", LogLevel.INFO, trimmed)
+                        logs.append("OpenRung", LogLevel.INFO, DiagnosticReportBuilder.sanitizeText(ConnectionErrorAdvisor.stripAnsi(trimmed)))
                         if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
                             val obj = runCatching { org.json.JSONObject(trimmed) }.getOrNull()
                             val st = obj?.optString("status").orEmpty()
@@ -4144,10 +4471,12 @@ class NativeProcessManager @Inject constructor(
             }
         }
 
-        if (readyJson == null) {
+        if (stopLifecycleGen.get() != startGen || readyJson == null) {
+            runCatching { activeBridgeReader.close() }
             destroyProcessSafely(activeBridgeProc)
+            runCatching { if (xrayCfgFile.exists()) xrayCfgFile.delete() }
             val msg = errorMessage ?: "OpenRung broker discovery timed out or failed"
-            logs.append("OpenRung", LogLevel.ERROR, msg)
+            logs.append("OpenRung", LogLevel.ERROR, DiagnosticReportBuilder.sanitizeText(ConnectionErrorAdvisor.stripAnsi(msg)))
             return@withContext ConnectionError.HandshakeTimeout(msg)
         }
 
@@ -4161,7 +4490,7 @@ class NativeProcessManager @Inject constructor(
             latencyMs = readyJson.optInt("latency_ms", -1),
         )
         lastOpenRungSnapshot = snap
-        logs.append("OpenRung", LogLevel.INFO, "Selected ${snap.displayEndpointLabel()} via ${snap.broker}")
+        logs.append("OpenRung", LogLevel.INFO, "Selected ${snap.displayEndpointLabel()} via ${DiagnosticReportBuilder.sanitizeText(snap.broker)}")
 
         if (snap.transport.equals("wss", ignoreCase = true)) {
             secondaryProcess = activeBridgeProc
@@ -4169,11 +4498,14 @@ class NativeProcessManager @Inject constructor(
             secondaryOutputPumpJob = scope.launch {
                 var lastWssLine = ""
                 runCatching {
-                    while (isActive) {
-                        val ln = activeBridgeReader.readLine() ?: break
-                        if (ln.isNotBlank()) {
-                            lastWssLine = ln
-                            logs.append("OpenRung-WSS", LogLevel.INFO, ln)
+                    activeBridgeReader.use { r ->
+                        while (isActive) {
+                            val ln = r.readLine() ?: break
+                            if (ln.isNotBlank()) {
+                                val cleanLn = DiagnosticReportBuilder.sanitizeText(ConnectionErrorAdvisor.stripAnsi(ln))
+                                lastWssLine = cleanLn
+                                logs.append("OpenRung-WSS", LogLevel.INFO, cleanLn)
+                            }
                         }
                     }
                 }
@@ -4182,8 +4514,19 @@ class NativeProcessManager @Inject constructor(
                 logs.append("OpenRung-WSS", LogLevel.WARN, "WSS bridge exited (code=${code ?: "still-running"}, last=${lastWssLine.take(140)})")
             }
         } else {
+            runCatching { activeBridgeReader.close() }
             waitForCompat(activeBridgeProc, 2_000L)
             if (isProcessAlive(activeBridgeProc)) destroyProcessSafely(activeBridgeProc)
+        }
+
+        if (stopLifecycleGen.get() != startGen) {
+            if (secondaryProcess === activeBridgeProc) {
+                secondaryOutputPumpJob?.cancel()
+                destroyProcessSafely(activeBridgeProc)
+                secondaryProcess = null
+            }
+            runCatching { if (xrayCfgFile.exists()) xrayCfgFile.delete() }
+            return@withContext ConnectionError.HandshakeTimeout("Cancelled")
         }
 
         if (!xrayCfgFile.exists() || xrayCfgFile.length() < 32L) {
@@ -4194,6 +4537,7 @@ class NativeProcessManager @Inject constructor(
             }
             return@withContext ConnectionError.ProcessExited(-1, "openrung-xray.json was not generated")
         }
+        setPrivateFileMode(xrayCfgFile)
 
         onStageUpdate(
             "Starting Xray VLESS+REALITY (${snap.relayId})...",
@@ -4229,7 +4573,7 @@ class NativeProcessManager @Inject constructor(
                     add("--country"); add(reqCountry)
                 }
             }
-            val proc = ProcessBuilder(cmd)
+            val proc = ProcessBuilder(cmd).withGoMemoryLimits(64)
                 .directory(stateDir)
                 .redirectErrorStream(true)
                 .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
@@ -4239,13 +4583,20 @@ class NativeProcessManager @Inject constructor(
                 if (isProcessAlive(proc)) destroyProcessSafely(proc)
             }
             val output = try {
-                proc.inputStream.bufferedReader().readText()
+                proc.inputStream.bufferedReader().use { it.readText() }
             } finally {
                 listWatchdog.cancel()
                 waitForCompat(proc, 2_000L)
                 if (isProcessAlive(proc)) destroyProcessSafely(proc)
             }
-            val startIdx = output.indexOf('{'); val endIdx = output.lastIndexOf('}'); val jsonLine = if (startIdx >= 0 && endIdx > startIdx) output.substring(startIdx, endIdx + 1) else null
+            val jsonLine = output.lineSequence()
+                .map { it.trim() }
+                .lastOrNull { it.startsWith("{") && it.endsWith("}") }
+                ?: run {
+                    val startIdx = output.indexOf('{')
+                    val endIdx = output.lastIndexOf('}')
+                    if (startIdx >= 0 && endIdx > startIdx) output.substring(startIdx, endIdx + 1) else null
+                }
                 ?: error("No JSON response from libopenrung.so list")
             val root = org.json.JSONObject(jsonLine)
             if (root.optString("status") == "error") {
@@ -4318,7 +4669,7 @@ class NativeProcessManager @Inject constructor(
             return@withContext Result.failure(IllegalStateException("libpnifoxcore.so not found in $nativeDir"))
         }
         runCatching {
-            val pb = ProcessBuilder(listOf(bin.absolutePath) + args)
+            val pb = ProcessBuilder(listOf(bin.absolutePath) + args).withGoMemoryLimits(64)
                 .directory(aetherWorkDir)
                 .redirectErrorStream(true)
                 .apply { environment()["LD_LIBRARY_PATH"] = nativeDir }
@@ -4365,8 +4716,14 @@ class NativeProcessManager @Inject constructor(
             }
             val open = runCatching {
                 Socket().use { s ->
+                    s.soTimeout = 400
                     s.connect(InetSocketAddress("127.0.0.1", socksPort), 250)
-                    true
+                    val out = s.getOutputStream()
+                    out.write(byteArrayOf(0x05, 0x01, 0x00))
+                    out.flush()
+                    val reply = ByteArray(2)
+                    val read = s.getInputStream().read(reply)
+                    read == 2 && reply[0] == 0x05.toByte() && reply[1] == 0x00.toByte()
                 }
             }.getOrDefault(false)
             if (open) {
@@ -4405,7 +4762,7 @@ class NativeProcessManager @Inject constructor(
                 continue
             }
             val args = argBuilder.buildDnsttArgs(dns, port)
-            val pb = ProcessBuilder(listOf(exe.absolutePath) + args)
+            val pb = ProcessBuilder(listOf(exe.absolutePath) + args).withGoMemoryLimits(48)
                 .directory(aetherWorkDir)
                 .redirectErrorStream(true)
             val proc = runCatching { pb.start() }.getOrNull() ?: continue
@@ -4505,14 +4862,6 @@ class NativeProcessManager @Inject constructor(
         mhrSessionActive = false
         runCatching { mhrEngineManager.stopBlocking() }
         runCatching { officialPsiphonManager.stop() }
-        outputPumpJob?.cancel()
-        outputPumpJob = null
-        secondaryOutputPumpJob?.cancel()
-        secondaryOutputPumpJob = null
-        extraPumpJobs.forEach { it.cancel() }
-        extraPumpJobs.clear()
-        firefoxPanelPumpJob?.cancel()
-        firefoxPanelPumpJob = null
         activeProcess?.let { proc ->
             terminateProcessGracefully(proc)
         }
@@ -4525,10 +4874,16 @@ class NativeProcessManager @Inject constructor(
         dnsttLoadBalancer = null
         extraDnsttProcesses.forEach { proc -> terminateProcessGracefully(proc) }
         extraDnsttProcesses.clear()
-        firefoxPanelPumpJob?.cancel()
-        firefoxPanelPumpJob = null
         firefoxPanelProcess?.let { proc -> terminateProcessGracefully(proc) }
         firefoxPanelProcess = null
+        outputPumpJob?.cancel()
+        outputPumpJob = null
+        secondaryOutputPumpJob?.cancel()
+        secondaryOutputPumpJob = null
+        extraPumpJobs.forEach { it.cancel() }
+        extraPumpJobs.clear()
+        firefoxPanelPumpJob?.cancel()
+        firefoxPanelPumpJob = null
         killOrphanedProcesses(*ORPHAN_BINARY_NAMES)
         if (xrayStarted || sniSpoofAarStarted) {
             runCatching {
@@ -4542,7 +4897,27 @@ class NativeProcessManager @Inject constructor(
         activeXrayProfileId = null
         localDesyncServer?.stop()
         localDesyncServer = null
-        runCatching { File(context.filesDir, "tunnelbear/tunnelbear-singbox.json").delete() }
+        listOf(
+            "openrung/openrung-xray.json",
+            "openrung/firefox-openrung-xray.json",
+            "tunnelbear/tunnelbear-verify-openrung-xray.json",
+            "xray-active.json",
+            "xray-openrung-err.log",
+            "firefox-vpn/warp-masque-id.json",
+            "tunnelbear/tunnelbear-singbox.json",
+            "tunnelbear/tunnelbear-verify.json",
+            "tunnelbear/ca.pem",
+            "tunnelbear/client.crt",
+            "tunnelbear/client.key",
+            "tunnelbear/verify-ca.pem",
+            "tunnelbear/verify-client.crt",
+            "tunnelbear/verify-client.key",
+            "openrung/tunnelbear-openrung-xray.json",
+            "proton/proton-singbox.json",
+            "openrung/proton-openrung-xray.json",
+            "openrung/proton-login-openrung-xray.json",
+            "aether/aether-routes.txt",
+        ).forEach { rel -> runCatching { File(context.filesDir, rel).delete() } }
     }
 
     private fun terminateProcessGracefully(proc: Process) {
@@ -4570,10 +4945,43 @@ class NativeProcessManager @Inject constructor(
         true
     }.getOrDefault(false)
 
-    private fun ensureLocalPortFree(port: Int, tag: String, timeoutMs: Long = 2_500L) {
+    private fun extractProcessPid(proc: Process): Int? {
+        runCatching {
+            val f = proc.javaClass.getDeclaredField("pid")
+            f.isAccessible = true
+            val v = (f.get(proc) as? Number)?.toInt()
+            if (v != null && v > 0) return v
+        }
+        runCatching {
+            val m = Process::class.java.getMethod("pid")
+            val v = (m.invoke(proc) as? Number)?.toInt()
+            if (v != null && v > 0) return v
+        }
+        val match = Regex("""pid=(\d+)""").find(proc.toString())
+        return match?.groupValues?.getOrNull(1)?.toIntOrNull()
+    }
+
+    private fun collectActiveManagedPids(): Set<Int> {
+        val pids = HashSet<Int>()
+        listOfNotNull(activeProcess, secondaryProcess).forEach { proc ->
+            if (isProcessAlive(proc)) extractProcessPid(proc)?.let { pids.add(it) }
+        }
+        extraDnsttProcesses.toList().forEach { proc ->
+            if (isProcessAlive(proc)) extractProcessPid(proc)?.let { pids.add(it) }
+        }
+        return pids
+    }
+
+    private fun ensureLocalPortFree(
+        port: Int,
+        tag: String,
+        targetBinary: String? = null,
+        timeoutMs: Long = 2_500L,
+    ) {
         if (port !in 1024..65535 || isLocalPortBindable(port)) return
-        logs.append(tag, LogLevel.WARN, "Port 127.0.0.1:$port still busy before launch — cleaning orphaned core processes...")
-        killOrphanedProcesses(*ORPHAN_BINARY_NAMES)
+        val targets = if (!targetBinary.isNullOrBlank()) arrayOf(targetBinary) else ORPHAN_BINARY_NAMES
+        logs.append(tag, LogLevel.WARN, "Port 127.0.0.1:$port still busy before launch — cleaning orphaned ${targetBinary ?: "core"} processes...")
+        killOrphanedProcesses(*targets)
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             if (isLocalPortBindable(port)) return
@@ -4594,12 +5002,25 @@ class NativeProcessManager @Inject constructor(
 
     private fun killOrphanedProcesses(vararg targetNames: String) {
         val myPid = android.os.Process.myPid()
+        val myUid = android.os.Process.myUid()
+        val protectedPids = collectActiveManagedPids()
         runCatching {
             File("/proc").listFiles()?.forEach { entry ->
                 val pid = entry.name.toIntOrNull() ?: return@forEach
-                if (pid == myPid) return@forEach
+                if (pid == myPid || pid in protectedPids) return@forEach
+                val uidLine = runCatching {
+                    File(entry, "status").bufferedReader().useLines { lines ->
+                        lines.firstOrNull { it.startsWith("Uid:") }
+                    }
+                }.getOrNull()
+                if (uidLine != null) {
+                    val procUid = uidLine.removePrefix("Uid:").trim().split(Regex("\\s+")).firstOrNull()?.toIntOrNull()
+                    if (procUid != null && procUid != myUid) return@forEach
+                }
                 val cmd = runCatching { File(entry, "cmdline").readText() }.getOrNull() ?: return@forEach
-                if (targetNames.any { cmd.contains(it, ignoreCase = true) }) {
+                val argv0 = cmd.substringBefore('\u0000').trim()
+                val binName = argv0.substringAfterLast('/')
+                if (binName.isNotEmpty() && targetNames.any { binName.equals(it, ignoreCase = true) }) {
                     runCatching { android.os.Process.killProcess(pid) }
                 }
             }

@@ -51,7 +51,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -64,7 +63,6 @@ import ir.pnifox.core.model.IranPresetsCatalog
 import ir.pnifox.core.model.TunnelState
 import ir.pnifox.core.ui.CoreLogsModalSheet
 import ir.pnifox.core.ui.FoxConnectionMascot
-import ir.pnifox.core.ui.LiveActivityLogPanel
 import ir.pnifox.core.ui.LocalAppLanguage
 import ir.pnifox.core.ui.PnifoxCard
 import ir.pnifox.core.ui.PnifoxConnectButton
@@ -148,8 +146,6 @@ fun GamingRoute(
                         text = tr("Gaming", "گیمینگ"),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     Surface(
@@ -164,7 +160,7 @@ fun GamingRoute(
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.Send, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr("TG", "تلگرام"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(tr("TG", "تلگرام"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                         }
                     }
                     IconButton(onClick = { showLogsSheet = true }, modifier = Modifier.size(36.dp)) {
@@ -194,8 +190,6 @@ fun GamingRoute(
                                 text = if (isFa) state.gaming.mode.titleFa else state.gaming.mode.titleEn,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
                             )
                             if (state.gaming.mode == GamingMode.CUSTOM_SERVER) {
                                 Text(
@@ -209,8 +203,6 @@ fun GamingRoute(
                                     } ?: tr("Pick a server in Servers tab", "یک سرور در تب سرورها انتخاب کنید"),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -244,18 +236,7 @@ fun GamingRoute(
             }
 
             // Live Activity Logs
-            item {
-                LiveActivityLogPanel(
-                    tunnelState = state.tunnelState,
-                    section = ActiveSectionEngine.GAMING,
-                    logs = state.logs,
-                    onCopy = { clipboard.setText(AnnotatedString(viewModel.exportLogs())) },
-                    onExpandAll = { showLogsSheet = true },
-                    cardPadding = metrics.cardPadding,
-                )
-            }
-
-            // Step-by-Step Gaming User Guide
+// Step-by-Step Gaming User Guide
             item {
                 var showStepGuide by remember { mutableStateOf(true) }
                 PnifoxCard(contentPadding = metrics.cardPadding) {
@@ -270,15 +251,11 @@ fun GamingRoute(
                                 text = tr("Honest Gaming & DNS Guide + FAQ", "راهنمای صادقانه گیمینگ و DNS + سوالات پرتکرار"),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = tr("What DNS really does (and doesn't do), every tool explained + FAQ", "واقعیت DNS و پینگ، توضیح تک‌تک ابزارها با مثال واقعی + پرسش و پاسخ"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         TextButton(onClick = { showStepGuide = !showStepGuide }) {
@@ -398,7 +375,7 @@ fun GamingRoute(
                         ) {
                             Icon(Icons.Rounded.Speed, null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(if (state.isTestingDnsPing) "..." else tr("Ping", "پینگ"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (state.isTestingDnsPing) "..." else tr("Ping", "پینگ"), style = MaterialTheme.typography.labelSmall)
                         }
                     }
                     Spacer(Modifier.height(8.dp))
@@ -507,9 +484,7 @@ fun GamingRoute(
                         ) {
                             Text(
                                 text = if (state.isRunningDnsSpy) tr("Scanning...", "در حال اسکن...") else tr("DNS Spy", "اسکن DNS Spy"),
-                                maxLines = 2,
                                 textAlign = TextAlign.Center,
-                                overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelSmall,
                             )
                         }
@@ -525,9 +500,7 @@ fun GamingRoute(
                             }
                             Text(
                                 text = if (state.isAutoOptimizingDns) tr("Picking...", "در حال انتخاب...") else tr("Auto Best DNS", "بهترین DNS خودکار"),
-                                maxLines = 2,
                                 textAlign = TextAlign.Center,
-                                overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelSmall,
                             )
                         }
@@ -546,9 +519,7 @@ fun GamingRoute(
                         ) {
                             Text(
                                 text = if (state.isProbingGames) tr("Testing...", "در حال تست...") else tr("Test Games & Regions", "تست بازی‌ها و سرورها"),
-                                maxLines = 2,
                                 textAlign = TextAlign.Center,
-                                overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelSmall,
                             )
                         }
@@ -560,9 +531,7 @@ fun GamingRoute(
                         ) {
                             Text(
                                 text = if (state.isVerifyingActiveDns) tr("Checking...", "در حال بررسی...") else tr("Verify Active DNS", "تست DNS فعلی"),
-                                maxLines = 2,
                                 textAlign = TextAlign.Center,
-                                overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelSmall,
                             )
                         }
@@ -576,8 +545,6 @@ fun GamingRoute(
                     ) {
                         Text(
                             text = if (state.isCheckingNat) tr("Checking NAT Type (STUN)...", "در حال تشخیص NAT Type (STUN)...") else tr("Check NAT Type & UDP (STUN)", "تست NAT Type و سلامت UDP (STUN)"),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.labelSmall,
                         )
                     }
@@ -674,8 +641,6 @@ fun GamingRoute(
                                         Text(
                                             text = "${itx.serviceName} (${itx.resolvedIp.ifBlank { "—" }})",
                                             style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f),
                                         )
                                         Text(
@@ -686,7 +651,6 @@ fun GamingRoute(
                                             },
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
-                                            maxLines = 2,
                                             textAlign = TextAlign.End,
                                             color = when {
                                                 itx.isHijacked -> MaterialTheme.colorScheme.error
@@ -727,9 +691,7 @@ fun GamingRoute(
                     ) {
                         Text(
                             text = tr("Ignore Battery Restrictions (Android Booster)", "نادیده گرفتن محدودیت باتری (پایداری حین بازی)"),
-                            maxLines = 2,
                             textAlign = TextAlign.Center,
-                            overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.labelSmall,
                         )
                     }
@@ -762,15 +724,11 @@ fun GamingRoute(
                                                 text = "${if (isFa) r.resolver.nameFa else r.resolver.nameEn} (${r.resolver.ip}) • ${r.transportLabel}",
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.Bold,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
                                             )
                                             Text(
                                                 text = if (isFa) r.statusNoteFa else r.statusNoteEn,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = statusColor,
-                                                maxLines = 3,
-                                                overflow = TextOverflow.Ellipsis,
                                             )
                                         }
                                         Column(
@@ -786,7 +744,6 @@ fun GamingRoute(
                                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                                                     fontWeight = FontWeight.Bold,
                                                     color = statusColor,
-                                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                                 )
                                             }
@@ -796,7 +753,7 @@ fun GamingRoute(
                                                     shape = RoundedCornerShape(8.dp),
                                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                                 ) {
-                                                    Text(tr("Use", "اعمال"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    Text(tr("Use", "اعمال"), style = MaterialTheme.typography.labelSmall)
                                                 }
                                             }
                                         }
@@ -920,15 +877,11 @@ private fun GamePingResultCard(
                     text = res.game.title,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = "${res.game.genre} • ${res.routeLabel} • ${res.methodLabel}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 val note = if (isFa) res.statusNoteFa else res.statusNoteEn
                 if (note.isNotBlank()) {
@@ -936,8 +889,6 @@ private fun GamePingResultCard(
                         text = note,
                         style = MaterialTheme.typography.labelSmall,
                         color = metricColor,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -947,7 +898,6 @@ private fun GamePingResultCard(
                 fontWeight = FontWeight.Bold,
                 color = metricColor,
                 textAlign = TextAlign.End,
-                maxLines = 2,
             )
         }
     }

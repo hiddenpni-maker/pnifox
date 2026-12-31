@@ -68,7 +68,7 @@ object JvmCdnScanner {
             if (token.contains(':')) {
                 if (token.contains('/')) {
                     val netIp = token.substringBefore('/')
-                    val prefix = token.substringAfter('/').toIntOrNull()?.coerceIn(0, 128) ?: continue
+                    val prefix = token.substringAfter('/').toIntOrNull()?.takeIf { it in 0..128 } ?: continue
                     val base = ipv6ToBigInt(netIp) ?: continue
                     val hostBits = 128 - prefix
                     val masked = if (hostBits == 128) BigInteger.ZERO else base.shiftRight(hostBits).shiftLeft(hostBits)
@@ -99,7 +99,7 @@ object JvmCdnScanner {
                 continue
             }
             val netIp = token.substringBefore('/')
-            val prefix = token.substringAfter('/').toIntOrNull()?.coerceIn(0, 32) ?: continue
+            val prefix = token.substringAfter('/').toIntOrNull()?.takeIf { it in 0..32 } ?: continue
             val base = ipToLong(netIp) ?: continue
             val hostBits = 32 - prefix
             val mask = if (prefix == 0) 0L else (0xFFFFFFFFL shl hostBits) and 0xFFFFFFFFL
@@ -182,6 +182,7 @@ object JvmCdnScanner {
         gentleMode: Boolean = false,
         excludeIps: Set<String> = emptySet(),
         concurrencyOverride: Int? = null,
+        timeoutMsOverride: Int? = null,
         onProgress: (JvmScanProgress) -> Unit = {},
         onResult: (JvmScanCandidateResult) -> Unit = {},
     ): List<JvmScanCandidateResult> = withContext(Dispatchers.IO) {
@@ -198,6 +199,8 @@ object JvmCdnScanner {
         val phase1Tested = AtomicInteger(0)
         val healthyCount = AtomicInteger(0)
         val phase1Workers = if (gentleMode) 6 else (concurrencyOverride ?: style.concurrency).coerceIn(4, 96)
+        val quickTimeout = (timeoutMsOverride?.div(2) ?: style.quickTimeoutMs).coerceIn(500, 5000)
+        val deepTimeout = (timeoutMsOverride ?: (style.quickTimeoutMs * 2)).coerceIn(1000, 8000)
         val quickSem = Semaphore(phase1Workers)
 
         // Phase 1: Ultra-fast parallel reachability screen
@@ -205,19 +208,23 @@ object JvmCdnScanner {
             candidates.map { (ip, port) ->
                 async {
                     quickSem.withPermit {
-                        val ms = measureQuickProbeMs(ip, port, provider, style.quickTimeoutMs)
+                        val ms = measureQuickProbeMs(ip, port, provider, quickTimeout)
                         val t = phase1Tested.incrementAndGet()
-                        onProgress(JvmScanProgress(tested = t, total = total, healthy = healthyCount.get()))
+                        onProgress(JvmScanProgress(tested = t.coerceAtMost(total - 1).coerceAtLeast(0), total = total, healthy = healthyCount.get()))
                         if (ms != null) Triple(ip, port, ms) else null
                     }
                 }
             }.awaitAll().filterNotNull()
         }
 
-        if (alive.isEmpty()) return@withContext emptyList()
+        if (alive.isEmpty()) {
+            onProgress(JvmScanProgress(tested = total, total = total, healthy = 0))
+            return@withContext emptyList()
+        }
 
         // Phase 2: Deep multi-sample RTT + TLS/SNI + speed/colo on surviving live candidates
         val deepSem = Semaphore(if (gentleMode) 4 else 24)
+        val phase2Done = AtomicInteger(0)
         val results = coroutineScope {
             alive.sortedBy { it.third }.map { (ip, port, firstRtt) ->
                 async {
@@ -229,16 +236,20 @@ object JvmCdnScanner {
                             provider = provider,
                             sni = sni,
                             attempts = style.deepAttempts,
-                            timeoutMs = (style.quickTimeoutMs * 2).coerceAtLeast(2200),
+                            timeoutMs = deepTimeout,
                             testTls = testTls && port !in setOf(2408, 500, 4500, 1701, 80),
                             measureColoAndSpeed = measureColoAndSpeed && port !in setOf(2408, 500, 4500, 1701, 80),
                         )
+                        val done2 = phase2Done.incrementAndGet()
                         if (res.lossPct < 100.0) {
                             healthyCount.incrementAndGet()
                             onResult(res)
-                            onProgress(JvmScanProgress(tested = total, total = total, healthy = healthyCount.get()))
+                            onProgress(JvmScanProgress(tested = if (done2 >= alive.size) total else (total - 1).coerceAtLeast(0), total = total, healthy = healthyCount.get()))
                             res
                         } else {
+                            if (done2 >= alive.size) {
+                                onProgress(JvmScanProgress(tested = total, total = total, healthy = healthyCount.get()))
+                            }
                             null
                         }
                     }
@@ -269,18 +280,20 @@ object JvmCdnScanner {
         testTls = port != 2408 && port != 80,
         measureColoAndSpeed = false,
         concurrencyOverride = concurrency,
+        timeoutMsOverride = timeoutMs,
         onProgress = onProgress,
         onResult = onResult,
     )
 
     private fun isLocalOrPrivateIp(ip: String): Boolean {
         val clean = ip.trim().removePrefix("[").removeSuffix("]").lowercase()
-        if (clean == "::1" || clean.startsWith("fc") || clean.startsWith("fd") || clean.startsWith("fe80:")) return true
-        val parts = clean.split('.')
+        if (clean == "::" || clean == "::1" || clean.startsWith("fc") || clean.startsWith("fd") || clean.startsWith("fe80:") || clean.startsWith("ff")) return true
+        val v4Part = if (clean.startsWith("::ffff:")) clean.removePrefix("::ffff:") else clean
+        val parts = v4Part.split('.')
         if (parts.size != 4) return false
         val a = parts[0].toIntOrNull() ?: return false
         val b = parts[1].toIntOrNull() ?: return false
-        return a == 127 || a == 10 || (a == 192 && b == 168) ||
+        return a == 0 || a == 127 || a == 10 || a >= 224 || (a == 192 && b == 168) ||
             (a == 172 && b in 16..31) || (a == 100 && b in 64..127) ||
             (a == 169 && b == 254) || (a == 198 && b in 18..19)
     }
@@ -318,7 +331,7 @@ object JvmCdnScanner {
                     val tStart = System.nanoTime()
                     (factory.createSocket(raw, ip, port, true) as SSLSocket).use { tls ->
                         tls.soTimeout = timeoutMs
-                        val cleanSni = sni.trim()
+                        val cleanSni = MasqueSniScanner.normalizeSni(sni)
                         if (cleanSni.isNotBlank()) {
                             val params = tls.sslParameters
                             params.serverNames = listOf(SNIHostName(cleanSni))
@@ -337,7 +350,7 @@ object JvmCdnScanner {
                             val buf = ByteArray(4096)
                             var totalRead = 0
                             val preview = StringBuilder()
-                            while (totalRead < 65_536) {
+                            while (totalRead < 65_536 && !Thread.currentThread().isInterrupted) {
                                 val n = tls.inputStream.read(buf)
                                 if (n <= 0) break
                                 totalRead += n
@@ -347,10 +360,10 @@ object JvmCdnScanner {
                             }
                             val elapsedMs = ((System.nanoTime() - dlStart) / 1_000_000L).coerceAtLeast(1L)
                             if (totalRead > 0) {
-                                speedKbps = ((totalRead / 1024.0) / (elapsedMs / 1000.0)).toInt().coerceAtLeast(1)
+                                speedKbps = (((totalRead * 8.0) / 1000.0) / (elapsedMs / 1000.0)).toInt().coerceAtLeast(1)
                             }
                             val hdr = preview.toString()
-                            Regex("cf-ray:\\s*[0-9a-fA-F]+-([A-Z]{3})", RegexOption.IGNORE_CASE)
+                            CF_RAY_COLO_REGEX
                                 .find(hdr)
                                 ?.let { colo = it.groupValues[1] }
                             if (colo.isBlank() && (hdr.contains("AkamaiGHost", true) || hdr.contains("x-akamai", true))) {
@@ -439,7 +452,9 @@ object JvmCdnScanner {
             val rx = ByteArray(512)
             val resp = DatagramPacket(rx, rx.size)
             sock.receive(resp)
-            if (resp.length >= 7) {
+            val isQuicLongHeader = resp.length >= 7 && (rx[0].toInt() and 0x80) != 0
+            val isQuicVersionNeg = isQuicLongHeader && rx[1] == 0.toByte() && rx[2] == 0.toByte() && rx[3] == 0.toByte() && rx[4] == 0.toByte()
+            if (isQuicVersionNeg || (isQuicLongHeader && resp.length >= 16)) {
                 ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
             } else {
                 null
@@ -461,8 +476,11 @@ object JvmCdnScanner {
         null
     }
 
+    private val CF_RAY_COLO_REGEX = Regex("cf-ray:\\s*[0-9a-fA-F]+-([A-Z]{3})", RegexOption.IGNORE_CASE)
+    private val IPV4_LITERAL_REGEX = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
+
     private fun isIpv4(s: String): Boolean =
-        Regex("""^\d{1,3}(\.\d{1,3}){3}$""").matches(s)
+        IPV4_LITERAL_REGEX.matches(s)
 
     private fun ipv6ToBigInt(raw: String): BigInteger? = runCatching {
         val clean = raw.trim().removePrefix("[").removeSuffix("]")
@@ -499,10 +517,15 @@ object JvmCdnScanner {
     fun exportResultsTxt(results: List<JvmScanCandidateResult>): String =
         results.joinToString("\n") { it.ip }
 
+    private fun csvEscape(raw: String): String {
+        val safe = raw.replace("\r", "").replace("\n", " ")
+        return if (safe.contains(',') || safe.contains('"')) "\"${safe.replace("\"", "\"\"")}\"" else safe
+    }
+
     fun exportResultsCsv(results: List<JvmScanCandidateResult>): String = buildString {
         appendLine("IP,Port,LatencyMs,JitterMs,LossPct,TlsMs,DownloadKbps,Colo,Grade")
         results.forEach { r ->
-            appendLine("${r.ip},${r.port},${r.latencyMs},${r.jitterMs},${r.lossPct.toInt()},${r.tlsHandshakeMs ?: ""},${r.downloadSpeedKbps},${r.colo},${r.grade}")
+            appendLine("${csvEscape(r.ip)},${r.port},${r.latencyMs},${r.jitterMs},${r.lossPct.toInt()},${r.tlsHandshakeMs ?: ""},${r.downloadSpeedKbps},${csvEscape(r.colo)},${csvEscape(r.grade)}")
         }
     }
 }

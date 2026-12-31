@@ -227,12 +227,12 @@ class PnifoxWidgetActionReceiver : android.content.BroadcastReceiver() {
 
         // Check VPN permission synchronously inside onReceive to preserve Android 12-15 BAL exemption.
         val currentStateSync = controller.tunnelState.value
-        if (currentStateSync !is TunnelState.Connected &&
-            currentStateSync !is TunnelState.Connecting &&
-            controller.prepareVpnPermissionIntent() != null
-        ) {
+        val isTogglingOffSameSection = (currentStateSync is TunnelState.Connected && currentStateSync.section == targetSection) ||
+            (currentStateSync is TunnelState.Connecting && currentStateSync.section == targetSection)
+        if (!isTogglingOffSameSection && controller.prepareVpnPermissionIntent() != null) {
             val launch = Intent(context, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra("section", targetSection.name)
             }
             runCatching { context.startActivity(launch) }
             return

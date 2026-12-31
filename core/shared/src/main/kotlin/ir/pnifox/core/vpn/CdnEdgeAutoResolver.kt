@@ -149,6 +149,7 @@ object CdnEdgeAutoResolver {
         if (cachedClean.isNotEmpty()) {
             val checkSet = cachedWorkingSet.trim().lowercase().ifBlank { cleanSet }
             val matchesRequestedSet = cleanSet.isBlank() ||
+                cleanSet == "auto" ||
                 (checkSet.isNotBlank() && checkSet.contains(cleanSet.removePrefix("psiphon-")))
             if (matchesRequestedSet) {
                 val sniPool = buildSniCandidatesForSet(checkSet, preferredSnis, cachedWorkingSni)
@@ -375,11 +376,11 @@ object CdnEdgeAutoResolver {
         val preferredSnis = sniText
             .split(',', ';', '\n', '\r', '\t', ' ')
             .map { it.trim() }
-            .filter { it.isNotBlank() }
+            .filter { it.isNotBlank() && !it.startsWith("#") }
         val manualTokens = manualIpsText
             .split(',', ';', '\n', '\r', '\t', ' ')
             .map { it.trim() }
-            .filter { it.isNotBlank() }
+            .filter { it.isNotBlank() && !it.startsWith("#") }
 
         val cascadePlans = mutableListOf<ResolvedCdnPlan>()
         if (manualTokens.isNotEmpty()) {
@@ -459,6 +460,7 @@ object CdnEdgeAutoResolver {
         port: Int = 443,
         timeoutMs: Int = 1800,
     ): List<VerifiedCdnEdge> = withContext(Dispatchers.IO) {
+        val safePort = if (port in 1..65535) port else 443
         val clean = ips.map { it.trim() }.filter(::isValidPublicEdgeIpv4).distinct()
         if (clean.isEmpty()) return@withContext emptyList()
         val snis = sniCandidates.map { it.trim() }.filter { it.isNotBlank() }.distinct()
@@ -468,11 +470,11 @@ object CdnEdgeAutoResolver {
             clean.map { ip ->
                     async {
                         sem.withPermit {
-                            val tcpMs = probeTcp443Ms(ip, minOf(1300, timeoutMs), port) ?: return@withPermit null
+                            val tcpMs = probeTcp443Ms(ip, minOf(1300, timeoutMs), safePort) ?: return@withPermit null
                             var best: TlsHttpSanityResult? = null
                             var winSni = ""
                             for (sni in snis.take(3)) {
-                                val res = probeTlsAndHttpSanity(ip, port, sni, timeoutMs)
+                                val res = probeTlsAndHttpSanity(ip, safePort, sni, timeoutMs)
                                 if (res != null && (best == null || (res.httpClean && !best.httpClean))) {
                                     best = res
                                     winSni = sni
@@ -560,12 +562,13 @@ object CdnEdgeAutoResolver {
     }
 
     private fun probeTlsAndHttpSanity(ip: String, port: Int = 443, sni: String, timeoutMs: Int = 1800): TlsHttpSanityResult? = runCatching {
+        val safeSni = MasqueSniScanner.normalizeSni(sni)
         val raw = Socket()
         val ssl = try {
             raw.soTimeout = timeoutMs
             raw.connect(InetSocketAddress(ip, port), minOf(1200, timeoutMs))
             val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
-            factory.createSocket(raw, sni, port, true) as SSLSocket
+            factory.createSocket(raw, safeSni.ifBlank { ip }, port, true) as SSLSocket
         } catch (t: Throwable) {
             runCatching { raw.close() }
             throw t
@@ -573,8 +576,9 @@ object CdnEdgeAutoResolver {
         ssl.use { sock ->
             sock.soTimeout = timeoutMs
             val params = sock.sslParameters
-            if (sni.isNotBlank()) {
-                params.serverNames = listOf(SNIHostName(sni))
+            if (safeSni.isNotBlank()) {
+                params.serverNames = listOf(SNIHostName(safeSni))
+                params.endpointIdentificationAlgorithm = "HTTPS"
             }
             sock.sslParameters = params
             val t0 = System.nanoTime()
@@ -584,7 +588,8 @@ object CdnEdgeAutoResolver {
             // Fast HTTP sanity check inside same TLS session to deprioritize 400/403/503 anti-fronting edges
             val status = runCatching {
                 sock.soTimeout = minOf(1200, timeoutMs)
-                val req = "HEAD / HTTP/1.1\r\nHost: ${sni.ifBlank { ip }}\r\nUser-Agent: Mozilla/5.0\r\nConnection: close\r\n\r\n"
+                val hostHeader = safeSni.ifBlank { ip.replace(Regex("[\r\n\t]"), "") }
+                val req = "HEAD / HTTP/1.1\r\nHost: $hostHeader\r\nUser-Agent: Mozilla/5.0\r\nConnection: close\r\n\r\n"
                 sock.outputStream.write(req.toByteArray(Charsets.US_ASCII))
                 sock.outputStream.flush()
                 val line = sock.inputStream.bufferedReader().readLine() ?: return@runCatching null

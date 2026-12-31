@@ -196,27 +196,15 @@ object ConfigBuilders {
             put("tag", "proxy")
             put("protocol", "vless")
             putJsonObject("settings") {
-                putJsonArray("vnext") {
-                    add(
-                        buildJsonObject {
-                            put("address", targetHost)
-                            put("port", targetPort)
-                            putJsonArray("users") {
-                                add(
-                                    buildJsonObject {
-                                        put("id", profile.secret)
-                                        put("encryption", "none")
-                                        val uriParams = extractRawUriQueryParams(profile.rawUri)
-                                        val explicitFlow = uriParams["flow"]?.trim().orEmpty()
-                                        val net = profile.transport.trim().lowercase()
-                                        if (explicitFlow.isNotEmpty() && (net.isEmpty() || net == "tcp" || net == "raw")) {
-                                            put("flow", explicitFlow)
-                                        }
-                                    },
-                                )
-                            }
-                        },
-                    )
+                put("address", targetHost)
+                put("port", targetPort)
+                put("id", profile.secret)
+                put("encryption", "none")
+                val uriParams = extractRawUriQueryParams(profile.rawUri)
+                val explicitFlow = uriParams["flow"]?.trim().orEmpty()
+                val net = profile.transport.trim().lowercase()
+                if (explicitFlow.isNotEmpty() && (net.isEmpty() || net == "tcp" || net == "raw")) {
+                    put("flow", explicitFlow)
                 }
             }
             put("streamSettings", buildStreamSettings(profile, useFragment))
@@ -691,7 +679,7 @@ object ConfigBuilders {
                     val hostPort = if (r.contains(':') && !r.startsWith("[") && r.indexOf(':') != r.lastIndexOf(':')) "[$r]" else r
                     "https://$hostPort/dns-query"
                 }
-                dnsSettings.mode == DnsTunnelMode.DOT -> "tls://$urlHost"
+                dnsSettings.mode == DnsTunnelMode.DOT || r.endsWith(":853") -> "tls://$urlHost:853"
                 dnsSettings.mode == DnsTunnelMode.PDOQ -> "quic://$urlHost"
                 else -> hostOnly
             }
@@ -746,6 +734,12 @@ object ConfigBuilders {
                     add(
                         buildJsonObject {
                             put("type", "field")
+                            putJsonArray("inboundTag") {
+                                add(JsonPrimitive("socks-in"))
+                                if ((appSettings.allowLan || exposeLocalHttpProxy) && appSettings.httpProxyPort != socksPort) {
+                                    add(JsonPrimitive("http-in"))
+                                }
+                            }
                             put("port", "53")
                             put("outboundTag", "dns-out")
                         },

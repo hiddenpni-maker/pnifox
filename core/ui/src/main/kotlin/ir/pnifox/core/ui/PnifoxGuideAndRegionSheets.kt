@@ -35,7 +35,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.pnifox.core.model.AppLanguage
@@ -85,8 +84,6 @@ fun RegionPickerSheet(
                     text = tr("Select Exit Region", "انتخاب کشور و ریجن اتصال"),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(end = 8.dp),
                 )
                 IconButton(onClick = onDismiss) {
@@ -135,8 +132,6 @@ fun RegionPickerSheet(
                                     text = if (isFa) region.nameFa else region.nameEn,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = when {
@@ -153,8 +148,6 @@ fun RegionPickerSheet(
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     },
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             if (selected) {
@@ -196,8 +189,6 @@ fun PnifoxUserGuideSheet(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f).padding(end = 8.dp),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Rounded.Close, contentDescription = tr("Close", "بستن"))

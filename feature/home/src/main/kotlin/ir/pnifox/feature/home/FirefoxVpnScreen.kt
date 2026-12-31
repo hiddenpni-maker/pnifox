@@ -69,7 +69,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -94,7 +93,6 @@ import ir.pnifox.core.ui.CoreLogsModalSheet
 import ir.pnifox.core.ui.FoxConnectionMascot
 import ir.pnifox.core.ui.FoxEyePrivacyToggle
 import ir.pnifox.core.ui.maskEmailForPrivacy
-import ir.pnifox.core.ui.LiveActivityLogPanel
 import ir.pnifox.core.ui.PnifoxBadgePill
 import ir.pnifox.core.ui.PnifoxCard
 import ir.pnifox.core.ui.PnifoxConnectButton
@@ -454,6 +452,13 @@ class FirefoxVpnViewModel @Inject constructor(
                     }
                 }
             }
+            panelStateFlow.update {
+                it.copy(
+                    isSubmittingSignIn = false,
+                    bannerMessage = "مهلت انتظار برای ورود به حساب موزیلا تمام شد؛ دوباره تلاش کنید.",
+                    bannerIsError = true,
+                )
+            }
         }
     }
 
@@ -712,12 +717,27 @@ class FirefoxVpnViewModel @Inject constructor(
         viewModelScope.launch { preferencesRepo.updateAppSettings(transform) }
     }
 
+    fun updateAppAndReconnect(transform: (AppSettings) -> AppSettings, shouldReconnect: Boolean) {
+        viewModelScope.launch {
+            preferencesRepo.updateAppSettings(transform)
+            if (shouldReconnect) {
+                vpnController.startConnection(ActiveSectionEngine.FIREFOX_VPN)
+            }
+        }
+    }
+
     fun reconnect() {
         viewModelScope.launch { vpnController.startConnection(ActiveSectionEngine.FIREFOX_VPN) }
     }
 
     fun clearLogs() = logRingBuffer.clear()
-    fun exportLogs(): String = logRingBuffer.exportPlainText()
+    fun exportLogs(): String = ir.pnifox.core.vpn.DiagnosticReportBuilder.sanitizeText(logRingBuffer.exportPlainText())
+
+    override fun onCleared() {
+        super.onCleared()
+        signInPollJob?.cancel()
+        panelClient.close()
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -747,6 +767,9 @@ fun FirefoxVpnRoute(
 
     LaunchedEffect(state.signIn?.step) {
         challengeInput = ""
+        if (state.signIn?.step == "done" || state.signIn?.step == "cancelled") {
+            passwordInput = ""
+        }
     }
 
     val vpnPermissionLauncher = rememberLauncherForActivityResult(
@@ -767,7 +790,7 @@ fun FirefoxVpnRoute(
         if (!isConnected) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             while (true) {
-                kotlinx.coroutines.delay(25_000L)
+                kotlinx.coroutines.delay(60_000L)
                 viewModel.refreshStatusAndQuota()
             }
         }
@@ -804,53 +827,59 @@ fun FirefoxVpnRoute(
         ) {
             // 1. Header
             item {
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = tr("Firefox VPN (Mozilla)", "فایرفاکس VPN (موزیلا)"),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            PnifoxBadgePill(text = "50GB / Fastly")
-                        }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
                         Text(
-                            text = tr("In-App Mozilla Login • Countries • HTTP/2 & HTTP/3", "ورود، انتخاب کشور و تنظیمات یکپارچه در pnifox"),
+                            text = tr("Firefox VPN (Mozilla)", "فایرفاکس VPN (موزیلا)"),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        PnifoxBadgePill(text = "50GB / Fastly")
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = tr("In-App Mozilla Login • Countries • H2 & H3", "ورود، انتخاب کشور و تنظیمات یکپارچه در pnifox"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
-                        modifier = Modifier.clickable { showGuideDialog = true },
-                    ) {
-                        Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Info, null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.width(4.dp))
-                            Text(tr("Guide", "توضیحات"), style = MaterialTheme.typography.labelSmall)
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
+                            modifier = Modifier.clickable { showGuideDialog = true },
+                        ) {
+                            Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.Info, null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(4.dp))
+                                Text(tr("Guide", "توضیحات"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
+                            }
                         }
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
-                        modifier = Modifier.clickable { showRulesetsSheet = true },
-                    ) {
-                        Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Shield, null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.width(4.dp))
-                            Text(tr("Rules", "قوانین"), style = MaterialTheme.typography.labelSmall)
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
+                            modifier = Modifier.clickable { showRulesetsSheet = true },
+                        ) {
+                            Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.Shield, null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(4.dp))
+                                Text(tr("Rules", "قوانین"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
+                            }
                         }
                     }
                 }
@@ -1010,8 +1039,6 @@ fun FirefoxVpnRoute(
                                 text = tr("Mozilla Accounts", "حساب‌های فایرفاکس (موزیلا)"),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1048,8 +1075,6 @@ fun FirefoxVpnRoute(
                                                     text = maskEmailForPrivacy(acc.email.ifBlank { acc.id }, revealed = revealAccountEmails),
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
                                                 )
                                                 Text(
                                                     text = FirefoxPanelClient.formatQuotaFa(acc),
@@ -1251,7 +1276,7 @@ fun FirefoxVpnRoute(
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(tr("Signed up with Google? Set Password in Browser", "حساب گوگل دارید؟ تنظیم رمز عبور در مرورگر"), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(tr("Signed up with Google? Set Password in Browser", "حساب گوگل دارید؟ تنظیم رمز عبور در مرورگر"))
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(
@@ -1302,8 +1327,6 @@ fun FirefoxVpnRoute(
                                 text = tr("Countries & Servers", "کشورها و سرورها"),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         OutlinedButton(
@@ -1315,11 +1338,11 @@ fun FirefoxVpnRoute(
                             if (state.isPingingLocations) {
                                 CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                                 Spacer(Modifier.width(6.dp))
-                                Text(tr("Testing...", "در حال تست..."), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
+                                Text(tr("Testing...", "در حال تست..."), style = MaterialTheme.typography.labelSmall)
                             } else {
                                 Icon(Icons.Rounded.Speed, null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text(tr("Test Ping", "تست پینگ"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
+                                Text(tr("Test Ping", "تست پینگ"), style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
@@ -1413,8 +1436,6 @@ fun FirefoxVpnRoute(
                                                 text = loc.name.ifBlank { loc.code },
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
                                             )
                                             val sub = listOf(loc.city, loc.code).filter { it.isNotBlank() }.joinToString(" • ")
                                             if (sub.isNotBlank()) {
@@ -1578,13 +1599,19 @@ fun FirefoxVpnRoute(
                                     DropdownOption("openrung", tr("Chain via OpenRung", "زنجیره با OpenRung"), tr("Tunnel through OpenRung relay", "عبور از پل OpenRung")),
                                 ),
                                 onSelect = { modeId ->
-                                    viewModel.updateApp {
-                                        it.copy(
-                                            firefoxBridgeMode = modeId,
-                                            firefoxIrancellBridgeEnabled = (modeId == "warp"),
-                                        )
+                                    val permIntent = if (isConnected) viewModel.prepareVpnIntent() else null
+                                    viewModel.updateAppAndReconnect(
+                                        transform = {
+                                            it.copy(
+                                                firefoxBridgeMode = modeId,
+                                                firefoxIrancellBridgeEnabled = (modeId == "warp"),
+                                            )
+                                        },
+                                        shouldReconnect = isConnected && permIntent == null,
+                                    )
+                                    if (permIntent != null) {
+                                        vpnPermissionLauncher.launch(permIntent)
                                     }
-                                    if (isConnected) viewModel.reconnect()
                                 },
                             )
                             if (ffBridgeMode != "direct") {
@@ -1646,15 +1673,19 @@ fun FirefoxVpnRoute(
                     )
 
                     Spacer(Modifier.height(8.dp))
+                    val trimmedEdge = edgeIpInput.trim()
+                    val edgeValid = trimmedEdge.isEmpty() ||
+                        trimmedEdge.matches(Regex("""^(\d{1,3}\.){3}\d{1,3}(/\d{1,2})?$""")) ||
+                        trimmedEdge.contains(':')
                     Button(
-                        enabled = !state.isSavingSettings,
+                        enabled = !state.isSavingSettings && edgeValid,
                         onClick = {
                             viewModel.updateRelaySettings(
-                                apiRelay = "",
-                                apiRelayEnabled = false,
-                                sharedRelayEnabled = false,
-                                apiRelayEch = "off",
-                                edge = edgeIpInput,
+                                apiRelay = state.coreSettings.apiRelay,
+                                apiRelayEnabled = state.coreSettings.apiRelayEnabled,
+                                sharedRelayEnabled = state.coreSettings.sharedRelayEnabled,
+                                apiRelayEch = state.coreSettings.apiRelayEch,
+                                edge = trimmedEdge,
                             )
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -1721,17 +1752,7 @@ fun FirefoxVpnRoute(
             }
 
             // 7. Live Activity Log Panel
-            item {
-                LiveActivityLogPanel(
-                    tunnelState = state.tunnelState,
-                    section = ActiveSectionEngine.FIREFOX_VPN,
-                    logs = state.logs,
-                    onCopy = { clipboard.setText(AnnotatedString(viewModel.exportLogs())) },
-                    onExpandAll = { showLogsSheet = true },
-                    cardPadding = metrics.cardPadding,
-                )
-            }
-        }
+}
     }
 
     if (showGuideDialog) {

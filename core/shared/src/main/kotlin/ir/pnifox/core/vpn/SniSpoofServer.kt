@@ -38,9 +38,15 @@ class SniSpoofServer {
         socketProtector: ((Socket) -> Unit)? = null,
     ) {
         stop()
-        val exec = Executors.newCachedThreadPool { r ->
-            Thread(r, "pnifox-sni-spoof").apply { isDaemon = true }
-        }
+        val exec = java.util.concurrent.ThreadPoolExecutor(
+            4,
+            128,
+            30L,
+            java.util.concurrent.TimeUnit.SECONDS,
+            java.util.concurrent.SynchronousQueue(),
+            { r -> Thread(r, "pnifox-sni-spoof").apply { isDaemon = true } },
+            java.util.concurrent.ThreadPoolExecutor.AbortPolicy(),
+        ).apply { allowCoreThreadTimeOut(true) }
         pool = exec
         val ss = ServerSocket()
         ss.reuseAddress = true
@@ -51,8 +57,12 @@ class SniSpoofServer {
         exec.execute {
             while (running.get() && !ss.isClosed) {
                 val client = runCatching { ss.accept() }.getOrNull() ?: break
-                exec.execute {
-                    handleConnection(client, targetHost, targetPort, fakeSni, method, fragLen, fragDelayMs, socketProtector)
+                try {
+                    exec.execute {
+                        handleConnection(client, targetHost, targetPort, fakeSni, method, fragLen, fragDelayMs, socketProtector)
+                    }
+                } catch (_: java.util.concurrent.RejectedExecutionException) {
+                    runCatching { client.close() }
                 }
             }
         }

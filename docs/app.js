@@ -1,6 +1,6 @@
 (() => {
   const REPO = "hiddenpni-maker/pnifox";
-  const FALLBACK_TAG = "v2.9.27";
+  const FALLBACK_TAG = "v3.3.4";
 
   // 1. Living animated cyber-network constellation canvas
   function initNetworkCanvas() {
@@ -296,23 +296,39 @@
       const tag = data.tag_name || FALLBACK_TAG;
       document.querySelectorAll("[data-latest-version]").forEach((el) => { el.textContent = tag; });
       const assets = Array.isArray(data.assets) ? data.assets : [];
-      const byName = Object.fromEntries(assets.map((a) => [a.name, a]));
+      const findAsset = (key) => {
+        const exact = assets.find((a) => a.name === key);
+        if (exact) return exact;
+        const suffix = key.replace(/^pnifox-(?:v[0-9.]+-)?/, "");
+        const bySuffix = assets.find((a) => a.name.endsWith(suffix));
+        if (bySuffix) return bySuffix;
+        if (key.includes("windows") && key.endsWith(".exe")) return assets.find((a) => a.name.endsWith(".exe"));
+        if (key.includes("windows") && key.endsWith(".zip")) return assets.find((a) => a.name.includes("windows") && a.name.endsWith(".zip"));
+        if (key.includes("linux") && key.endsWith(".deb")) return assets.find((a) => a.name.endsWith(".deb"));
+        if (key.includes("linux") && key.endsWith(".tar.gz")) return assets.find((a) => a.name.includes("linux") && a.name.endsWith(".tar.gz"));
+        return null;
+      };
 
       document.querySelectorAll("[data-asset]").forEach((el) => {
-        const assetName = el.getAttribute("data-asset");
-        const matched = byName[assetName];
+        const assetKey = el.getAttribute("data-asset");
+        const matched = findAsset(assetKey);
         if (matched && matched.browser_download_url) {
           el.href = matched.browser_download_url;
-          const sizeEl = document.querySelector(`[data-asset-size="${assetName}"]`);
+          const sizeEl = document.querySelector(`[data-asset-size="${assetKey}"]`);
           if (sizeEl) sizeEl.textContent = formatMB(matched.size);
+          const nameEl = document.querySelector(`[data-asset-name="${assetKey}"]`);
+          if (nameEl) nameEl.textContent = matched.name;
         } else {
-          el.href = baseDl(tag, assetName);
+          const fallbackFile = assetKey.startsWith("SHA256") ? assetKey : assetKey.replace(/^pnifox-(?:v[0-9.]+-)?/, `pnifox-${tag}-`);
+          el.href = baseDl(tag, fallbackFile);
         }
       });
 
+      const linuxDeb = findAsset("pnifox-linux-x64.deb");
+      const debFile = (linuxDeb && linuxDeb.name) ? linuxDeb.name : `pnifox-${tag}-linux-x64.deb`;
       const linuxCmd = document.getElementById("linux-install-cmd");
       if (linuxCmd) {
-        const cmdText = `curl -fL "https://github.com/${REPO}/releases/download/${tag}/pnifox-linux-x64.deb" -o pnifox-linux-x64.deb\nsudo apt update && sudo apt install -y ./pnifox-linux-x64.deb`;
+        const cmdText = `curl -fL "https://github.com/${REPO}/releases/download/${tag}/${debFile}" -o ${debFile}\nsudo apt update && sudo apt install -y ./${debFile}`;
         linuxCmd.textContent = cmdText;
         const copyBtn = document.getElementById("linux-install-copy");
         if (copyBtn) copyBtn.setAttribute("data-copy", cmdText);
@@ -320,7 +336,9 @@
     } catch (_) {
       document.querySelectorAll("[data-latest-version]").forEach((el) => { el.textContent = FALLBACK_TAG; });
       document.querySelectorAll("[data-asset]").forEach((el) => {
-        el.href = baseDl(FALLBACK_TAG, el.getAttribute("data-asset"));
+        const key = el.getAttribute("data-asset");
+        const fallbackFile = key.startsWith("SHA256") ? key : key.replace(/^pnifox-(?:v[0-9.]+-)?/, `pnifox-${FALLBACK_TAG}-`);
+        el.href = baseDl(FALLBACK_TAG, fallbackFile);
       });
     }
   }

@@ -1,6 +1,5 @@
 package ir.pnifox.feature.settings
 
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -88,20 +87,21 @@ fun AdvancedAetherSection(
             ) {
                 Text(
                     if (isFetchingKeys) tr("Registering...", "در حال ثبت...") else tr("API Key Fallback", "دریافت کلید از API"),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             OutlinedButton(
                 onClick = { onFetchWarpKeys("MASQUE") },
                 enabled = !isFetchingKeys,
             ) {
-                Text("MASQUE", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("MASQUE")
             }
         }
         OutlinedTextField(
             value = aether.warpApiPrimaryHost,
-            onValueChange = { v -> onUpdateAether { it.copy(warpApiPrimaryHost = v) } },
+            onValueChange = { v ->
+                val clean = v.replace(Regex("[\\r\\n\\t ]+"), "").take(253)
+                onUpdateAether { it.copy(warpApiPrimaryHost = clean) }
+            },
             label = { Text(tr("Primary Host (Fallback: ${aether.warpApiFallbackHost})", "میزبان اصلی (جایگزین: ${aether.warpApiFallbackHost})")) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
@@ -211,7 +211,10 @@ fun AdvancedAetherSection(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = aether.echDns,
-                    onValueChange = { v -> onUpdateAether { it.copy(echDns = v) } },
+                    onValueChange = { v ->
+                        val clean = v.replace(Regex("[\\r\\n\\t ]+"), "").take(253)
+                        onUpdateAether { it.copy(echDns = clean) }
+                    },
                     label = { Text(tr("ECH DNS", "DNS برای ECH")) },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
@@ -219,7 +222,10 @@ fun AdvancedAetherSection(
                 )
                 OutlinedTextField(
                     value = aether.echDomain,
-                    onValueChange = { v -> onUpdateAether { it.copy(echDomain = v) } },
+                    onValueChange = { v ->
+                        val clean = v.replace(Regex("[\\r\\n\\t ]+"), "").take(253)
+                        onUpdateAether { it.copy(echDomain = clean) }
+                    },
                     label = { Text(tr("ECH domain", "دامنه ECH")) },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
@@ -337,11 +343,11 @@ fun AdvancedAetherSection(
             onCheckedChange = { c -> onUpdateAether { it.copy(psiphonUseBundledServersDat = c) } },
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onClearPsiphonData) { Text(tr("Clear Psiphon Data", "پاک کردن دیتای سایفون"), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            OutlinedButton(onClick = onClearPsiphonData) { Text(tr("Clear Psiphon Data", "پاک کردن دیتای سایفون")) }
             FilterChip(
                 selected = aether.torEnabled,
                 onClick = { onUpdateAether { it.copy(torEnabled = !it.torEnabled) } },
-                label = { Text(tr("Tor Exit", "خروجی تور (Tor)"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                label = { Text(tr("Tor Exit", "خروجی تور (Tor)")) },
             )
         }
 

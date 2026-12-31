@@ -3,12 +3,19 @@ package ir.pnifox.core.vpn
 import ir.pnifox.core.model.DnsTunnelMode
 import ir.pnifox.core.model.DnsTunnelSettings
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.InputStream
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.security.KeyStore
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
 import javax.net.ssl.SNIHostName
+import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
 
 object RealDelaySocketProber {
 
@@ -155,6 +162,7 @@ object RealDelaySocketProber {
         fastSingleTarget: Boolean = false,
         shouldAbort: () -> Boolean = { false },
         onSocketOpened: ((Socket) -> Unit)? = null,
+        extraCaCertFile: File? = null,
     ): Int? {
         val targets = if (fastSingleTarget) {
             listOf(Triple(targetHost, targetPort, path))
@@ -167,7 +175,7 @@ object RealDelaySocketProber {
         }
         for ((h, p, reqPath) in targets) {
             if (shouldAbort() || Thread.currentThread().isInterrupted) return null
-            val ms = probeSingleHttp204ViaSocks5(socksHost, socksPort, h, p, reqPath, timeoutMs, onSocketOpened)
+            val ms = probeSingleHttp204ViaSocks5(socksHost, socksPort, h, p, reqPath, timeoutMs, onSocketOpened, extraCaCertFile)
             if (ms != null) return ms
         }
         return null
@@ -254,13 +262,17 @@ object RealDelaySocketProber {
                     val httpReq = "GET /cdn-cgi/trace HTTP/1.1\r\nHost: $httpHost\r\nConnection: close\r\n\r\n"
                     tls.outputStream.write(httpReq.toByteArray(Charsets.US_ASCII))
                     tls.outputStream.flush()
-                    val body = tls.inputStream.bufferedReader().readText()
-                    body.lineSequence().forEach { line ->
+                    val reader = tls.inputStream.bufferedReader()
+                    var linesRead = 0
+                    while (linesRead < 64) {
+                        val line = reader.readLine() ?: break
+                        linesRead++
                         when {
                             line.startsWith("ip=") -> ip = line.removePrefix("ip=").trim()
                             line.startsWith("loc=") -> loc = line.removePrefix("loc=").trim()
                             line.startsWith("colo=") -> colo = line.removePrefix("colo=").trim()
                         }
+                        if (ip.isNotBlank() && loc.isNotBlank() && colo.isNotBlank()) break
                     }
                 }
                 check(ip.isNotBlank())
@@ -302,13 +314,17 @@ object RealDelaySocketProber {
                     val httpReq = "GET /cdn-cgi/trace HTTP/1.1\r\nHost: $httpHost\r\nConnection: close\r\n\r\n"
                     tls.outputStream.write(httpReq.toByteArray(Charsets.US_ASCII))
                     tls.outputStream.flush()
-                    val body = tls.inputStream.bufferedReader().readText()
-                    body.lineSequence().forEach { line ->
+                    val reader = tls.inputStream.bufferedReader()
+                    var linesRead = 0
+                    while (linesRead < 64) {
+                        val line = reader.readLine() ?: break
+                        linesRead++
                         when {
                             line.startsWith("ip=") -> ip = line.removePrefix("ip=").trim()
                             line.startsWith("loc=") -> loc = line.removePrefix("loc=").trim()
                             line.startsWith("colo=") -> colo = line.removePrefix("colo=").trim()
                         }
+                        if (ip.isNotBlank() && loc.isNotBlank() && colo.isNotBlank()) break
                     }
                 }
                 check(ip.isNotBlank())
@@ -333,6 +349,7 @@ object RealDelaySocketProber {
         timeoutMs: Int = 4500,
         method: String = "GET",
         onSocketOpened: ((Socket) -> Unit)? = null,
+        extraCaCertFile: File? = null,
     ): SocksHttpsProbeOutcome = runCatching {
         if (targetPort !in setOf(80, 443, 8080, 8443)) {
             val tConnectStart = System.nanoTime()
@@ -355,7 +372,7 @@ object RealDelaySocketProber {
             }
         }
         val ssl = try {
-            val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+            val factory = buildSslSocketFactoryWithExtraCa(extraCaCertFile)
             factory.createSocket(rawSocket, targetHost, targetPort, true) as SSLSocket
         } catch (t: Throwable) {
             runCatching { rawSocket.close() }
@@ -392,6 +409,7 @@ object RealDelaySocketProber {
         path: String,
         timeoutMs: Int,
         onSocketOpened: ((Socket) -> Unit)? = null,
+        extraCaCertFile: File? = null,
     ): Int? {
         val res = probeHttpsViaSocks5(
             socksHost = socksHost,
@@ -402,9 +420,53 @@ object RealDelaySocketProber {
             timeoutMs = timeoutMs,
             method = "GET",
             onSocketOpened = onSocketOpened,
+            extraCaCertFile = extraCaCertFile,
         )
         val status = res.httpStatus ?: return null
         return if (status in 200..299) res.rttMs else null
+    }
+
+    private fun buildSslSocketFactoryWithExtraCa(extraCaCertFile: File?): SSLSocketFactory {
+        if (extraCaCertFile == null || !extraCaCertFile.isFile || extraCaCertFile.length() <= 0L) {
+            return SSLSocketFactory.getDefault() as SSLSocketFactory
+        }
+        return runCatching {
+            val sysTmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply {
+                init(null as KeyStore?)
+            }
+            val sysTm = sysTmf.trustManagers.filterIsInstance<X509TrustManager>().first()
+
+            val extraKs = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null, null) }
+            val cf = CertificateFactory.getInstance("X.509")
+            extraCaCertFile.inputStream().buffered().use { input ->
+                val certs = cf.generateCertificates(input)
+                certs.forEachIndexed { idx, cert ->
+                    extraKs.setCertificateEntry("extra_ca_$idx", cert)
+                }
+            }
+            val extraTmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply {
+                init(extraKs)
+            }
+            val extraTm = extraTmf.trustManagers.filterIsInstance<X509TrustManager>().first()
+
+            val combinedTm = object : X509TrustManager {
+                override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+                    sysTm.checkClientTrusted(chain, authType)
+                }
+                override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+                    try {
+                        sysTm.checkServerTrusted(chain, authType)
+                    } catch (_: Throwable) {
+                        extraTm.checkServerTrusted(chain, authType)
+                    }
+                }
+                override fun getAcceptedIssuers(): Array<X509Certificate> =
+                    sysTm.acceptedIssuers + extraTm.acceptedIssuers
+            }
+            val ctx = SSLContext.getInstance("TLS")
+            ctx.init(null, arrayOf(combinedTm), null)
+            ctx.socketFactory
+        }.getOrElse { SSLSocketFactory.getDefault() as SSLSocketFactory }
     }
 
     fun measureDnsResolverLatencyMs(dns: DnsTunnelSettings, timeoutMs: Int = 3500): Int? = runCatching {
@@ -414,7 +476,7 @@ object RealDelaySocketProber {
             val res = DnsWireCodec.probeDohWire(dohUrl = url, domain = "google.com", timeoutMs = timeoutMs)
             return@runCatching if (res.isCleanResolved) res.latencyMs else null
         }
-        val isTls = raw.startsWith("tls://", ignoreCase = true) || dns.mode == DnsTunnelMode.DOT
+        val isTls = raw.startsWith("tls://", ignoreCase = true) || raw.endsWith(":853") || dns.mode == DnsTunnelMode.DOT
         val isQuic = raw.startsWith("quic://", ignoreCase = true)
         val cleaned = raw.removePrefix("quic://").removePrefix("tls://").substringBefore('/')
         val host = cleaned.substringBefore(':')

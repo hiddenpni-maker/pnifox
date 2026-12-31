@@ -464,13 +464,13 @@ data class AppSettings(
     }
 
     fun effectiveProtonProtocol(): String = when (protonTransportMode.trim().lowercase()) {
-        "warp-wg", "warp", "wg-openrung", "wg-direct", "wireguard" -> "wg"
+        "warp-wg", "warp", "wg-openrung", "wg-direct", "wireguard", "direct" -> "wg"
         else -> "stealth"
     }
 
     fun effectiveProtonChain(): String = when (protonTransportMode.trim().lowercase()) {
         "warp-wg", "warp", "stealth-warp" -> "warp"
-        "stealth", "wg-direct", "wireguard" -> "direct"
+        "stealth", "wg-direct", "wireguard", "direct" -> "direct"
         else -> "openrung"
     }
 
@@ -495,7 +495,7 @@ data class AppSettings(
         fun normalizeProtonTransportMode(mode: String): String = when (mode.trim().lowercase()) {
             "warp-wg", "warp" -> "warp-wg"
             "wg-openrung" -> "wg-openrung"
-            "wg-direct", "wireguard" -> "wg-direct"
+            "wg-direct", "wireguard", "direct" -> "wg-direct"
             "stealth-warp" -> "stealth-warp"
             "stealth" -> "stealth"
             else -> "stealth-openrung"

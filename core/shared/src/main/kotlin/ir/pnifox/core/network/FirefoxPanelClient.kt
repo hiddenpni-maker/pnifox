@@ -1,7 +1,10 @@
 package ir.pnifox.core.network
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -88,8 +91,13 @@ data class FirefoxSignInState(
 
     val isBotBlocked: Boolean
         get() = errorCode == "blocked" || errorCode == "token_blocked" ||
-            error.contains("406", ignoreCase = true) ||
-            error.contains("bot", ignoreCase = true)
+            BOT_406_REGEX.containsMatchIn(error) ||
+            BOT_WORD_REGEX.containsMatchIn(error)
+
+    companion object {
+        private val BOT_406_REGEX = Regex("""\b406\b""")
+        private val BOT_WORD_REGEX = Regex("""\bbot\b""", RegexOption.IGNORE_CASE)
+    }
 }
 
 data class FirefoxCoreSettings(
@@ -118,25 +126,44 @@ class FirefoxPanelClient(
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
+    private val settingsMutex = Mutex()
+
     private val fastClient = OkHttpClient.Builder()
         .connectTimeout(4, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(10, TimeUnit.SECONDS)
+        .callTimeout(22, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
 
     private val pingClient = fastClient.newBuilder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(130, TimeUnit.SECONDS)
         .writeTimeout(10, TimeUnit.SECONDS)
+        .callTimeout(145, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
 
     fun close() {
+        runCatching { fastClient.dispatcher.cancelAll() }
         runCatching { fastClient.dispatcher.executorService.shutdown() }
         runCatching { fastClient.connectionPool.evictAll() }
+        runCatching { pingClient.dispatcher.cancelAll() }
+        runCatching { pingClient.dispatcher.executorService.shutdown() }
+        runCatching { pingClient.connectionPool.evictAll() }
     }
 
     private fun encodePathSeg(raw: String): String =
-        java.net.URLEncoder.encode(raw, "UTF-8").replace("+", "%20")
+        java.net.URLEncoder.encode(raw, "UTF-8")
+            .replace("+", "%20")
+            .replace("%7E", "~")
+
+    private fun isLoopbackUrl(url: String): Boolean {
+        val host = url.toHttpUrlOrNull()?.host?.lowercase() ?: return false
+        return host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]"
+    }
 
     private fun localToken(): String? {
         val dir = dataDirProvider() ?: return null
@@ -144,9 +171,20 @@ class FirefoxPanelClient(
         return runCatching { if (f.exists()) f.readText().trim().ifBlank { null } else null }.getOrNull()
     }
 
-    private fun Request.Builder.withLocalAuth(): Request.Builder {
-        localToken()?.let { header("X-Local-Token", it) }
+    private fun Request.Builder.withLocalAuth(targetUrl: String): Request.Builder {
+        if (isLoopbackUrl(targetUrl)) {
+            localToken()?.let { header("X-Local-Token", it) }
+        }
         return this
+    }
+
+    private fun readBoundedBody(body: okhttp3.ResponseBody?, maxBytes: Long = 4L * 1024L * 1024L): String {
+        if (body == null) return ""
+        val src = body.source()
+        src.request(maxBytes + 1L)
+        val buf = src.buffer
+        val toRead = minOf(buf.size, maxBytes)
+        return buf.clone().readUtf8(toRead)
     }
 
     private suspend fun executeJson(
@@ -156,30 +194,36 @@ class FirefoxPanelClient(
         longTimeout: Boolean = false,
     ): Result<JsonObject> = withContext(Dispatchers.IO) {
         runCatching {
+            val fullUrl = "$baseUrl$path"
+            require(isLoopbackUrl(fullUrl)) { "Refusing non-loopback Firefox panel URL" }
             val reqBuilder = Request.Builder()
-                .url("$baseUrl$path")
-                .withLocalAuth()
+                .url(fullUrl)
+                .withLocalAuth(fullUrl)
             when (method) {
                 "GET" -> reqBuilder.get()
                 "POST" -> reqBuilder.post((body ?: "{}").toRequestBody(jsonMedia))
                 "PUT" -> reqBuilder.put((body ?: "{}").toRequestBody(jsonMedia))
                 "DELETE" -> {
-                    reqBuilder.header("Content-Type", "application/json")
                     if (body != null) reqBuilder.delete(body.toRequestBody(jsonMedia))
-                    else reqBuilder.delete("{}".toRequestBody(jsonMedia))
+                    else reqBuilder.delete()
                 }
             }
             val client = if (longTimeout) pingClient else fastClient
             client.newCall(reqBuilder.build()).execute().use { resp ->
-                val text = resp.body?.string().orEmpty()
-                val parsed = runCatching {
-                    if (text.isBlank()) JsonObject(emptyMap()) else json.parseToJsonElement(text).jsonObject
-                }.getOrDefault(JsonObject(emptyMap()))
+                val text = readBoundedBody(resp.body)
                 if (!resp.isSuccessful) {
-                    val errMsg = parsed.str("error").ifBlank { "HTTP ${resp.code}" }
+                    val parsedErr = runCatching {
+                        if (text.isBlank()) JsonObject(emptyMap()) else json.parseToJsonElement(text).jsonObject
+                    }.getOrDefault(JsonObject(emptyMap()))
+                    val errMsg = parsedErr.str("error").ifBlank { "HTTP ${resp.code}" }
                     error(errMsg)
                 }
-                parsed
+                if (text.isBlank()) {
+                    JsonObject(emptyMap())
+                } else {
+                    runCatching { json.parseToJsonElement(text).jsonObject }
+                        .getOrElse { error("Invalid JSON response from Firefox panel (HTTP ${resp.code})") }
+                }
             }
         }
     }
@@ -219,9 +263,9 @@ class FirefoxPanelClient(
                 status = obj.str("status"),
                 reason = obj.str("reason"),
                 unlimited = usage?.bool("unlimited", false) ?: false,
-                limitBytes = usage?.lng("limit_bytes") ?: 0L,
-                remainingBytes = usage?.lng("remaining_bytes") ?: 0L,
-                usedPercent = obj.dbl("used_percent"),
+                limitBytes = (usage?.lng("limit_bytes") ?: 0L).coerceAtLeast(0L),
+                remainingBytes = (usage?.lng("remaining_bytes") ?: 0L).coerceAtLeast(0L),
+                usedPercent = obj.dbl("used_percent").coerceIn(0.0, 100.0),
                 hasPassword = obj.bool("has_password", false),
             )
         }
@@ -285,7 +329,27 @@ class FirefoxPanelClient(
             put("stream", false)
         }.toString()
         return executeJson("POST", "/locations/ping", payload, longTimeout = true).fold(
-            onSuccess = { getLocations() },
+            onSuccess = { root ->
+                val arr = root.arr("locations")
+                if (arr != null && arr.isNotEmpty()) {
+                    Result.success(
+                        arr.mapNotNull { el ->
+                            val obj = el as? JsonObject ?: return@mapNotNull null
+                            FirefoxLocationInfo(
+                                code = obj.str("code").uppercase(),
+                                name = obj.str("name"),
+                                city = obj.str("city"),
+                                server = obj.str("server"),
+                                recommended = obj.bool("recommended", false),
+                                pingMs = obj.lng("ping_ms"),
+                                pingError = obj.str("ping_error"),
+                            )
+                        },
+                    )
+                } else {
+                    getLocations()
+                }
+            },
             onFailure = { Result.failure(it) },
         )
     }
@@ -322,9 +386,9 @@ class FirefoxPanelClient(
         sharedRelayEnabled: Boolean? = null,
         apiRelayEch: String? = null,
         edge: String? = null,
-    ): Result<Unit> {
-        val current = executeJson("GET", "/settings").getOrElse { return Result.failure(it) }
-        val cfg = current.obj("config") ?: return Result.failure(IllegalStateException("Missing config in /api/settings"))
+    ): Result<Unit> = settingsMutex.withLock {
+        val current = executeJson("GET", "/settings").getOrElse { return@withLock Result.failure(it) }
+        val cfg = current.obj("config") ?: return@withLock Result.failure(IllegalStateException("Missing config in /api/settings"))
         val oldProxy = cfg.obj("proxy") ?: JsonObject(emptyMap())
         val oldNet = cfg.obj("network") ?: JsonObject(emptyMap())
 
@@ -351,7 +415,7 @@ class FirefoxPanelClient(
             },
         )
         val payload = buildJsonObject { put("config", newCfg) }.toString()
-        return executeJson("PUT", "/settings", payload).map { }
+        executeJson("PUT", "/settings", payload).map { }
     }
 
 
@@ -393,108 +457,145 @@ class FirefoxPanelClient(
          * to wire the built-in Aether/WARP upstream SOCKS5 bridge (`network.upstream_proxy*`) and
          * resilient DNS servers (eliminating Android `[::1]:53` fallback failures on Irancell).
          */
+        private fun isValidIpv4Literal(raw: String): Boolean {
+            val parts = raw.split('.')
+            if (parts.size != 4) return false
+            return parts.all { part ->
+                val v = part.toIntOrNull()
+                v != null && v in 0..255 && part.length <= 3
+            }
+        }
+
+        private fun isValidIpv6Literal(raw: String): Boolean {
+            val stripped = raw.removePrefix("[").removeSuffix("]")
+            if (!stripped.contains(':') || stripped.any { !it.isDigit() && it !in 'a'..'f' && it !in 'A'..'F' && it != ':' && it != '.' }) {
+                return false
+            }
+            return runCatching { java.net.InetAddress.getByName(stripped) is java.net.Inet6Address }.getOrDefault(false)
+        }
+
+        private fun setOwnerOnlyPermissions(file: File) {
+            runCatching {
+                file.setReadable(false, false)
+                file.setWritable(false, false)
+                file.setExecutable(false, false)
+                file.setReadable(true, true)
+                file.setWritable(true, true)
+            }
+        }
+
         fun patchConfigJson(
             dataDir: File,
             enableBridge: Boolean,
             bridgeSocksAddr: String = "127.0.0.1:10815",
             ensureResilientDns: Boolean = true,
             preferredDns: String? = null,
-        ) {
-            runCatching {
-                dataDir.mkdirs()
-                val cfgFile = File(dataDir, "config.json")
-                val existing: JsonObject = if (cfgFile.exists() && cfgFile.length() > 2L) {
-                    runCatching { configJson.parseToJsonElement(cfgFile.readText(Charsets.UTF_8)).jsonObject }
-                        .getOrDefault(JsonObject(emptyMap()))
-                } else {
-                    JsonObject(emptyMap())
-                }
-                val oldNet = existing.obj("network") ?: JsonObject(emptyMap())
-                val newNet = JsonObject(
-                    oldNet.toMutableMap().apply {
-                        put("upstream_proxy_enabled", JsonPrimitive(enableBridge))
-                        put("upstream_proxy", JsonPrimitive(if (enableBridge) bridgeSocksAddr else ""))
-                    },
-                )
-                val oldProxy = existing.obj("proxy") ?: JsonObject(emptyMap())
-                val curCountry = oldProxy.str("country")
-                val newProxy = if (curCountry.isBlank()) {
-                    JsonObject(oldProxy.toMutableMap().apply { put("country", JsonPrimitive("fastest")) })
-                } else {
-                    oldProxy
-                }
-                val mergedMap = existing.toMutableMap().apply {
-                    put("proxy", newProxy)
-                    put("network", newNet)
-                }
-                val normalizedPreferred = preferredDns?.trim()?.takeIf { it.isNotBlank() }?.let { raw ->
-                    when {
-                        raw.contains("://") -> raw
-                        raw.matches(Regex("""^\d{1,3}(\.\d{1,3}){3}$""")) -> "$raw:53"
-                        raw.contains(':') && !raw.startsWith('[') && raw.count { it == ':' } > 1 -> "[$raw]:53"
-                        else -> raw
-                    }
-                }
-                if (ensureResilientDns || normalizedPreferred != null) {
-                    val oldDns = existing.obj("dns") ?: JsonObject(emptyMap())
-                    val curServers = oldDns.arr("servers")
-                        ?.mapNotNull { (it as? JsonPrimitive)?.content }
-                        ?.filter { it.isNotBlank() }
-                        .orEmpty()
-                    val desired = listOf(
-                        "https://1.1.1.1/dns-query",
-                        "https://8.8.8.8/dns-query",
-                        "https://9.9.9.9/dns-query",
-                        "https://dns.adguard-dns.com/dns-query",
-                        "178.22.122.100:53",
-                        "185.51.200.2:53",
-                        "1.1.1.1:53",
-                        "8.8.8.8:53",
-                    )
-                    if (normalizedPreferred != null || curServers.isEmpty() || curServers.size <= 3) {
-                        val combined = buildList {
-                            if (normalizedPreferred != null) add(normalizedPreferred)
-                            addAll(curServers)
-                            if (ensureResilientDns && (curServers.isEmpty() || curServers.size <= 3)) {
-                                addAll(desired)
-                            }
-                        }.distinct()
-                        val newDns = JsonObject(
-                            oldDns.toMutableMap().apply {
-                                put("servers", JsonArray(combined.map { JsonPrimitive(it) }))
-                                put("fallback_to_system", JsonPrimitive(true))
-                            },
-                        )
-                        mergedMap["dns"] = newDns
-                    }
-                }
-                val serialized = configJson.encodeToString(JsonObject.serializer(), JsonObject(mergedMap))
-                val tmpFile = File.createTempFile("config-", ".tmp", dataDir)
-                try {
-                    tmpFile.writeText(serialized, Charsets.UTF_8)
-                    if (!tmpFile.renameTo(cfgFile)) {
-                        if (cfgFile.exists()) cfgFile.delete()
-                        if (!tmpFile.renameTo(cfgFile)) {
-                            tmpFile.copyTo(cfgFile, overwrite = true)
-                            runCatching { tmpFile.delete() }
+            ipVersion: String? = null,
+        ): Result<Unit> = runCatching {
+            dataDir.mkdirs()
+            val cfgFile = File(dataDir, "config.json")
+            val existing: JsonObject = if (cfgFile.exists() && cfgFile.length() > 2L) {
+                runCatching { configJson.parseToJsonElement(cfgFile.readText(Charsets.UTF_8)).jsonObject }
+                    .getOrDefault(JsonObject(emptyMap()))
+            } else {
+                JsonObject(emptyMap())
+            }
+            val oldNet = existing.obj("network") ?: JsonObject(emptyMap())
+            val newNet = JsonObject(
+                oldNet.toMutableMap().apply {
+                    put("upstream_proxy_enabled", JsonPrimitive(enableBridge))
+                    put("upstream_proxy", JsonPrimitive(if (enableBridge) bridgeSocksAddr else ""))
+                },
+            )
+            val oldProxy = existing.obj("proxy") ?: JsonObject(emptyMap())
+            val curCountry = oldProxy.str("country")
+            val newProxy = JsonObject(
+                oldProxy.toMutableMap().apply {
+                    if (curCountry.isBlank()) put("country", JsonPrimitive("fastest"))
+                    if (!ipVersion.isNullOrBlank()) put("ip_version", JsonPrimitive(ipVersion.trim()))
+                },
+            )
+            val mergedMap = existing.toMutableMap().apply {
+                put("proxy", newProxy)
+                put("network", newNet)
+            }
+            val normalizedPreferred = preferredDns?.trim()?.takeIf { it.isNotBlank() }?.let { raw ->
+                when {
+                    raw.startsWith("https://", ignoreCase = true) ||
+                        raw.startsWith("tls://", ignoreCase = true) ||
+                        raw.startsWith("quic://", ignoreCase = true) -> raw
+                    isValidIpv4Literal(raw) -> "$raw:53"
+                    isValidIpv6Literal(raw) -> "[${raw.removePrefix("[").removeSuffix("]")}]:53"
+                    else -> {
+                        val hostPart = raw.substringBeforeLast(':')
+                        val portPart = raw.substringAfterLast(':').toIntOrNull()
+                        if (portPart != null && portPart in 1..65535 && (isValidIpv4Literal(hostPart) || isValidIpv6Literal(hostPart))) {
+                            raw
+                        } else {
+                            null
                         }
                     }
-                } finally {
-                    if (tmpFile.exists()) runCatching { tmpFile.delete() }
                 }
+            }
+            if (ensureResilientDns || normalizedPreferred != null) {
+                val oldDns = existing.obj("dns") ?: JsonObject(emptyMap())
+                val curServers = oldDns.arr("servers")
+                    ?.mapNotNull { (it as? JsonPrimitive)?.content }
+                    ?.filter { it.isNotBlank() }
+                    .orEmpty()
+                val desired = listOf(
+                    "https://1.1.1.1/dns-query",
+                    "https://8.8.8.8/dns-query",
+                    "https://9.9.9.9/dns-query",
+                    "https://dns.adguard-dns.com/dns-query",
+                    "178.22.122.100:53",
+                    "185.51.200.2:53",
+                )
+                if (normalizedPreferred != null || curServers.isEmpty() || curServers.size <= 3) {
+                    val combined = buildList {
+                        if (normalizedPreferred != null) add(normalizedPreferred)
+                        addAll(curServers)
+                        if (ensureResilientDns && (curServers.isEmpty() || curServers.size <= 3)) {
+                            addAll(desired)
+                        }
+                    }.distinct()
+                    val newDns = JsonObject(
+                        oldDns.toMutableMap().apply {
+                            put("servers", JsonArray(combined.map { JsonPrimitive(it) }))
+                            if (!containsKey("fallback_to_system")) {
+                                put("fallback_to_system", JsonPrimitive(true))
+                            }
+                        },
+                    )
+                    mergedMap["dns"] = newDns
+                }
+            }
+            val serialized = configJson.encodeToString(JsonObject.serializer(), JsonObject(mergedMap))
+            val tmpFile = File.createTempFile("config-", ".tmp", dataDir)
+            try {
+                setOwnerOnlyPermissions(tmpFile)
+                tmpFile.writeText(serialized, Charsets.UTF_8)
+                if (!tmpFile.renameTo(cfgFile)) {
+                    // Safe fallback: overwrite in place without deleting cfgFile first
+                    tmpFile.copyTo(cfgFile, overwrite = true)
+                    runCatching { tmpFile.delete() }
+                }
+                setOwnerOnlyPermissions(cfgFile)
+            } finally {
+                if (tmpFile.exists()) runCatching { tmpFile.delete() }
             }
         }
 
         fun countryFlagEmoji(countryCode: String): String {
             val code = countryCode.trim().uppercase()
-            if (code.length != 2 || !code[0].isLetter() || !code[1].isLetter()) return "🌐"
+            if (code.length != 2 || code[0] !in 'A'..'Z' || code[1] !in 'A'..'Z') return "🌐"
             val first = Character.codePointAt(code, 0) - 0x41 + 0x1F1E6
             val second = Character.codePointAt(code, 1) - 0x41 + 0x1F1E6
             return String(Character.toChars(first)) + String(Character.toChars(second))
         }
 
         fun formatQuotaFa(acc: FirefoxAccountInfo): String {
-            if (acc.unlimited) return "نامحدود (پرمو موزیلا)"
+            if (acc.unlimited) return "نامحدود (طرح ویژه موزیلا)"
             if (acc.limitBytes <= 0L) return "حجم نامشخص"
             val remGb = acc.remainingBytes / (1024.0 * 1024.0 * 1024.0)
             val limGb = acc.limitBytes / (1024.0 * 1024.0 * 1024.0)
@@ -510,7 +611,8 @@ class FirefoxPanelClient(
             "wrong_totp" -> "کد احراز هویت (Authenticator) اشتباه است."
             "unblock_code_rejected" -> "کد Unblock اشتباه است؛ کد جدید داخل ایمیل را بزنید."
             "too_many_codes" -> "درخواست کد بیش از حد بوده؛ کمی صبر کنید."
-            "timed_out" -> "مهلت ورود تمام شد؛ دوباره تلاش کنید."
+            "timed_out", "session_expired" -> "مهلت ورود تمام شد؛ دوباره تلاش کنید."
+            "captcha_required", "need_captcha" -> "تایید تصویر امنیتی (کپچا) لازم است؛ کد تصویر را وارد کنید یا از ورود مرورگر استفاده کنید."
             "network" -> "ارتباط با سرورهای موزیلا برقرار نشد (فیلترینگ یا قطعی اینترنت)."
             "blocked", "token_blocked" -> "بررسی ضدربات Fastly ورود مستقیم را رد کرد؛ از دکمه «ورود جایگزین از پنل مرورگر» استفاده کنید."
             else -> state.error.ifBlank { "خطا در ورود به حساب موزیلا" }

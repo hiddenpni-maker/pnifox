@@ -65,7 +65,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ir.pnifox.core.model.ActiveSectionEngine
 import ir.pnifox.core.model.AppLanguage
@@ -212,8 +211,6 @@ fun FoxConnectionMascot(
                     style = MaterialTheme.typography.titleMedium,
                     color = accent,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (effectiveState is TunnelState.Connected) {
@@ -229,8 +226,6 @@ fun FoxConnectionMascot(
                             fontFeatureSettings = "tnum",
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -309,8 +304,6 @@ fun FoxConnectionMascot(
                                 },
                                 style = MaterialTheme.typography.labelMedium,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         if (effectiveState.error.suggestions.isNotEmpty()) {
@@ -335,8 +328,6 @@ fun FoxConnectionMascot(
                                         Text(
                                             text = if (isFa) action.labelFa else action.labelEn,
                                             style = MaterialTheme.typography.labelMedium,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }
@@ -478,39 +469,52 @@ private fun FoxMascotAnimatedCanvas(
     val runPhaseState: State<Float>
     val breatheState: State<Float>
     val sparkleState: State<Float>
-    if (reduceMotion || effectiveState is TunnelState.Disconnected) {
+    val lifecycleStarted = rememberIsLifecycleStarted()
+    if (reduceMotion || !lifecycleStarted || effectiveState is TunnelState.Disconnected) {
         runPhaseState = remember { mutableFloatStateOf(0.8f) }
         breatheState = remember { mutableFloatStateOf(0.5f) }
         sparkleState = remember { mutableFloatStateOf(45f) }
     } else {
         val transition = rememberInfiniteTransition(label = "fox_mascot")
-        runPhaseState = transition.animateFloat(
-            initialValue = 0f,
-            targetValue = (2f * PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 480, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "run_phase",
-        )
-        breatheState = transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "breathe",
-        )
-        sparkleState = transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 4200, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "sparkle_spin",
-        )
+        runPhaseState = if (effectiveState is TunnelState.Connecting) {
+            transition.animateFloat(
+                initialValue = 0f,
+                targetValue = (2f * PI).toFloat(),
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 480, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "run_phase",
+            )
+        } else {
+            remember { mutableFloatStateOf(0.8f) }
+        }
+        breatheState = if (effectiveState is TunnelState.Connected || effectiveState is TunnelState.Error) {
+            transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "breathe",
+            )
+        } else {
+            remember { mutableFloatStateOf(0.5f) }
+        }
+        sparkleState = if (effectiveState is TunnelState.Connected) {
+            transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 4200, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "sparkle_spin",
+            )
+        } else {
+            remember { mutableFloatStateOf(45f) }
+        }
     }
 
     Canvas(

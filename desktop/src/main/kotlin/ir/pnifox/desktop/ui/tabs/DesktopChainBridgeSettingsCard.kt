@@ -46,7 +46,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import ir.pnifox.core.model.ChainBridgeSettings
@@ -107,15 +106,11 @@ fun DesktopListDropdown(
                         text = label,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = selected?.label ?: selectedId,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Icon(
@@ -140,16 +135,12 @@ fun DesktopListDropdown(
                                 text = opt.label,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                 color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                             if (!opt.subtitle.isNullOrBlank()) {
                                 Text(
                                     text = opt.subtitle,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -191,9 +182,9 @@ fun DesktopLtrSettingTextField(
                 localText = updated
                 onValueChange(updated)
             },
-            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            label = { Text(label) },
             placeholder = if (placeholder.isNotBlank()) {
-                { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                { Text(placeholder) }
             } else null,
             singleLine = true,
             modifier = modifier
@@ -260,8 +251,6 @@ fun DesktopChainBridgeSettingsCard(
                         },
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 DesktopBadgePill(
@@ -484,8 +473,6 @@ private fun DesktopWarpManualControls(
             Spacer(Modifier.width(6.dp))
             Text(
                 text = if (scanningIp) dtr("Scanning IP...", "اسکن IP...") else dtr("Auto-Scan IP", "اسکن خودکار IP"),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
 
@@ -521,8 +508,6 @@ private fun DesktopWarpManualControls(
             Spacer(Modifier.width(6.dp))
             Text(
                 text = if (scanningSni) dtr("Scanning SNI...", "اسکن SNI...") else dtr("Auto-Scan SNI", "اسکن خودکار SNI"),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -679,7 +664,7 @@ private fun DesktopWarpManualControls(
     ) {
         Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
-        Text(dtr("Reset WARP Defaults", "بازگشت به پیش‌فرض WARP"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(dtr("Reset WARP Defaults", "بازگشت به پیش‌فرض WARP"))
     }
 }
 
@@ -713,22 +698,40 @@ private fun DesktopOpenRungManualControls(
             DesktopDropdownOption("SE", "🇸🇪 Sweden (SE)"),
             DesktopDropdownOption("CA", "🇨🇦 Canada (CA)"),
             DesktopDropdownOption("JP", "🇯🇵 Japan (JP)"),
+            DesktopDropdownOption("KR", "🇰🇷 South Korea (KR)"),
+            DesktopDropdownOption("AU", "🇦🇺 Australia (AU)"),
+            DesktopDropdownOption("BG", "🇧🇬 Bulgaria (BG)"),
         ),
         onSelect = { cc -> onUpdate { it.copy(openRungCountry = cc) } },
     )
 
     DesktopLtrSettingTextField(
         value = settings.openRungRelayId,
-        onValueChange = { v -> onUpdate { it.copy(openRungRelayId = v.trim()) } },
+        onValueChange = { v ->
+            val clean = ir.pnifox.core.vpn.ChainBridgeArgBuilder.sanitizeCliValue(v)
+            onUpdate { it.copy(openRungRelayId = clean) }
+        },
         label = dtr("Specific Relay ID / Label (optional)", "شناسه رله خاص (اختیاری)"),
     )
 
+    val brokerTrimmed = settings.openRungBrokerUrl.trim()
+    val brokerInvalid = brokerTrimmed.isNotEmpty() && !ir.pnifox.core.vpn.ChainBridgeArgBuilder.isSafeOpenRungBrokerUrl(brokerTrimmed)
     DesktopLtrSettingTextField(
         value = settings.openRungBrokerUrl,
         onValueChange = { v -> onUpdate { it.copy(openRungBrokerUrl = v.trim()) } },
         label = dtr("Custom Broker URL (optional)", "آدرس Broker دستی (اختیاری)"),
         placeholder = "https://...",
     )
+    if (brokerInvalid) {
+        Text(
+            text = dtr(
+                "Must be a public https:// broker URL (local/http URLs are ignored).",
+                "آدرس بروکر باید با https:// و عمومی باشد (آدرس‌های http یا محلی نادیده گرفته می‌شوند).",
+            ),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
 
     OutlinedButton(
         onClick = {
@@ -745,7 +748,7 @@ private fun DesktopOpenRungManualControls(
     ) {
         Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
-        Text(dtr("Reset OpenRung Defaults", "بازگشت به پیش‌فرض OpenRung"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(dtr("Reset OpenRung Defaults", "بازگشت به پیش‌فرض OpenRung"))
     }
 }
 

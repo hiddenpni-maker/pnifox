@@ -33,6 +33,9 @@ class OfficialPsiphonTunnelManager(
     @Volatile
     private var activeTunnel: Any? = null
 
+    @Volatile
+    private var activeConnectSignal: CompletableDeferred<Boolean>? = null
+
     fun isLibraryBundled(): Boolean = runCatching {
         Class.forName("ca.psiphon.PsiphonTunnel")
         true
@@ -65,7 +68,7 @@ class OfficialPsiphonTunnelManager(
         val json = JSONObject().apply {
             put("PropagationChannelId", "FFFFFFFFFFFFFFFF")
             put("SponsorId", "FFFFFFFFFFFFFFFF")
-            put("RemoteServerListURLs", org.json.JSONArray(listOf("https://s3.amazonaws.com//psiphon/web/mjr4-p23r-puwl/server_list_compressed")))
+            put("RemoteServerListURLs", org.json.JSONArray(listOf("https://s3.amazonaws.com/psiphon/web/mjr4-p23r-puwl/server_list_compressed")))
             put(
                 "RemoteServerListSignaturePublicKey",
                 "MIICIDANBgkqhkiG9w0BAQEFAAOCAg0AMIICCAKCAgEAt7Ls+/39r+T6zNW7GiVpJfzq/xvL9SBH5rIFnk0RXYEYavax3WS6HOD35eTAqn8AniOwiH+DOkvgSKF2caqk/y1dfq47Pdymtwzp9ikpB1C5OfAysXzBiwVJlCdajBKvBZDerV1cMvRzCKvKwRmvDmHgphQQ7WfXIGbRbmmk6opMBh3roE42KcotLFtqp0RRwLtcBRNtCdsrVsjiI1Lqz/lH+T61sGjSjQ3CHMuZYSQJZo/KrvzgQXpkaCTdbObxHqb6/+i1qaVOfEsvjoiyzTxJADvSytVtcTjijhPEV6XskJVHE1Zgl+7rATr/pDQkw6DPCNBS1+Y6fy7GstZALQXwEDN/qhQI9kWkHijT8ns+i1vGg00Mk/6J75arLhqcodWsdeG/M/moWgqQAnlZAGVtJI1OgeF5fsPpXu4kctOfuZlGjVZXQNW34aOzm8r8S0eVZitPlbhcPiR4gT/aSMz/wd8lZlzZYsje/Jr8u/YtlwjjreZrGRmG8KMOzukV3lLmMppXFMvl4bxv6YFEmIuTsOhbLTwFgh7KYNjodLj/LsqRVfwz31PgWQFTEPICV7GCvgVlPRxnofqKSjgTWI4mxDhBpVcATvaoBl1L/6WLbFvBsoAUBItWwctO2xalKxF5szhGm8lccoc5MZr8kfE0uxMgsxz4er68iCID+rsCAQM=",
@@ -74,6 +77,12 @@ class OfficialPsiphonTunnelManager(
             put("EmitDiagnosticNotices", true)
         }
         bootstrapped.writeText(json.toString(2))
+        runCatching {
+            bootstrapped.setReadable(false, false)
+            bootstrapped.setReadable(true, true)
+            bootstrapped.setWritable(false, false)
+            bootstrapped.setWritable(true, true)
+        }
         logs.append("Psiphon-AAR", LogLevel.INFO, "Bootstrapped standalone Psiphon config (independent of Aether cache)")
         return bootstrapped
     }
@@ -210,6 +219,7 @@ class OfficialPsiphonTunnelManager(
                     true
                 } else {
                     activeTunnel = tunnel
+                    activeConnectSignal = connectedSignal
                     false
                 }
             }
@@ -231,7 +241,8 @@ class OfficialPsiphonTunnelManager(
 
             val startMethod = tunnelCls.getMethod("startTunneling", String::class.java)
             startMethod.invoke(tunnel, "")
-            if (tunnelGeneration.get() != myGen) {
+            val stoppedDuringStart = synchronized(tunnelLock) { tunnelGeneration.get() != myGen }
+            if (stoppedDuringStart) {
                 runCatching { tunnel.javaClass.getMethod("stop").invoke(tunnel) }
                 return@withContext null
             }
@@ -279,12 +290,18 @@ class OfficialPsiphonTunnelManager(
     }
 
     fun stop() {
-        val t = synchronized(tunnelLock) {
+        val (t, sig) = synchronized(tunnelLock) {
             tunnelGeneration.incrementAndGet()
             val cur = activeTunnel
             activeTunnel = null
-            cur
-        } ?: return
+            val pendingSig = activeConnectSignal
+            activeConnectSignal = null
+            cur to pendingSig
+        }
+        if (sig != null && !sig.isCompleted) {
+            sig.complete(false)
+        }
+        if (t == null) return
         runCatching {
             t.javaClass.getMethod("stop").invoke(t)
         }

@@ -32,6 +32,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -120,19 +121,21 @@ val VazirmatnFontFamily = FontFamily(
 )
 
 private fun buildTypography(language: AppLanguage): Typography {
-    val family = if (language == AppLanguage.PERSIAN) VazirmatnFontFamily else FontFamily.SansSerif
-    val lhScale = if (language == AppLanguage.PERSIAN) 1.08f else 1.0f
+    val isFa = language == AppLanguage.PERSIAN
+    val family = if (isFa) VazirmatnFontFamily else FontFamily.SansSerif
+    val lhScale = if (isFa) 1.14f else 1.04f
+    val ls = 0.sp
     return Typography(
-        headlineSmall = TextStyle(fontFamily = family, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = (29 * lhScale).sp),
-        titleLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.Bold, fontSize = 18.5.sp, lineHeight = (24 * lhScale).sp),
-        titleMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.SemiBold, fontSize = 15.5.sp, lineHeight = (22 * lhScale).sp),
-        titleSmall = TextStyle(fontFamily = family, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = (20 * lhScale).sp),
-        bodyLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = (20 * lhScale).sp),
-        bodyMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = (19 * lhScale).sp),
-        bodySmall = TextStyle(fontFamily = family, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = (17 * lhScale).sp),
-        labelLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, lineHeight = (18 * lhScale).sp),
-        labelMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = (16 * lhScale).sp),
-        labelSmall = TextStyle(fontFamily = family, fontWeight = FontWeight.Medium, fontSize = 11.5.sp, lineHeight = (15.5 * lhScale).sp),
+        headlineSmall = TextStyle(fontFamily = family, fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = (28 * lhScale).sp, letterSpacing = ls, lineBreak = LineBreak.Heading),
+        titleLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = (24 * lhScale).sp, letterSpacing = ls, lineBreak = LineBreak.Heading),
+        titleMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = (21.5 * lhScale).sp, letterSpacing = ls, lineBreak = LineBreak.Heading),
+        titleSmall = TextStyle(fontFamily = family, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, lineHeight = (19.5 * lhScale).sp, letterSpacing = ls, lineBreak = LineBreak.Heading),
+        bodyLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = (20.5 * lhScale).sp, letterSpacing = ls, lineBreak = LineBreak.Paragraph),
+        bodyMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = (19.5 * lhScale).sp, letterSpacing = ls, lineBreak = LineBreak.Paragraph),
+        bodySmall = TextStyle(fontFamily = family, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = (17.5 * lhScale).sp, letterSpacing = ls, lineBreak = LineBreak.Paragraph),
+        labelLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = (18 * lhScale).sp, letterSpacing = ls, lineBreak = LineBreak.Heading),
+        labelMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = (16.5 * lhScale).sp, letterSpacing = ls, lineBreak = LineBreak.Paragraph),
+        labelSmall = TextStyle(fontFamily = family, fontWeight = FontWeight.Medium, fontSize = 11.5.sp, lineHeight = (16 * lhScale).sp, letterSpacing = ls, lineBreak = LineBreak.Paragraph),
     )
 }
 

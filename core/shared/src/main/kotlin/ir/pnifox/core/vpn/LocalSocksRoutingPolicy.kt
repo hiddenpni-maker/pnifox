@@ -182,7 +182,8 @@ class LocalSocksRoutingPolicy(
             if (!withoutZone.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' }) {
                 return null
             }
-            return runCatching { InetAddress.getByName(withoutZone) }.getOrNull() as? Inet6Address
+            // Java's InetAddress.getByName("::ffff:127.0.0.1") returns an Inet4Address; keep it so IPv4-mapped IPv6 cannot bypass CIDR/private rules.
+            return runCatching { InetAddress.getByName(withoutZone) }.getOrNull()
         }
 
         fun fromAppSettings(app: AppSettings): LocalSocksRoutingPolicy {

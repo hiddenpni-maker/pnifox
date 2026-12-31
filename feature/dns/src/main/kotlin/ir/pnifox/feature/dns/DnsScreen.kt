@@ -71,7 +71,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -88,7 +87,6 @@ import ir.pnifox.core.model.TunnelState
 import ir.pnifox.core.network.ConfigBackupCodec
 import ir.pnifox.core.ui.CoreLogsModalSheet
 import ir.pnifox.core.ui.FoxConnectionMascot
-import ir.pnifox.core.ui.LiveActivityLogPanel
 import ir.pnifox.core.ui.LocalAppLanguage
 import ir.pnifox.core.ui.PnifoxBadgePill
 import ir.pnifox.core.ui.PnifoxCard
@@ -188,8 +186,6 @@ fun DnsRoute(
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f).padding(end = 6.dp),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     Surface(
                         shape = RoundedCornerShape(999.dp),
@@ -203,7 +199,7 @@ fun DnsRoute(
                         ) {
                             Icon(Icons.Rounded.Info, null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.width(4.dp))
-                            Text(tr("Guide", "توضیحات"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(tr("Guide", "توضیحات"), style = MaterialTheme.typography.labelSmall)
                         }
                     }
                     Surface(
@@ -218,7 +214,7 @@ fun DnsRoute(
                         ) {
                             Icon(Icons.Rounded.Shield, null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.width(4.dp))
-                            Text(tr("Rules", "قوانین"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(tr("Rules", "قوانین"), style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
@@ -247,15 +243,11 @@ fun DnsRoute(
                                 text = heroTitle,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = "${state.settings.mode.label} • ${state.settings.resolverAddress}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Spacer(Modifier.width(12.dp))
@@ -290,18 +282,7 @@ fun DnsRoute(
             }
 
             // Live Core Log Viewer for DNS Tab
-            item {
-                LiveActivityLogPanel(
-                    tunnelState = state.tunnelState,
-                    section = ActiveSectionEngine.DNS,
-                    logs = state.logs,
-                    onCopy = { clipboard.setText(AnnotatedString(viewModel.exportLogs())) },
-                    onExpandAll = { showLogsSheet = true },
-                    cardPadding = metrics.cardPadding,
-                )
-            }
-
-            // 1-Tap DNS Mode Selector (No Nameserver/Key needed by default!)
+// 1-Tap DNS Mode Selector (No Nameserver/Key needed by default!)
             item {
                 PnifoxCard(contentPadding = metrics.cardPadding) {
                     PnifoxSectionLabel(
@@ -331,15 +312,11 @@ fun DnsRoute(
                                             text = if (isFa) type.labelFa else type.labelEn,
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
                                             text = if (isFa) type.subtitleFa else type.subtitleEn,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                     if (selected) {
@@ -391,8 +368,6 @@ fun DnsRoute(
                                 text = selectedPreset?.let { if (isFa) it.titleFa else it.titleEn } ?: tr("Custom DNS Resolver", "سرور DNS سفارشی"),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = if (state.settings.engineType == DnsEngineType.CUSTOM_DNSTT) {
@@ -402,8 +377,6 @@ fun DnsRoute(
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Spacer(Modifier.width(8.dp))
@@ -416,14 +389,14 @@ fun DnsRoute(
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp),
                         ) {
-                            Text(tr("Auto Select Server", "انتخاب سرور DNS"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(tr("Auto Select Server", "انتخاب سرور DNS"))
                         }
                         if (state.settings.engineType == DnsEngineType.CUSTOM_DNSTT) {
                             OutlinedButton(
                                 onClick = { showFreqDialog = true },
                                 shape = RoundedCornerShape(12.dp),
                             ) {
-                                Text("${tr("Channels", "فرکانس")}: ${state.settings.tunnelFrequency}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${tr("Channels", "فرکانس")}: ${state.settings.tunnelFrequency}")
                             }
                         }
                     }
@@ -500,13 +473,11 @@ fun DnsRoute(
                                 text = tr("Step-by-Step Blackout Rescue Guide", "راهنمای قدم‌به‌قدم نجات در قطعی و نت ملی"),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 2,
                             )
                             Text(
                                 text = tr("Where to get links, how to test your line, and what each status means", "از کجا لینک بگیرم، چطور نت را تست کنم و معنی هر وضعیت چیه؟"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
                             )
                         }
                         Icon(if (expandRescueGuide) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
@@ -606,9 +577,7 @@ fun DnsRoute(
                             Spacer(Modifier.width(4.dp))
                             Text(
                                 tr("Paste & Apply", "پیست از کلیپ‌بورد"),
-                                maxLines = 2,
                                 textAlign = TextAlign.Center,
-                                overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelSmall,
                             )
                         }
@@ -620,9 +589,7 @@ fun DnsRoute(
                         ) {
                             Text(
                                 tr("Apply Link", "اعمال لینک"),
-                                maxLines = 2,
                                 textAlign = TextAlign.Center,
-                                overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelSmall,
                             )
                         }
@@ -662,7 +629,6 @@ fun DnsRoute(
                                 ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
                             )
                         }
                         Spacer(Modifier.width(8.dp))
@@ -683,9 +649,7 @@ fun DnsRoute(
                             Spacer(Modifier.width(4.dp))
                             Text(
                                 if (state.isScanningE2e) tr("Scanning", "اسکن...") else tr("Start Scan", "شروع اسکن"),
-                                maxLines = 2,
                                 textAlign = TextAlign.Center,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -793,7 +757,7 @@ fun DnsRoute(
                                         onClick = { viewModel.applyScannedDnsIp(bestIp, protocol = selectedProtocol) },
                                         shape = RoundedCornerShape(10.dp),
                                     ) {
-                                        Text(tr("Apply Best DNS ($bestIp)", "اعمال بهترین DNS ($bestIp)"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(tr("Apply Best DNS ($bestIp)", "اعمال بهترین DNS ($bestIp)"))
                                     }
                                 }
                             }
@@ -809,7 +773,7 @@ fun DnsRoute(
                             FilterChip(
                                 selected = onlyCleanResults,
                                 onClick = { onlyCleanResults = !onlyCleanResults },
-                                label = { Text(tr("Clean / Open Only (${state.e2eResults.count { it.isReachable && !it.isPoisoned }})", "فقط سالم / باز (${state.e2eResults.count { it.isReachable && !it.isPoisoned }})"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text(tr("Clean / Open Only (${state.e2eResults.count { it.isReachable && !it.isPoisoned }})", "فقط سالم / باز (${state.e2eResults.count { it.isReachable && !it.isPoisoned }})"), style = MaterialTheme.typography.labelSmall) },
                                 modifier = Modifier.weight(1f, fill = false),
                             )
                             Spacer(Modifier.width(8.dp))
@@ -846,15 +810,11 @@ fun DnsRoute(
                                                     "${res.label} (${res.ip})",
                                                     style = MaterialTheme.typography.bodySmall,
                                                     fontWeight = FontWeight.Bold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
                                                 )
                                                 Text(
                                                     text = if (isFa) res.statusNoteFa else res.statusNoteEn,
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = statusColor,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis,
                                                 )
                                             }
                                             if (res.isReachable) {
@@ -877,14 +837,14 @@ fun DnsRoute(
                                                     shape = RoundedCornerShape(8.dp),
                                                     modifier = Modifier.weight(1f),
                                                 ) {
-                                                    Text(tr("Set 1st", "ثبت اول"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    Text(tr("Set 1st", "ثبت اول"), style = MaterialTheme.typography.labelSmall)
                                                 }
                                                 OutlinedButton(
                                                     onClick = { viewModel.applyScannedDnsIp(res.ip, protocol = rowProto, asSecondary = true) },
                                                     shape = RoundedCornerShape(8.dp),
                                                     modifier = Modifier.weight(1f),
                                                 ) {
-                                                    Text(tr("Set 2nd", "ثبت دوم"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    Text(tr("Set 2nd", "ثبت دوم"), style = MaterialTheme.typography.labelSmall)
                                                 }
                                             }
                                         }
@@ -912,13 +872,11 @@ fun DnsRoute(
                                 text = tr("Telegram Rescue (tg://socks & ee Proxy Tester)", "نجات تلگرام (اتصال tg://socks + تستر پروکسی ee)"),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 2,
                             )
                             Text(
                                 text = tr("Connect Telegram straight to active SOCKS5 tunnel, or verify ee FakeTLS proxies", "اتصال مستقیم تلگرام به تونل فعلی، یا تست واقعی پروکسی‌های ee وایت‌لیست"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
                             )
                         }
                         Icon(if (expandTelegramRescue) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
@@ -937,7 +895,7 @@ fun DnsRoute(
                                 ) {
                                     Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text(tr("Open tg://socks", "ست مستقیم روی تلگرام"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                                    Text(tr("Open tg://socks", "ست مستقیم روی تلگرام"), style = MaterialTheme.typography.labelSmall)
                                 }
                                 OutlinedButton(
                                     onClick = { clipboard.setText(AnnotatedString(localSocksUri)) },
@@ -945,7 +903,7 @@ fun DnsRoute(
                                 ) {
                                     Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(15.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text(tr("Copy", "کپی"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                                    Text(tr("Copy", "کپی"), style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                             Text(
@@ -975,7 +933,7 @@ fun DnsRoute(
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.weight(1f),
                                 ) {
-                                    Text(tr("Add & Test FakeTLS", "افزودن و تست واقعی"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                                    Text(tr("Add & Test FakeTLS", "افزودن و تست واقعی"), style = MaterialTheme.typography.labelSmall)
                                 }
                                 OutlinedButton(
                                     onClick = viewModel::probeAllTelegramProxies,
@@ -988,7 +946,7 @@ fun DnsRoute(
                                         Icon(Icons.Rounded.Speed, null, modifier = Modifier.size(16.dp))
                                     }
                                     Spacer(Modifier.width(4.dp))
-                                    Text(tr("Re-test", "تست مجدد"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                                    Text(tr("Re-test", "تست مجدد"), style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                             state.settings.telegramProxies.forEach { proxy ->
@@ -1009,7 +967,6 @@ fun DnsRoute(
                                                     text = "${proxy.server}:${proxy.port}",
                                                     style = MaterialTheme.typography.bodySmall,
                                                     fontWeight = FontWeight.Bold,
-                                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                                                 )
                                                 if (proxy.domainSni.isNotBlank()) {
                                                     Text(
@@ -1040,7 +997,7 @@ fun DnsRoute(
                                                 shape = RoundedCornerShape(8.dp),
                                                 modifier = Modifier.weight(1f),
                                             ) {
-                                                Text(tr("Open in Telegram", "اتصال در تلگرام"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                                                Text(tr("Open in Telegram", "اتصال در تلگرام"), style = MaterialTheme.typography.labelSmall)
                                             }
                                             IconButton(onClick = { viewModel.deleteTelegramProxy(proxy.id) }) {
                                                 Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete proxy")
@@ -1071,7 +1028,6 @@ fun DnsRoute(
                                 text = tr("Family Hotspot Share (Allow LAN)", "اشتراک هات‌اسپات خانواده (Allow LAN)"),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 2,
                             )
                             Text(
                                 text = if (state.appSettings.allowLan) {
@@ -1081,7 +1037,6 @@ fun DnsRoute(
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (state.appSettings.allowLan) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
                             )
                         }
                         Icon(if (expandHotspotShare) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
@@ -1097,7 +1052,7 @@ fun DnsRoute(
                                 OutlinedButton(onClick = viewModel::refreshLanIps, shape = RoundedCornerShape(10.dp)) {
                                     Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(15.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text(tr("Refresh IP", "بروزرسانی IP"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                                    Text(tr("Refresh IP", "بروزرسانی IP"), style = MaterialTheme.typography.labelSmall)
                                 }
                                 if (lanIp.isNotBlank()) {
                                     val shareTg = TelegramProxyToolkit.buildTgSocksUri(lanIp, state.localSocksPort)
@@ -1108,7 +1063,7 @@ fun DnsRoute(
                                     ) {
                                         Icon(Icons.Rounded.QrCode2, null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text(tr("Show QR & tg://socks", "نمایش QR تلگرام"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                                        Text(tr("Show QR & tg://socks", "نمایش QR تلگرام"), style = MaterialTheme.typography.labelSmall)
                                     }
                                     OutlinedButton(
                                         onClick = { clipboard.setText(AnnotatedString(shareTg)) },
@@ -1308,8 +1263,8 @@ fun DnsRoute(
                             ) {
                                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(if (isFa) preset.titleFa else preset.titleEn, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        Text("${if (isFa) preset.ispHintFa else preset.ispHintEn} • ${preset.address}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text(if (isFa) preset.titleFa else preset.titleEn, fontWeight = FontWeight.Bold)
+                                        Text("${if (isFa) preset.ispHintFa else preset.ispHintEn} • ${preset.address}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     PnifoxBadgePill(text = preset.badge)
                                 }
@@ -1421,8 +1376,8 @@ private fun DnsOptionGuidePanel(
                     Text(
                         text = if (isFa) "${guide.titleFa}: ${guide.bestForFa}" else "${guide.titleEn}: ${guide.bestForEn}",
                         style = MaterialTheme.typography.labelSmall,
-                        maxLines = if (expanded) 5 else 2,
-                        overflow = TextOverflow.Ellipsis,
+                        maxLines = if (expanded) Int.MAX_VALUE else 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                 }
                 Icon(

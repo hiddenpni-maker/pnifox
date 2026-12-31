@@ -47,7 +47,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected as semanticsSelected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ir.pnifox.core.model.AccentColorPref
 import ir.pnifox.core.model.AppLanguage
@@ -100,7 +99,7 @@ fun PnifoxThemeStudioSection(
                         color = if (selected) MaterialTheme.colorScheme.primary else Color(preset.borderHex),
                     ),
                     modifier = Modifier
-                        .width(108.dp)
+                        .width(120.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .clickable { onSelectPreset(preset) },
                 ) {
@@ -151,8 +150,6 @@ fun PnifoxThemeStudioSection(
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             color = if (preset.preferLight) Color(0xFF0F172A) else Color(0xFFF4F6FA),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -173,7 +170,7 @@ fun PnifoxThemeStudioSection(
                 FilterChip(
                     selected = themeMode == mode,
                     onClick = { onSelectThemeMode(mode) },
-                    label = { Text(if (isFa) mode.labelFa else mode.labelEn, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                    label = { Text(if (isFa) mode.labelFa else mode.labelEn) },
                     modifier = Modifier.weight(1f).heightIn(min = 38.dp),
                 )
             }
@@ -198,7 +195,7 @@ fun PnifoxThemeStudioSection(
                 FilterChip(
                     selected = palette.pattern == pat,
                     onClick = { onUpdatePalette(palette.copy(pattern = pat)) },
-                    label = { Text(if (isFa) pat.labelFa else pat.labelEn, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    label = { Text(if (isFa) pat.labelFa else pat.labelEn) },
                 )
             }
         }

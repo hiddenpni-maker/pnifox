@@ -149,6 +149,10 @@ object LocalSocksSessionAuth {
         val counter = java.util.concurrent.atomic.AtomicInteger(1)
         val dns = object : okhttp3.Dns {
             override fun lookup(hostname: String): List<java.net.InetAddress> {
+                if (hostToSynthetic.size >= 512 && !hostToSynthetic.containsKey(hostname)) {
+                    hostToSynthetic.clear()
+                    syntheticToHost.clear()
+                }
                 val addr = hostToSynthetic.computeIfAbsent(hostname) { host ->
                     val idx = counter.getAndIncrement()
                     val third = ((idx / 254) % 254) + 1

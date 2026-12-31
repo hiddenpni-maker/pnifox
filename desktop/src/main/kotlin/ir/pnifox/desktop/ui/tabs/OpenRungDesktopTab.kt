@@ -33,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ir.pnifox.core.model.ActiveSectionEngine
 import ir.pnifox.core.model.TunnelState
@@ -178,12 +177,17 @@ fun OpenRungDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
 
                     val transports = listOf(
                         "auto" to dtr("Auto (REALITY → WSS)", "خودکار (REALITY ← WSS)"),
-                        "reality" to dtr("REALITY Direct", "مستقیم REALITY"),
+                        "direct" to dtr("REALITY Direct", "مستقیم REALITY"),
                         "wss" to dtr("WSS CDN Only", "فقط WSS روی CDN"),
                     )
+                    val normalizedTransportId = when (app.openRungTransportMode.trim().lowercase()) {
+                        "reality", "direct" -> "direct"
+                        "wss" -> "wss"
+                        else -> "auto"
+                    }
                     DesktopListDropdown(
                         label = dtr("Transport Mode", "روش اتصال / ترنسپورت"),
-                        selectedId = app.openRungTransportMode,
+                        selectedId = normalizedTransportId,
                         options = transports.map { (mode, label) -> DesktopDropdownOption(mode, label) },
                         onSelect = { mode -> holder.setOpenRungTransportMode(mode) },
                     )
@@ -230,6 +234,7 @@ fun OpenRungDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp),
                             )
                             OutlinedButton(onClick = { holder.setOpenRungRelayId("") }) {
                                 Text(dtr("Reset Auto", "بازگشت به خودکار"))
@@ -238,8 +243,11 @@ fun OpenRungDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                     }
 
                     if (state.openRungProbeError.isNotBlank()) {
+                        val cleanProbeErr = state.openRungProbeError
+                            .replace("openrung-bridge.exe", "OpenRung bridge", ignoreCase = true)
+                            .replace("openrung-bridge", "OpenRung bridge", ignoreCase = true)
                         Text(
-                            text = state.openRungProbeError,
+                            text = cleanProbeErr,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
@@ -255,7 +263,7 @@ fun OpenRungDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else {
-                        var showAllRelays by remember(state.openRungRelays.size) { mutableStateOf(false) }
+                        var showAllRelays by remember(state.openRungRelays) { mutableStateOf(false) }
                         val visibleRelays = if (showAllRelays) state.openRungRelays else state.openRungRelays.take(12)
                         if (state.openRungRelays.size > 12) {
                             Row(
@@ -306,8 +314,6 @@ fun OpenRungDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                                             text = "${r.id} (${r.country.ifBlank { "?" }})",
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
                                         )
                                         val caps = buildList {
                                             if (r.hasReality) add("REALITY")

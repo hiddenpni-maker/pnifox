@@ -81,7 +81,7 @@ object CloudflareWorkerDeployer {
 
     val proxyIpPresets: List<WorkerProxyIpPreset> = listOf(
         WorkerProxyIpPreset("Germany Relay (DE)", "رله آلمان (DE - پیشنهادی)", "ProxyIP.DE.CMLiussss.net:443"),
-        WorkerProxyIpPreset("Netherlands / EU Relay", "رله اروپا / هلند (EU)", "ProxyIP.US.CMLiussss.net:443"),
+        WorkerProxyIpPreset("United States Relay (US)", "رله آمریکا (US)", "ProxyIP.US.CMLiussss.net:443"),
         WorkerProxyIpPreset("Singapore Relay (SG)", "رله سنگاپور (SG)", "ProxyIP.SG.CMLiussss.net:443"),
         WorkerProxyIpPreset("Oracle Cloud Relay", "رله اوراکل (Oracle)", "ProxyIP.Oracle.CMLiussss.net:443"),
         WorkerProxyIpPreset("Direct Only (No Proxy IP)", "بدون Proxy IP (فقط سایت‌های غیرکلادفلر)", ""),
@@ -170,7 +170,12 @@ object CloudflareWorkerDeployer {
             readTimeoutMs = 20_000L,
             writeTimeoutMs = 20_000L,
             maxIdleConnections = 2,
-        )
+        ).newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .retryOnConnectionFailure(false)
+            .callTimeout(35, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
 
         try {
             // 1. Resolve Account ID (manual or auto-discovered from Cloudflare API)
@@ -181,6 +186,14 @@ object CloudflareWorkerDeployer {
                         messageEn = "Could not auto-detect Account ID. Check token permissions (Account Settings: Read + Workers Scripts: Edit) or enter Account ID manually.",
                         messageFa = "شناسه اکانت (Account ID) خودکار پیدا نشد. دسترسی توکن را چک کنید (Workers Scripts: Edit + Account: Read) یا Account ID را دستی وارد کنید.",
                     )
+            }
+
+            if (!accountId.matches(Regex("^[0-9a-fA-F]{32}$"))) {
+                return@withContext WorkerDeployResult(
+                    success = false,
+                    messageEn = "Invalid Cloudflare Account ID format. Expected a 32-character hex ID.",
+                    messageFa = "فرمت Account ID کلادفلر نامعتبر است (باید ۳۲ کاراکتر هگز باشد).",
+                )
             }
 
             // 2. Discover or ensure workers.dev subdomain
@@ -235,7 +248,7 @@ object CloudflareWorkerDeployer {
                 .build()
 
             val deployRespBody = client.newCall(deployHttpReq).execute().use { resp ->
-                val bodyStr = resp.body?.string().orEmpty()
+                val bodyStr = readBoundedText(resp.body)
                 if (!resp.isSuccessful) {
                     val cfErr = extractCloudflareError(bodyStr)
                     return@withContext WorkerDeployResult(
@@ -263,9 +276,13 @@ object CloudflareWorkerDeployer {
                 .header("Authorization", "Bearer $token")
                 .post("""{"enabled":true}""".toRequestBody("application/json".toMediaType()))
                 .build()
-            runCatching {
-                client.newCall(enableReq).execute().use { it.body?.close() }
-            }
+            val subdomainEnabledOk = runCatching {
+                client.newCall(enableReq).execute().use { resp ->
+                    val ok = resp.isSuccessful
+                    resp.body?.close()
+                    ok
+                }
+            }.getOrDefault(false)
 
             val workerHost = "$workerName.$subdomain.workers.dev"
             val vlessUri = buildVlessUri(
@@ -287,8 +304,16 @@ object CloudflareWorkerDeployer {
                 wsPath = wsPath,
                 proxyIp = proxyIp,
                 vlessUri = vlessUri,
-                messageEn = "Personal Worker '$workerHost' deployed & ready! Added directly to your Servers list.",
-                messageFa = "سرور شخصی '$workerHost' با موفقیت ساخته شد و مستقیم به لیست سرورهای شما اضافه شد!",
+                messageEn = if (subdomainEnabledOk) {
+                    "Personal Worker '$workerHost' deployed & ready! Added directly to your Servers list."
+                } else {
+                    "Worker '$workerHost' uploaded, but enabling workers.dev route failed. Enable the route in Cloudflare Dashboard -> Workers."
+                },
+                messageFa = if (subdomainEnabledOk) {
+                    "سرور شخصی '$workerHost' با موفقیت ساخته شد و مستقیم به لیست سرورهای شما اضافه شد!"
+                } else {
+                    "اسکریپت '$workerHost' آپلود شد ولی فعال‌سازی مسیر workers.dev ناموفق بود؛ از داشبورد کلادفلر مسیر workers.dev را فعال کنید."
+                },
             )
         } catch (t: Throwable) {
             val detail = t.message ?: t.javaClass.simpleName
@@ -303,6 +328,14 @@ object CloudflareWorkerDeployer {
         }
     }
 
+    private fun readBoundedText(body: okhttp3.ResponseBody?, maxBytes: Long = 1024L * 1024L): String {
+        if (body == null) return ""
+        val src = body.source()
+        src.request(maxBytes + 1L)
+        val buf = src.buffer
+        return buf.clone().readUtf8(minOf(buf.size, maxBytes))
+    }
+
     private fun fetchPrimaryAccountId(client: okhttp3.OkHttpClient, token: String): String? = runCatching {
         val req = Request.Builder()
             .url("$CF_API_BASE/accounts?per_page=5")
@@ -311,7 +344,7 @@ object CloudflareWorkerDeployer {
             .build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return@use null
-            val root = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
+            val root = json.parseToJsonElement(readBoundedText(resp.body)).jsonObject
             val arr = root["result"]?.jsonArray ?: return@use null
             arr.firstOrNull()?.jsonObject?.get("id")?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotBlank() }
         }
@@ -325,7 +358,7 @@ object CloudflareWorkerDeployer {
             .build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return@use null
-            val root = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
+            val root = json.parseToJsonElement(readBoundedText(resp.body)).jsonObject
             root["result"]?.jsonObject?.get("subdomain")?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotBlank() }
         }
     }.getOrNull()
@@ -341,11 +374,12 @@ object CloudflareWorkerDeployer {
         val code = first?.get("code")?.jsonPrimitive?.content
         val msg = first?.get("message")?.jsonPrimitive?.content
         if (!msg.isNullOrBlank()) {
-            if (!code.isNullOrBlank()) "[$code] $msg" else msg
+            val cleanMsg = DiagnosticReportBuilder.sanitizeText(msg).take(160)
+            if (!code.isNullOrBlank()) "[$code] $cleanMsg" else cleanMsg
         } else {
-            body.take(180)
+            "Unexpected Cloudflare API response"
         }
-    }.getOrElse { body.take(180) }
+    }.getOrElse { "Unexpected Cloudflare API response" }
 
     private fun urlEncode(value: String): String =
         URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")
@@ -414,7 +448,8 @@ export default {
       if (DEFAULT_WS_PATH && DEFAULT_WS_PATH !== '/' && url.pathname !== DEFAULT_WS_PATH) {
         return new Response('Not Found', { status: 404 });
       }
-      const relay = (url.searchParams.get('proxyip') || DEFAULT_RELAY).trim();
+      const reqRelay = (url.searchParams.get('proxyip') || '').trim();
+      const relay = (reqRelay && isSafeRelayAddr(reqRelay)) ? reqRelay : DEFAULT_RELAY;
       return handleWs(request, relay);
     } catch (_) {
       return new Response('Edge error', { status: 500 });
@@ -517,7 +552,7 @@ async function dial(host, port, initial, ws, resp, relay, register) {
     return sock;
   }
   async function retryViaRelay() {
-    if (!relay) { safeClose(ws); return; }
+    if (!relay || !isSafeRelayAddr(relay)) { safeClose(ws); return; }
     const [rh, rp] = splitHP(relay, 443);
     try {
       const s2 = await openAndSend(rh, rp);
@@ -566,24 +601,38 @@ async function pumpOut(sock, ws, resp, retryFn) {
 function makeDns(ws, resp) {
   let sent = false;
   let buf = new Uint8Array(0);
+  const MAX_DNS_BUF = 65536;
   return async (chunk) => {
     const a = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
+    if (buf.length + a.length > MAX_DNS_BUF) { safeClose(ws); return; }
     const m = new Uint8Array(buf.length + a.length);
     m.set(buf, 0); m.set(a, buf.length); buf = m;
     while (buf.length >= 2) {
       const len = (buf[0] << 8) | buf[1];
       if (len === 0) { buf = buf.slice(2); continue; }
+      if (len > 4096) { safeClose(ws); return; }
       if (buf.length < 2 + len) break;
       const q = buf.slice(2, 2 + len);
       buf = buf.slice(2 + len);
-      const r = await fetch(DOH_URL, {
-        method: 'POST',
-        headers: { 'content-type': 'application/dns-message', 'accept': 'application/dns-message' },
-        body: q,
-      });
+      const ctrl = new AbortController();
+      const dnsTimer = setTimeout(() => ctrl.abort(), 8000);
+      let r;
+      try {
+        r = await fetch(DOH_URL, {
+          method: 'POST',
+          headers: { 'content-type': 'application/dns-message', 'accept': 'application/dns-message' },
+          body: q,
+          signal: ctrl.signal,
+        });
+      } catch (_) {
+        continue;
+      } finally {
+        clearTimeout(dnsTimer);
+      }
       if (!r.ok) continue;
       if (ws.readyState !== 1 && ws.readyState !== 2) return;
       const ans = new Uint8Array(await r.arrayBuffer());
+      if (ans.length === 0 || ans.length > 65535) continue;
       const pfx = new Uint8Array([(ans.length >> 8) & 0xff, ans.length & 0xff]);
       const head = sent ? new Uint8Array(0) : resp;
       const out = new Uint8Array(head.length + 2 + ans.length);
@@ -595,6 +644,23 @@ function makeDns(ws, resp) {
 }
 
 function safeClose(ws) { try { if (ws.readyState <= 1) ws.close(); } catch (_) {} }
+function isPrivateOrLocalHost(h) {
+  const s = (h || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!s || s === 'localhost' || s.endsWith('.local') || s.endsWith('.internal')) return true;
+  if (s === '::1' || s === '::' || s.startsWith('fc') || s.startsWith('fd') || s.startsWith('fe80')) return true;
+  const m = s.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (m) {
+    const [a, b] = [parseInt(m[1], 10), parseInt(m[2], 10)];
+    if (a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31)) return true;
+  }
+  return false;
+}
+function isSafeRelayAddr(addr) {
+  if (!addr || addr.length > 256) return false;
+  const [h, p] = splitHP(addr, 443);
+  if (!h || isPrivateOrLocalHost(h)) return false;
+  return ALLOWED_PORTS.has(p);
+}
 function splitHP(s, d) {
   const t = s.trim();
   if (t.startsWith('[')) {

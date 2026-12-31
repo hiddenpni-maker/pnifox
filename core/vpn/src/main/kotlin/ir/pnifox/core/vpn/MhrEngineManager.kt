@@ -189,6 +189,10 @@ class MhrEngineManager @Inject constructor(
             ProcessBuilder(listOf(tunnelBin.absolutePath) + args)
                 .directory(mhrDataDir())
                 .redirectErrorStream(true)
+                .apply {
+                    environment().putIfAbsent("GOGC", "50")
+                    environment().putIfAbsent("GOMEMLIMIT", "64MiB")
+                }
                 .start()
         }.getOrElse { ex ->
             return ConnectionError.ProcessExited(-1, "Failed to start libmhrtunnel.so: ${ex.message}")
@@ -209,6 +213,10 @@ class MhrEngineManager @Inject constructor(
                     }
                 }
             }
+            val code = runCatching { proc.waitFor() }.getOrNull()
+            if (activeTunnelProcess === proc && code != null) {
+                logs.append("MHR-Tunnel", LogLevel.ERROR, "libmhrtunnel.so exited unexpectedly with code $code")
+            }
         }
         return null
     }
@@ -224,8 +232,14 @@ class MhrEngineManager @Inject constructor(
         activeTunnelProcess = null
         if (tp != null) {
             runCatching { tp.destroy() }
-            runCatching { tp.destroyForcibly() }
-            runCatching { tp.waitFor(250L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+            val exited = runCatching { tp.waitFor(350L, java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrDefault(false)
+            if (!exited) {
+                runCatching { tp.destroyForcibly() }
+                runCatching { tp.waitFor(250L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+            }
+            runCatching { tp.inputStream.close() }
+            runCatching { tp.errorStream.close() }
+            runCatching { tp.outputStream.close() }
             logs.append("MHR-Tunnel", LogLevel.INFO, "Stopped MHR-Tunnel engine.")
         }
         val h = activeHandle
@@ -255,11 +269,11 @@ class MhrEngineManager @Inject constructor(
         if (!Native.ensureLoaded()) {
             return@withContext MhrSniTestResult(host = sni, ok = false, error = "libmhrv_rs.so not loaded")
         }
-        synchronized(lifecycleLock) {
+        val raw = synchronized(lifecycleLock) {
             Native.setDataDir(mhrDataDir().absolutePath)
-        }
-        val raw = runCatching { Native.testSni(googleIp.trim(), sni.trim()) }.also {
-            synchronized(lifecycleLock) { drainIntoLogs() }
+            runCatching { Native.testSni(googleIp.trim(), sni.trim()) }.also {
+                drainIntoLogs()
+            }
         }.getOrElse { ex ->
             return@withContext MhrSniTestResult(host = sni, ok = false, error = ex.message ?: "JNI error")
         }

@@ -2,6 +2,7 @@ package ir.pnifox.core.network
 
 import ir.pnifox.core.model.AppUpdateInfo
 import ir.pnifox.core.model.UpdateCheckState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -15,27 +16,35 @@ import java.util.concurrent.TimeUnit
 
 object VersionComparator {
 
-    fun parseNumericParts(version: String): Triple<Int, Int, Int> {
+    fun parseNumericSegments(version: String): List<Int> {
         val cleaned = version.trim()
             .removePrefix("v")
             .removePrefix("V")
             .substringBefore('-')
             .substringBefore('+')
-        val parts = cleaned.split('.')
-        val major = parts.getOrNull(0)?.toIntOrNull() ?: 0
-        val minor = parts.getOrNull(1)?.toIntOrNull() ?: 0
-        val patch = parts.getOrNull(2)?.toIntOrNull() ?: 0
+        return cleaned.split('.').map { it.toIntOrNull() ?: 0 }
+    }
+
+    fun parseNumericParts(version: String): Triple<Int, Int, Int> {
+        val parts = parseNumericSegments(version)
+        val major = parts.getOrNull(0) ?: 0
+        val minor = parts.getOrNull(1) ?: 0
+        val patch = parts.getOrNull(2) ?: 0
         return Triple(major, minor, patch)
     }
 
     fun isRemoteNewer(currentVersion: String, remoteTag: String): Boolean {
-        val cur = parseNumericParts(currentVersion)
-        val rem = parseNumericParts(remoteTag)
-        if (rem.first != cur.first) return rem.first > cur.first
-        if (rem.second != cur.second) return rem.second > cur.second
-        if (rem.third != cur.third) return rem.third > cur.third
-        val curPre = currentVersion.substringAfter('-', "")
-        val remPre = remoteTag.substringAfter('-', "")
+        val cur = parseNumericSegments(currentVersion)
+        val rem = parseNumericSegments(remoteTag)
+        val maxLen = maxOf(cur.size, rem.size, 3)
+        for (i in 0 until maxLen) {
+            val c = cur.getOrElse(i) { 0 }
+            val r = rem.getOrElse(i) { 0 }
+            if (r != c) return r > c
+        }
+        val curPre = currentVersion.substringAfter('-', "").trim()
+        val remPre = remoteTag.substringAfter('-', "").trim()
+        if (curPre.equals("debug", ignoreCase = true)) return false
         // Stable release (no pre-release suffix) supersedes same numeric pre-release (e.g. 2.0.0 > 2.0.0-phase1)
         return curPre.isNotBlank() && remPre.isBlank()
     }
@@ -54,10 +63,8 @@ object VersionComparator {
 
 class AppUpdateChecker {
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .build()
+    private val client: OkHttpClient
+        get() = sharedClient
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -93,7 +100,7 @@ class AppUpdateChecker {
                             }
                             return@withContext UpdateCheckState.Error("HTTP ${resp.code}: ${resp.message}")
                         }
-                        val body = resp.body?.string().orEmpty()
+                        val body = resp.peekBody(2L * 1024L * 1024L).string()
                         parseReleaseJson(
                             body = body,
                             currentVersionName = currentVersionName,
@@ -103,7 +110,9 @@ class AppUpdateChecker {
                     }
                 }
                 if (attempt.isSuccess) return@withContext attempt.getOrThrow()
-                lastErr = attempt.exceptionOrNull()
+                val err = attempt.exceptionOrNull()
+                if (err is CancellationException) throw err
+                lastErr = err
             }
         } finally {
             transientSocksClient?.let {
@@ -234,13 +243,13 @@ class AppUpdateChecker {
                     .build()
                 dlClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@use null
-                    parseSha256ForAsset(resp.body?.string().orEmpty(), assetName)
+                    parseSha256ForAsset(resp.peekBody(512L * 1024L).string(), assetName)
                 }
             } finally {
                 runCatching { dlClient.dispatcher.executorService.shutdown() }
                 runCatching { dlClient.connectionPool.evictAll() }
             }
-        }.getOrNull()
+        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
     }
 
     suspend fun downloadAsset(
@@ -376,6 +385,9 @@ class AppUpdateChecker {
                             }
                         }
                     }
+                    if (total > 0L && downloaded < total) {
+                        error("Incomplete download ($downloaded/$total bytes); partial file kept for resume")
+                    }
                     val actual = sha256Hex(tmpFile)
                     if (!actual.equals(expectedSha256.trim(), ignoreCase = true)) {
                         runCatching { tmpFile.delete() }
@@ -401,7 +413,7 @@ class AppUpdateChecker {
                 runCatching { dlClient.dispatcher.executorService.shutdown() }
                 runCatching { dlClient.connectionPool.evictAll() }
             }
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     private fun buildDownloadClient(socksPort: Int?, readTimeoutSec: Long): OkHttpClient {
@@ -419,6 +431,13 @@ class AppUpdateChecker {
     companion object {
         const val DEFAULT_REPO = "hiddenpni-maker/pnifox"
 
+        private val sharedClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(12, TimeUnit.SECONDS)
+                .readTimeout(15, TimeUnit.SECONDS)
+                .build()
+        }
+
         fun selectBestApkAsset(
             apkAssets: List<Triple<String, String, Long>>,
             supportedAbis: List<String>,
@@ -434,7 +453,7 @@ class AppUpdateChecker {
             }
             return apkAssets.firstOrNull { (name, _, _) ->
                 name.contains("universal", ignoreCase = true)
-            }
+            } ?: apkAssets.singleOrNull()
         }
 
         fun parseSha256ForAsset(sumsContent: String, assetName: String): String? {

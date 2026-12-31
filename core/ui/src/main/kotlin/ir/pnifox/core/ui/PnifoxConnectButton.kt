@@ -70,7 +70,7 @@ fun PnifoxConnectButton(
         label = "connectOrbColor",
     )
 
-    val reduceMotion = LocalTouchExplorationEnabled.current
+    val reduceMotion = LocalTouchExplorationEnabled.current || !rememberIsLifecycleStarted()
     val spinAngleState: State<Float>
     val waveExpandState: State<Float>
     if (reduceMotion) {
@@ -203,4 +203,23 @@ fun PnifoxConnectButton(
             }
         }
     }
+}
+
+
+@Composable
+internal fun rememberIsLifecycleStarted(): Boolean {
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val startedState = androidx.compose.runtime.remember(lifecycleOwner) {
+        androidx.compose.runtime.mutableStateOf(
+            lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED),
+        )
+    }
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, _ ->
+            startedState.value = lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    return startedState.value
 }

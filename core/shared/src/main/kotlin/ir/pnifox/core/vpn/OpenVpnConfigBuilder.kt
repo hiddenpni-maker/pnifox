@@ -291,15 +291,23 @@ object OpenVpnConfigBuilder {
         clientKeyPath: String = "",
         resolvedServerIp: String? = null,
         upstreamSupportsUdp: Boolean = false,
+        dnsServerIp: String = "1.1.1.1",
+        @Suppress("UNUSED_PARAMETER") ipv6Enabled: Boolean = false,
     ): String {
-        // Respect explicit TCP/UDP user selection; when chaining over TCP-only SOCKS5 default to TCP,
-        // but preserve server.proto (e.g., TunnelBear UDP 443) when upstream SOCKS5 supports UDP ASSOCIATE (WARP).
+        // When chained over a local SOCKS5 proxy (WARP MASQUE MTU=1280 or OpenRung), default "auto"
+        // to TCP 443 so the outer netstack cleanly segments OpenVPN frames instead of blackholing
+        // large TLS/HTTPS packets (>1280B) over UDP. Explicit user "udp" override is still respected
+        // when the upstream supports UDP ASSOCIATE (WARP).
         val effectiveNetwork = when {
             upstreamSocksPort != null && !upstreamSupportsUdp -> "tcp"
             protocolOverride.equals("tcp", ignoreCase = true) -> "tcp"
             protocolOverride.equals("udp", ignoreCase = true) -> "udp"
+            upstreamSocksPort != null -> "tcp"
             else -> if (server.proto.equals("tcp", ignoreCase = true)) "tcp" else "udp"
         }
+        val safeInTunnelDns = dnsServerIp.trim().takeIf {
+            Regex("""^\d{1,3}(\.\d{1,3}){3}$""").matches(it)
+        } ?: "1.1.1.1"
 
         val tlsObj: JsonObject = buildJsonObject {
             if (caPath.isNotBlank()) put("certificate_path", caPath)
@@ -381,10 +389,6 @@ object OpenVpnConfigBuilder {
                         put("tag", "upstream-socks")
                         put("server", "127.0.0.1")
                         put("server_port", upstreamSocksPort)
-                        if (upstreamSupportsUdp) {
-                            put("version", "5")
-                            put("udp_fragment", true)
-                        }
                     },
                 )
             }
@@ -446,14 +450,13 @@ object OpenVpnConfigBuilder {
                         "servers",
                         buildJsonArray {
                             add(bootstrapDnsServer)
-                            // Inside the encrypted OpenVPN tunnel, stateless UDP/53 avoids shared HTTP/2
-                            // DoH ClientConn.Close / EOF stalls on lossy Wi-Fi UDP while keeping DNS fully
-                            // encrypted by the outer OpenVPN tunnel (bootstrap-dns stays DoH outside).
                             add(
                                 buildJsonObject {
+                                    // Fast in-tunnel UDP/53 DNS inside the already-encrypted OpenVPN tunnel:
+                                    // avoids TLS-inside-OpenVPN-inside-WARP MTU blackholing & 10s DoH timeouts.
                                     put("type", "udp")
                                     put("tag", "ovpn-dns")
-                                    put("server", "1.1.1.1")
+                                    put("server", safeInTunnelDns)
                                     put("server_port", 53)
                                     put("detour", "ovpn-out")
                                 },

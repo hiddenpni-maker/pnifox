@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -64,7 +65,7 @@ func TestBuildXrayConfig(t *testing.T) {
 	}
 }
 
-func TestBuildXrayConfigPoolRoundRobin(t *testing.T) {
+func TestBuildXrayConfigPoolLeastPing(t *testing.T) {
 	makeTarget := func(id, ip string) xrayTarget {
 		return xrayTarget{
 			relay: brokerapi.RelayDescriptor{
@@ -120,5 +121,70 @@ func TestBuildWSSBrokerURLsExcludesUnboundFronts(t *testing.T) {
 			t.Fatalf("duplicate broker URL %q", u)
 		}
 		seen[u] = true
+	}
+}
+
+func TestCorruptDeviceKeyNotOverwritten(t *testing.T) {
+	dir := t.TempDir()
+	keyPath := filepath.Join(dir, "corrupt.pem")
+	if err := os.WriteFile(keyPath, []byte("not-a-valid-pem"), 0o600); err != nil {
+		t.Fatalf("seed corrupt key: %v", err)
+	}
+	if _, err := loadOrCreateDeviceKey(keyPath); err == nil {
+		t.Fatalf("expected error for corrupt device key, got nil")
+	}
+	after, err := os.ReadFile(keyPath)
+	if err != nil || string(after) != "not-a-valid-pem" {
+		t.Fatalf("corrupt device key must not be overwritten")
+	}
+}
+
+func TestValidateBrokerAndWSSTicketURLs(t *testing.T) {
+	if _, err := validateBrokerOverride("http://broker.openrung.org"); err == nil {
+		t.Fatalf("expected http:// broker to be rejected")
+	}
+	if _, err := validateBrokerOverride("https://127.0.0.1:8443"); err == nil {
+		t.Fatalf("expected loopback broker to be rejected")
+	}
+	if _, err := validateBrokerOverride("https://broker.openrung.org"); err != nil {
+		t.Fatalf("expected valid https broker, got %v", err)
+	}
+	if err := validateWSSTicketURL("ws://cdn.example.com/ws"); err == nil {
+		t.Fatalf("expected ws:// ticket URL to be rejected")
+	}
+	if err := validateWSSTicketURL("wss://169.254.169.254/latest"); err == nil {
+		t.Fatalf("expected link-local WSS ticket URL to be rejected")
+	}
+	if err := validateWSSTicketURL("wss://cdn.example.com/ws"); err != nil {
+		t.Fatalf("expected valid wss:// ticket URL, got %v", err)
+	}
+}
+
+func TestBuildXrayConfigPoolValidationAndTCPOnly(t *testing.T) {
+	rel := brokerapi.RelayDescriptor{
+		ID:               "rel-1",
+		PublicHost:       "203.0.113.10",
+		PublicPort:       443,
+		ClientID:         "11111111-2222-3333-4444-555555555555",
+		RealityPublicKey: "test-pub-key",
+		ShortID:          "abcd1234",
+		ServerName:       "www.example.com",
+	}
+	if _, err := buildXrayConfig(rel, "203.0.113.10", 443, 0, 0); err == nil {
+		t.Fatalf("expected invalid socksPort 0 to fail")
+	}
+	if _, err := buildXrayConfig(rel, "203.0.113.10", 443, 10822, 10822); err == nil {
+		t.Fatalf("expected colliding httpPort == socksPort to fail")
+	}
+	raw, err := buildXrayConfig(rel, "203.0.113.10", 443, 10822, 0)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	text := string(raw)
+	if !strings.Contains(text, `"udp": false`) {
+		t.Fatalf("expected socks-in udp=false for TCP-only OpenRung relays")
+	}
+	if !strings.Contains(text, "169.254.0.0/16") || !strings.Contains(text, "fe80::/10") {
+		t.Fatalf("expected link-local CIDRs in direct bypass rule")
 	}
 }

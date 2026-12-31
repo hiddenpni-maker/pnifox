@@ -4,9 +4,10 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="$ROOT_DIR/desktop/cores/linux-x64"
 ASSETS_OUT="$OUT_DIR/assets"
-TMP_DIR="${TMPDIR:-/tmp}/pnifox_linux_cores"
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/pnifox_linux_cores.XXXXXX")"
+trap 'rm -rf "$TMP_DIR"' EXIT
 
-mkdir -p "$OUT_DIR" "$ASSETS_OUT" "$TMP_DIR"
+mkdir -p "$OUT_DIR" "$ASSETS_OUT"
 
 download_if_missing() {
   local url="$1"
@@ -32,8 +33,12 @@ download_if_missing() {
       got="$(sha256sum "$dest" | awk '{print tolower($1)}')"
     elif command -v shasum >/dev/null 2>&1; then
       got="$(shasum -a 256 "$dest" | awk '{print tolower($1)}')"
+    else
+      rm -f "$dest"
+      echo "ERROR: Neither sha256sum nor shasum available to verify $dest" >&2
+      return 1
     fi
-    if [ -n "$got" ] && [ "$got" != "$want" ]; then
+    if [ "$got" != "$want" ]; then
       rm -f "$dest"
       echo "ERROR: SHA-256 mismatch for $dest (expected $want, got $got)" >&2
       return 1
@@ -71,17 +76,16 @@ extract_json_urls() {
 }
 
 echo "[1/7] Fetching CluvexStudio/Aether Linux x86_64..."
-AETHER_TAG="$(github_api https://api.github.com/repos/CluvexStudio/Aether/releases/latest 2>/dev/null | grep -oE '"tag_name":[[:space:]]*"[^"]+"' | head -1 | cut -d'"' -f4 || true)"
+AETHER_REL_JSON="$(github_api https://api.github.com/repos/CluvexStudio/Aether/releases/latest 2>/dev/null || true)"
+AETHER_TAG="$(printf '%s' "$AETHER_REL_JSON" | grep -oE '"tag_name":[[:space:]]*"[^"]+"' | head -1 | cut -d'"' -f4 || true)"
 AETHER_TAG="${AETHER_TAG:-v2.5.0}"
-AETHER_ASSET_URL="$(github_api "https://api.github.com/repos/CluvexStudio/Aether/releases/tags/${AETHER_TAG}" 2>/dev/null | extract_json_urls | grep -iE 'linux.*(x86_64|amd64).*\.(tar\.gz|tgz|zip)$' | head -1 || true)"
+AETHER_ASSET_URL="$(printf '%s' "$AETHER_REL_JSON" | extract_json_urls | grep -iE 'linux.*(x86_64|amd64).*\.(tar\.gz|tgz|zip)$' | head -1 || true)"
 if [ -z "$AETHER_ASSET_URL" ]; then
   AETHER_ASSET_URL="https://github.com/CluvexStudio/Aether/releases/download/${AETHER_TAG}/aether-linux-x86_64.tar.gz"
 fi
+AETHER_SHA256="$(extract_asset_sha256 "$AETHER_REL_JSON" "$(basename "$AETHER_ASSET_URL")")"
 AETHER_FILE="$TMP_DIR/$(basename "$AETHER_ASSET_URL")"
-if ! download_if_missing "$AETHER_ASSET_URL" "$AETHER_FILE"; then
-  AETHER_FILE="$TMP_DIR/aether-linux-x86_64.tar.gz"
-  download_if_missing "https://github.com/CluvexStudio/Aether/releases/download/v2.5.0/aether-linux-x86_64.tar.gz" "$AETHER_FILE"
-fi
+download_if_missing "$AETHER_ASSET_URL" "$AETHER_FILE" "$AETHER_SHA256"
 rm -rf "$TMP_DIR/aether_ext" && mkdir -p "$TMP_DIR/aether_ext"
 if [[ "$AETHER_FILE" == *.tar.gz ]] || [[ "$AETHER_FILE" == *.tgz ]]; then
   tar -xzf "$AETHER_FILE" -C "$TMP_DIR/aether_ext"
@@ -163,7 +167,7 @@ fi
 
 if command -v go >/dev/null 2>&1 && [ -d "$ROOT_DIR/core-go/openrung-bridge" ]; then
   echo "[6c/7] Building openrung-bridge for Linux amd64..."
-  (cd "$ROOT_DIR/core-go/openrung-bridge" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test ./... && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o "$OUT_DIR/openrung-bridge" ./cmd/openrung-bridge)
+  (cd "$ROOT_DIR/core-go/openrung-bridge" && go mod verify && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test ./... && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o "$OUT_DIR/openrung-bridge" ./cmd/openrung-bridge)
 fi
 
 if command -v go >/dev/null 2>&1 && [ -d "$ROOT_DIR/core-go/proton-bridge" ]; then

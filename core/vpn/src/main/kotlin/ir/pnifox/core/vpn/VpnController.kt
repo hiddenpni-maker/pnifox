@@ -282,7 +282,16 @@ class VpnController @Inject constructor(
                 aetherSettings.psiphonEnabled && aetherSettings.psiphonMode.isStandalone -> "Unblock (Akamai / Psiphon CDN)"
                 aetherSettings.psiphonEnabled -> "Unblock (${aetherSettings.protocol.label} + Psiphon)"
                 aetherSettings.torEnabled -> "Unblock (${aetherSettings.protocol.label} + Tor)"
-                else -> "Unblock (${aetherSettings.protocol.label} ${aetherSettings.masqueTransport.label})"
+                else -> {
+                    val usesMasque = aetherSettings.protocol == ir.pnifox.core.model.AetherProtocol.MASQUE ||
+                        aetherSettings.protocol == ir.pnifox.core.model.AetherProtocol.MASQUE_IN_MASQUE ||
+                        aetherSettings.protocol == ir.pnifox.core.model.AetherProtocol.WIREGUARD_OVER_MASQUE
+                    if (usesMasque) {
+                        "Unblock (${aetherSettings.protocol.label} ${aetherSettings.masqueTransport.label})"
+                    } else {
+                        "Unblock (${aetherSettings.protocol.label} UDP)"
+                    }
+                }
             }
         } else {
             section.titleEn

@@ -125,9 +125,9 @@ if (-not (Test-Path $builtSetup)) {
 $finalSetup = Join-Path $outReleaseDir "pnifox-v$appVersion-windows-10-11-x64-setup.exe"
 Copy-Item $builtSetup $finalSetup -Force
 
-# 4. Generate SHA256SUMS-pnifox-v<ver>-windows.txt
+# 4. Generate SHA256SUMS-windows.txt
 Get-FileHash $finalSetup, $portableZip -Algorithm SHA256 | ForEach-Object {
     "$($_.Hash.ToLowerInvariant())  $([System.IO.Path]::GetFileName($_.Path))"
-} | Set-Content -Path (Join-Path $outReleaseDir "SHA256SUMS-pnifox-v$appVersion-windows.txt") -Encoding ASCII
+} | Set-Content -Path (Join-Path $outReleaseDir "SHA256SUMS-windows.txt") -Encoding ASCII
 
 Get-ChildItem $outReleaseDir | Format-Table Name, Length -AutoSize
