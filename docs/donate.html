@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>حمایت مالی از pnifox — Donate</title>
+  <meta name="description" content="حمایت رمزارزی داوطلبانه از توسعه پروژه آزاد و متن‌باز pnifox روی شبکه‌های BEP-20، TRC-20 و Monero." />
+  <link rel="icon" type="image/png" href="assets/pnifox_logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
+</head>
+<body>
+  <!-- Animated Living Background -->
+  <canvas id="bg-network" aria-hidden="true"></canvas>
+  <div class="aurora-layer" aria-hidden="true">
+    <div class="aurora-orb orb-1"></div>
+    <div class="aurora-orb orb-2"></div>
+    <div class="aurora-orb orb-3"></div>
+  </div>
+  <div class="grid-overlay" aria-hidden="true"></div>
+
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a class="brand" href="index.html">
+        <img src="assets/pnifox_logo.png" alt="pnifox logo" />
+        <span>pnifox</span>
+        <span class="version-pill" data-latest-version>v2.9.11</span>
+      </a>
+      <nav class="nav-links">
+        <a href="index.html" data-fa="صفحه اصلی" data-en="Home">صفحه اصلی</a>
+        <a href="guide.html" data-fa="راهنمای کامل" data-en="Guide">راهنمای کامل</a>
+        <a href="index.html#download" data-fa="دانلود" data-en="Download">دانلود</a>
+        <a href="index.html#engines" data-fa="موتورها" data-en="Engines">موتورها</a>
+        <a href="donate.html" class="active" data-fa="حمایت مالی" data-en="Donate">حمایت مالی</a>
+      </nav>
+      <div class="nav-actions">
+        <button id="lang-toggle" class="btn btn-outline btn-sm" type="button">EN</button>
+        <a class="btn btn-primary btn-sm nav-cta-desktop" href="index.html#download" data-fa="دانلود pnifox" data-en="Download">دانلود pnifox</a>
+        <button class="mobile-menu-btn" type="button" data-menu-toggle aria-label="Menu" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="mobile-drawer" data-mobile-drawer>
+      <a href="index.html" data-fa="صفحه اصلی" data-en="Home">صفحه اصلی</a>
+      <a href="guide.html" data-fa="راهنمای کامل و ساده" data-en="Complete Guide">راهنمای کامل و ساده</a>
+      <a href="index.html#download" data-fa="دانلود آخرین نسخه" data-en="Download Latest">دانلود آخرین نسخه</a>
+      <a href="index.html#projects" data-fa="Fox Planner و Bebineem" data-en="Fox Planner & Bebineem">Fox Planner و Bebineem</a>
+      <a href="donate.html" class="active" data-fa="حمایت مالی" data-en="Donate">حمایت مالی</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero" style="padding-bottom:28px;text-align:center;">
+      <div class="container">
+        <div class="hero-badge" style="background:var(--emerald-soft);border-color:rgba(16,185,129,0.45);color:var(--emerald);">
+          <span class="pulse-dot"></span>
+          <span data-fa="حمایت کاملاً داوطلبانه و ناشناس (بدون ثبت‌نام)" data-en="100% Optional, Direct & Anonymous Crypto Support">حمایت کاملاً داوطلبانه و ناشناس (بدون ثبت‌نام)</span>
+        </div>
+        <h1>
+          <span data-fa="حفظ دسترسی آزاد به اینترنت" data-en="Help Keep Open Access">حفظ دسترسی آزاد به اینترنت</span><br />
+          <span class="gradient-text" data-fa="با همراهی شما" data-en="Alive & Free">با همراهی شما</span>
+        </h1>
+        <p class="hero-sub" style="margin:0 auto;" data-fa="تمام نسخه‌های pnifox برای اندروید، ویندوز و لینوکس به‌صورت ۱۰۰٪ رایگان و متن‌باز منتشر می‌شوند. حمایت‌های شما صرف هزینه سرورهای تست، ترافیک، ابزارهای توسعه و نگهداری مداوم پروژه می‌شود." data-en="Every version of pnifox for Android, Windows, and Linux is 100% free and open-source. Your support covers testing servers, bandwidth, and ongoing cross-platform maintenance.">
+          تمام نسخه‌های pnifox برای اندروید، ویندوز و لینوکس به‌صورت ۱۰۰٪ رایگان و متن‌باز منتشر می‌شوند. حمایت‌های شما صرف هزینه سرورهای تست، ترافیک، ابزارهای توسعه و نگهداری مداوم پروژه می‌شود.
+        </p>
+      </div>
+    </section>
+
+    <!-- Direct Crypto Wallets -->
+    <section class="section reveal" style="padding-top:12px;">
+      <div class="container">
+        <div class="wallet-grid">
+          <!-- USDT BEP-20 -->
+          <div class="spotlight-card wallet-card highlight">
+            <div class="dl-top">
+              <strong style="font-size:1.08rem;" data-fa="تتر (USDT) — شبکه BEP-20" data-en="Tether (USDT) — BEP-20">تتر (USDT) — شبکه BEP-20</strong>
+              <span class="badge badge-green">BEP-20 (BSC)</span>
+            </div>
+            <p class="dl-desc" data-fa="کمترین کارمزد انتقال (~۵ سنت). هنگام واریز حتماً شبکه BNB Smart Chain (BEP-20) را انتخاب کنید." data-en="Lowest transfer fee (~$0.05). Make sure to select BNB Smart Chain (BEP-20) when sending.">کمترین کارمزد انتقال (~۵ سنت). هنگام واریز حتماً شبکه BNB Smart Chain (BEP-20) را انتخاب کنید.</p>
+            <div class="qr-wrap" data-qr="0x7e694537a9C4dD8BBC96595b565d01F0bB09dCc5"></div>
+            <div class="addr-box">0x7e694537a9C4dD8BBC96595b565d01F0bB09dCc5</div>
+            <button class="btn btn-emerald" type="button" data-copy="0x7e694537a9C4dD8BBC96595b565d01F0bB09dCc5" data-fa="کپی آدرس BEP-20" data-en="Copy BEP-20 Address">کپی آدرس BEP-20</button>
+          </div>
+
+          <!-- USDT / TRX TRC-20 -->
+          <div class="spotlight-card wallet-card">
+            <div class="dl-top">
+              <strong style="font-size:1.08rem;" data-fa="تتر (USDT) / ترون (TRX)" data-en="Tether (USDT) / TRON (TRX)">تتر (USDT) / ترون (TRX)</strong>
+              <span class="badge">TRON (TRC-20)</span>
+            </div>
+            <p class="dl-desc" data-fa="پشتیبانی‌شده در تمام صرافی‌های ایرانی و جهانی (Trust Wallet، TronLink و...). حتماً شبکه TRC-20 را انتخاب کنید." data-en="Supported by all wallets and exchanges (Trust Wallet, TronLink, etc.) on TRON TRC-20.">پشتیبانی‌شده در تمام صرافی‌های ایرانی و جهانی (Trust Wallet، TronLink و...). حتماً شبکه TRC-20 را انتخاب کنید.</p>
+            <div class="qr-wrap" data-qr="TCuD7E935AWL88gT1yq2J4mYWZF68B4dBr"></div>
+            <div class="addr-box">TCuD7E935AWL88gT1yq2J4mYWZF68B4dBr</div>
+            <button class="btn btn-primary" type="button" data-copy="TCuD7E935AWL88gT1yq2J4mYWZF68B4dBr" data-fa="کپی آدرس TRC-20" data-en="Copy TRC-20 Address">کپی آدرس TRC-20</button>
+          </div>
+
+          <!-- Monero XMR -->
+          <div class="spotlight-card wallet-card">
+            <div class="dl-top">
+              <strong style="font-size:1.08rem;" data-fa="مونرو (Monero XMR)" data-en="Monero (XMR) — Privacy">مونرو (Monero XMR)</strong>
+              <span class="badge badge-amber">Monero Mainnet</span>
+            </div>
+            <p class="dl-desc" data-fa="کاملاً ناشناس و غیرقابل ردیابی روی بلاکچین با کارمزد بسیار ناچیز و بدون نیاز به کوین کارمزد جداگانه." data-en="Private by default with zero public blockchain trace and minimal network fee.">کاملاً ناشناس و غیرقابل ردیابی روی بلاکچین با کارمزد بسیار ناچیز و بدون نیاز به کوین کارمزد جداگانه.</p>
+            <div class="qr-wrap" data-qr="86zNpdtxmsRDooZYp9DzANWUuQp3bYwY333fCVn5WXqMRH9xxCD7pfUaWsd9DBfu7uLLSn85RBZu6d8uGE3Fo6tEHcMXYUK"></div>
+            <div class="addr-box">86zNpdtxmsRDooZYp9DzANWUuQp3bYwY333fCVn5WXqMRH9xxCD7pfUaWsd9DBfu7uLLSn85RBZu6d8uGE3Fo6tEHcMXYUK</div>
+            <button class="btn btn-outline" type="button" data-copy="86zNpdtxmsRDooZYp9DzANWUuQp3bYwY333fCVn5WXqMRH9xxCD7pfUaWsd9DBfu7uLLSn85RBZu6d8uGE3Fo6tEHcMXYUK" data-fa="کپی آدرس Monero" data-en="Copy Monero Address">کپی آدرس Monero</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Transparency -->
+    <section class="section reveal">
+      <div class="container">
+        <div class="grid-4">
+          <div class="spotlight-card feature-card">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></div>
+            <h3 data-fa="تأمین هزینه سرورها و تست" data-en="Testing Servers & Bandwidth">تأمین هزینه سرورها و تست</h3>
+            <p data-fa="تست مداوم پروتکل‌ها، رزالورها و سازگاری روی شبکه‌های مختلف و سیستم‌عامل‌های اندروید، ویندوز و لینوکس." data-en="Continuous testing of protocols, resolvers, and builds across Android, Windows, and Linux.">تست مداوم پروتکل‌ها، رزالورها و سازگاری روی شبکه‌های مختلف و سیستم‌عامل‌های اندروید، ویندوز و لینوکس.</p>
+          </div>
+          <div class="spotlight-card feature-card">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></div>
+            <h3 data-fa="توسعه فعال و به‌روزرسانی سریع" data-en="Active Development">توسعه فعال و به‌روزرسانی سریع</h3>
+            <p data-fa="به‌روز نگه‌داشتن هسته‌های AETHER، Xray، Sing-box و ارائه سریع راهکارها هنگام تغییر روش‌های فیلترینگ." data-en="Keeping AETHER, Xray, Sing-box, and anti-censorship strategies up to date quickly.">به‌روز نگه‌داشتن هسته‌های AETHER، Xray، Sing-box و ارائه سریع راهکارها هنگام تغییر روش‌های فیلترینگ.</p>
+          </div>
+          <div class="spotlight-card feature-card">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
+            <h3 data-fa="کمک شفاف و بدون ردیابی" data-en="Zero Tracking & No KYC">کمک شفاف و بدون ردیابی</h3>
+            <p data-fa="واریزها مستقیم از کیف‌پول شما به کیف‌پول پروژه انجام می‌شود؛ هیچ اطلاعات هویتی یا ایمیلی ذخیره نمی‌شود." data-en="Transfers go directly wallet-to-wallet with zero registration, emails, or personal tracking.">واریزها مستقیم از کیف‌پول شما به کیف‌پول پروژه انجام می‌شود؛ هیچ اطلاعات هویتی یا ایمیلی ذخیره نمی‌شود.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Donation FAQ -->
+    <section class="section reveal">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-fa="پرسش‌های متداول درباره حمایت مالی" data-en="Donation FAQ">پرسش‌های متداول درباره حمایت مالی</h2>
+        </div>
+        <div class="faq-list">
+          <div class="faq-item open">
+            <button class="faq-q" type="button">
+              <span data-fa="آیا در صورت حمایت نکردن، محدودیتی در برنامه ایجاد می‌شود؟" data-en="Are any features locked behind donations?">آیا در صورت حمایت نکردن، محدودیتی در برنامه ایجاد می‌شود؟</span>
+              <span class="chev">▾</span>
+            </button>
+            <div class="faq-a" data-fa="به هیچ وجه. تمام امکانات pnifox برای همه کاربران به یک اندازه و به‌طور کامل رایگان است." data-en="Never. Every feature in pnifox is 100% free and identical for all users.">
+              به هیچ وجه. تمام امکانات pnifox برای همه کاربران به یک اندازه و به‌طور کامل رایگان است.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button class="faq-q" type="button">
+              <span data-fa="کدام شبکه کمترین کارمزد را دارد؟" data-en="Which network has the lowest fee?">کدام شبکه کمترین کارمزد را دارد؟</span>
+              <span class="chev">▾</span>
+            </button>
+            <div class="faq-a" data-fa="شبکه USDT (BEP-20) معمولاً حدود ۵ سنت کارمزد دارد و بهترین گزینه برای مبالغ کم است. اگر ناشناس بودن کامل برایتان اولویت دارد، Monero (XMR) بهترین انتخاب است." data-en="USDT on BEP-20 (~$0.05 fee) is cheapest for small donations. For maximum privacy, Monero (XMR) is recommended.">
+              شبکه USDT (BEP-20) معمولاً حدود ۵ سنت کارمزد دارد و بهترین گزینه برای مبالغ کم است. اگر ناشناس بودن کامل برایتان اولویت دارد، Monero (XMR) بهترین انتخاب است.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-grid">
+      <div>
+        <strong style="color:var(--text);">pnifox</strong> — <span data-fa="آزاد، متن‌باز (GPL-3.0) و بدون ردیابی" data-en="Free, Open-Source (GPL-3.0) & Zero-Tracking">آزاد، متن‌باز (GPL-3.0) و بدون ردیابی</span>
+      </div>
+      <div class="footer-links">
+        <a href="index.html" data-fa="صفحه اصلی" data-en="Home">صفحه اصلی</a>
+        <a href="guide.html" data-fa="راهنمای کامل" data-en="Guide">راهنمای کامل</a>
+        <a href="https://t.me/otaqe_pni" target="_blank" rel="noopener" data-fa="کانال تلگرام" data-en="Telegram">کانال تلگرام</a>
+        <a href="https://github.com/hiddenpni-maker/pnifox" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

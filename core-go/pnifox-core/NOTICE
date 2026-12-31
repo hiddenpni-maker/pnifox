@@ -1,0 +1,19 @@
+PNIFOX Core (pnifox-core)
+Copyright (c) 2026 PNIFOX Project (https://github.com/hiddenpni-maker/pnifox-core)
+
+This product includes software developed by the PNIFOX Project.
+Licensed under the GNU Affero General Public License v3.0 (AGPL-3.0-only).
+
+When bundling or integrating pnifox-core into an application, GUI client,
+service, or router firmware:
+1. Preserve this NOTICE file and the LICENSE file in your distribution.
+2. Provide clear attribution to "PNIFOX Core (https://github.com/hiddenpni-maker/pnifox-core)".
+3. Comply with AGPL-3.0 source availability requirements for any modifications
+   or derivative works.
+4. Follow TRADEMARK.md — do not use "PNIFOX" as the name or logo of an
+   unofficial third-party application.
+
+Third-Party Components:
+- quic-go (https://github.com/quic-go/quic-go) — MIT License
+- wireguard-go (https://golang.zx2c4.com/wireguard) — MIT License
+- Go Standard Library (https://go.dev) — BSD-3-Clause License

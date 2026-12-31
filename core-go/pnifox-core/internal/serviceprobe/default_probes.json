@@ -1,0 +1,291 @@
+{
+  "version": 2,
+  "cache_ttl_sec": 14400,
+  "min_stick_sec": 1800,
+  "promote_consecutive_passes": 3,
+  "services": [
+    {
+      "id": "ai_google",
+      "domain_suffixes": [
+        "gemini.google.com",
+        "geminiweb-pa.clients6.google.com",
+        "robinfrontend-pa.googleapis.com",
+        "proactivebackend-pa.googleapis.com",
+        "signaler-pa.googleapis.com",
+        "aistudio.google.com",
+        "ai.google.dev",
+        "deepmind.google",
+        "generativelanguage.googleapis.com",
+        "alkalimakersuite-pa.clients6.google.com",
+        "notebooklm.google.com",
+        "labs.google",
+        "bard.google.com"
+      ],
+      "probe": {
+        "type": "http",
+        "method": "GET",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models?key=pnifox_probe_invalid_key",
+        "timeout_ms": 6000,
+        "max_body_bytes": 8192,
+        "expect_status": [
+          400,
+          401,
+          200
+        ],
+        "reject_status": [
+          403,
+          451
+        ],
+        "inconclusive_location_contains": [
+          "/sorry",
+          "sorry/index"
+        ],
+        "reject_location_contains": [
+          "unsupported",
+          "unavailable",
+          "faq#availability"
+        ],
+        "reject_body_contains": [
+          "User location is not supported",
+          "not available in your country",
+          "unsupported region"
+        ]
+      },
+      "prefer_exits": [
+        "psiphon",
+        "opera"
+      ],
+      "bootstrap_exit": "psiphon",
+      "on_all_fail": "fail_closed"
+    },
+    {
+      "id": "ai_openai",
+      "domain_suffixes": [
+        "chatgpt.com",
+        "openai.com",
+        "oaistatic.com",
+        "oaiusercontent.com",
+        "sora.com"
+      ],
+      "probe": {
+        "type": "http",
+        "method": "GET",
+        "url": "https://api.openai.com/compliance/cookie_requirements",
+        "timeout_ms": 5000,
+        "max_body_bytes": 8192,
+        "expect_status": [
+          200
+        ],
+        "reject_status": [
+          403,
+          451
+        ],
+        "reject_body_contains": [
+          "unsupported_country",
+          "not available in your country"
+        ]
+      },
+      "prefer_exits": [
+        "psiphon",
+        "opera"
+      ],
+      "bootstrap_exit": "psiphon",
+      "on_all_fail": "fail_closed"
+    },
+    {
+      "id": "ai_anthropic",
+      "domain_suffixes": [
+        "claude.ai",
+        "anthropic.com",
+        "console.anthropic.com"
+      ],
+      "probe": {
+        "type": "http",
+        "method": "GET",
+        "url": "https://api.anthropic.com/v1/models",
+        "timeout_ms": 5000,
+        "max_body_bytes": 8192,
+        "expect_status": [
+          401,
+          200
+        ],
+        "reject_status": [
+          403,
+          451
+        ],
+        "reject_body_contains": [
+          "unsupported_country",
+          "not available in your region",
+          "permission_error"
+        ]
+      },
+      "prefer_exits": [
+        "psiphon",
+        "opera"
+      ],
+      "bootstrap_exit": "psiphon",
+      "on_all_fail": "fail_closed"
+    },
+    {
+      "id": "ai_other",
+      "domain_suffixes": [
+        "perplexity.ai",
+        "copilot.microsoft.com",
+        "grok.com",
+        "x.ai",
+        "cursor.com",
+        "cursor.sh",
+        "midjourney.com"
+      ],
+      "probe": {
+        "type": "http",
+        "method": "GET",
+        "url": "https://api.x.ai/v1/models",
+        "timeout_ms": 5000,
+        "max_body_bytes": 4096,
+        "expect_status": [
+          401,
+          400,
+          200
+        ],
+        "reject_status": [
+          403,
+          451
+        ]
+      },
+      "prefer_exits": [
+        "opera",
+        "psiphon"
+      ],
+      "bootstrap_exit": "psiphon",
+      "on_all_fail": "fail_closed"
+    },
+    {
+      "id": "dev_sanctioned",
+      "domain_suffixes": [
+        "developer.android.com",
+        "dl.google.com",
+        "firebase.google.com",
+        "console.cloud.google.com",
+        "docker.io",
+        "registry-1.docker.io",
+        "nvidia.com",
+        "developer.nvidia.com",
+        "amd.com",
+        "oracle.com",
+        "adobe.com",
+        "figma.com",
+        "canva.com",
+        "atlassian.com"
+      ],
+      "probe": {
+        "type": "http",
+        "method": "HEAD",
+        "url": "https://developer.android.com/",
+        "timeout_ms": 5000,
+        "expect_status": [
+          200,
+          301,
+          302
+        ],
+        "reject_status": [
+          403,
+          451
+        ]
+      },
+      "prefer_exits": [
+        "opera",
+        "psiphon"
+      ],
+      "bootstrap_exit": "opera",
+      "on_all_fail": "fail_closed"
+    },
+    {
+      "id": "media_gaming",
+      "domain_suffixes": [
+        "spotify.com",
+        "scdn.co",
+        "netflix.com",
+        "nflxvideo.net",
+        "twitch.tv",
+        "soundcloud.com",
+        "steampowered.com",
+        "steamcommunity.com",
+        "epicgames.com",
+        "ea.com",
+        "ubisoft.com",
+        "battle.net",
+        "riotgames.com",
+        "supercell.com"
+      ],
+      "probe": {
+        "type": "http",
+        "method": "HEAD",
+        "url": "https://open.spotify.com/",
+        "timeout_ms": 5000,
+        "expect_status": [
+          200
+        ],
+        "reject_status": [
+          302,
+          403,
+          451
+        ]
+      },
+      "prefer_exits": [
+        "opera",
+        "psiphon"
+      ],
+      "bootstrap_exit": "opera",
+      "on_all_fail": "fail_closed"
+    },
+    {
+      "id": "finance_strict",
+      "domain_suffixes": [
+        "binance.com",
+        "bybit.com",
+        "okx.com",
+        "coinbase.com",
+        "kraken.com",
+        "paypal.com",
+        "wise.com",
+        "stripe.com"
+      ],
+      "probe": {
+        "type": "none"
+      },
+      "prefer_exits": [
+        "psiphon"
+      ],
+      "bootstrap_exit": "psiphon",
+      "on_all_fail": "fail_closed",
+      "disable_auto_switch": true
+    },
+    {
+      "id": "telegram_raw",
+      "cidrs": [
+        "91.108.4.0/22",
+        "91.108.8.0/22",
+        "91.108.12.0/22",
+        "91.108.16.0/22",
+        "91.108.20.0/22",
+        "91.108.56.0/22",
+        "91.105.192.0/23",
+        "95.161.64.0/20",
+        "149.154.160.0/20",
+        "185.76.151.0/24"
+      ],
+      "probe": {
+        "type": "tcp",
+        "target": "149.154.167.91:443",
+        "timeout_ms": 4000
+      },
+      "prefer_exits": [
+        "psiphon",
+        "opera"
+      ],
+      "bootstrap_exit": "psiphon",
+      "on_all_fail": "fallback_fast"
+    }
+  ]
+}

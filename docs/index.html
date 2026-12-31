@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>pnifox — کلاینت همه‌کاره و متن‌باز رفع فیلتر و ضدتحریم</title>
+  <meta name="description" content="pnifox: کلاینت رایگان و متن‌باز (GPL-3.0) برای اندروید، ویندوز و لینوکس با ۸ موتور همزمان: AETHER، Xray، Sing-box، بهینه‌ساز گیمینگ، Firefox VPN، MHR و DNSTT." />
+  <link rel="icon" type="image/png" href="assets/pnifox_logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Animated Living Background -->
+  <canvas id="bg-network" aria-hidden="true"></canvas>
+  <div class="aurora-layer" aria-hidden="true">
+    <div class="aurora-orb orb-1"></div>
+    <div class="aurora-orb orb-2"></div>
+    <div class="aurora-orb orb-3"></div>
+  </div>
+  <div class="grid-overlay" aria-hidden="true"></div>
+
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a class="brand" href="index.html">
+        <img src="assets/pnifox_logo.png" alt="pnifox logo" />
+        <span>pnifox</span>
+        <span class="version-pill" data-latest-version>v2.9.11</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#showcase" data-fa="نمایش زنده" data-en="Showcase">نمایش زنده</a>
+        <a href="guide.html" data-fa="راهنمای کامل" data-en="Guide">راهنمای کامل</a>
+        <a href="worker.html" data-fa="سرور رایگان آیفون" data-en="iOS Free Server">سرور رایگان آیفون</a>
+        <a href="#download" data-fa="دانلود" data-en="Download">دانلود</a>
+        <a href="#engines" data-fa="موتورها" data-en="Engines">موتورها</a>
+        <a href="#projects" data-fa="پروژه‌های دیگر" data-en="More Apps">پروژه‌های دیگر</a>
+        <a href="donate.html" data-fa="حمایت مالی" data-en="Donate">حمایت مالی</a>
+      </nav>
+      <div class="nav-actions">
+        <button id="lang-toggle" class="btn btn-outline btn-sm" type="button">EN</button>
+        <a class="btn btn-emerald btn-sm nav-cta-desktop" href="donate.html" data-fa="حمایت مالی" data-en="Donate">حمایت مالی</a>
+        <button class="mobile-menu-btn" type="button" data-menu-toggle aria-label="Menu" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="mobile-drawer" data-mobile-drawer>
+      <a href="index.html" class="active" data-fa="صفحه اصلی" data-en="Home">صفحه اصلی</a>
+      <a href="guide.html" data-fa="راهنمای کامل و ساده" data-en="Complete Guide">راهنمای کامل و ساده</a>
+      <a href="worker.html" data-fa="سرور شخصی رایگان (ویژه آیفون)" data-en="Free iOS Personal Server">سرور شخصی رایگان (ویژه آیفون)</a>
+      <a href="#download" data-fa="دانلود آخرین نسخه" data-en="Download Latest">دانلود آخرین نسخه</a>
+      <a href="#engines" data-fa="۸ موتور pnifox" data-en="8 Engines">۸ موتور pnifox</a>
+      <a href="#projects" data-fa="Fox Planner و Bebineem" data-en="Fox Planner & Bebineem">Fox Planner و Bebineem</a>
+      <a href="donate.html" data-fa="حمایت مالی" data-en="Donate">حمایت مالی</a>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero Split Stage -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="hero-badge">
+            <span class="pulse-dot"></span>
+            <span data-fa="نسخه رسمی اندروید، ویندوز و لینوکس منتشر شد" data-en="Official Android, Windows & Linux Release">نسخه رسمی اندروید، ویندوز و لینوکس منتشر شد</span>
+          </div>
+          <h1>
+            <span data-fa="همه موتورهای رفع فیلتر،" data-en="Every Anti-Censorship Engine,">همه موتورهای رفع فیلتر،</span><br />
+            <span class="gradient-text" data-fa="در یک اپلیکیشن واحد." data-en="Inside One Unified App.">در یک اپلیکیشن واحد.</span>
+          </h1>
+          <p class="hero-sub" data-fa="به‌جای نصب چندین برنامه پراکنده، pnifox تمام ابزارهای AETHER، Xray، Sing-box، بهینه‌ساز گیمینگ، Firefox VPN، تونل DNS (DNSTT)، رله MHR و اسکنر IP تمیز را با رابط کاربری یکپارچه در اختیار شما می‌گذارد." data-en="Skip juggling six separate apps. pnifox unites AETHER, Xray, Sing-box, Gaming Optimizer, Firefox VPN, DNSTT, MHR Relay, and a Clean IP Scanner into one fast open-source client.">
+            به‌جای نصب چندین برنامه پراکنده، pnifox تمام ابزارهای AETHER، Xray، Sing-box، بهینه‌ساز گیمینگ، Firefox VPN، تونل DNS (DNSTT)، رله MHR و اسکنر IP تمیز را با رابط کاربری یکپارچه در اختیار شما می‌گذارد.
+          </p>
+          <div class="hero-cta">
+            <a class="btn btn-primary" href="#download">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span data-fa="دانلود مستقیم آخرین نسخه" data-en="Download Latest Release">دانلود مستقیم آخرین نسخه</span>
+            </a>
+            <a class="btn btn-emerald" href="guide.html">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+              <span data-fa="راهنمای ساده و کامل" data-en="Simple Visual Guide">راهنمای ساده و کامل</span>
+            </a>
+            <a class="btn btn-outline" href="worker.html">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>
+              <span data-fa="سرور رایگان آیفون (iOS)" data-en="Free iOS Server">سرور رایگان آیفون (iOS)</span>
+            </a>
+            <a class="btn btn-outline" href="https://t.me/otaqe_pni" target="_blank" rel="noopener">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2L15 22l-4-9-9-4 20-7z"/></svg>
+              <span data-fa="کانال تلگرام" data-en="Telegram">کانال تلگرام</span>
+            </a>
+            <a class="btn btn-outline" href="https://github.com/hiddenpni-maker/pnifox" target="_blank" rel="noopener">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg>
+              <span>GitHub</span>
+            </a>
+          </div>
+          <div class="trust-strip">
+            <div class="trust-item"><span class="pulse-dot"></span><span data-fa="متن‌باز GPL-3.0" data-en="Open-Source GPL-3.0">متن‌باز GPL-3.0</span></div>
+            <div class="trust-item"><span data-fa="بدون تبلیغات و ثبت‌نام" data-en="Zero Ads / No Sign-Up">بدون تبلیغات و ثبت‌نام</span></div>
+            <div class="trust-item"><span data-fa="تأیید اصالت SHA-256" data-en="SHA-256 Verified">تأیید اصالت SHA-256</span></div>
+          </div>
+        </div>
+
+        <div class="hero-visual">
+          <div class="hero-frame">
+            <div class="hero-frame-inner">
+              <img src="assets/hero-cyberfox.jpg" alt="pnifox Cyber-Fox 3D Artwork" />
+            </div>
+          </div>
+          <div class="float-chip top-chip">
+            <span class="pulse-dot"></span>
+            <span>Android • Windows • Linux x64</span>
+          </div>
+          <div class="float-chip bottom-chip">
+            <span data-fa="۸ موتور بومی • آپدیت قابل ادامه" data-en="8 Native Cores • Resumable Updates">۸ موتور بومی • آپدیت قابل ادامه</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive 3D Showcase Carousel -->
+    <section id="showcase" class="section reveal">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-fa="اکوسیستم pnifox از نزدیک" data-en="Explore the pnifox Ecosystem">اکوسیستم pnifox از نزدیک</h2>
+          <p data-fa="روی هر بخش کلیک کنید تا قابلیت‌های کلیدی و معماری چندموتوره pnifox را ببینید." data-en="Switch between modules to explore pnifox's unified multi-engine architecture.">
+            روی هر بخش کلیک کنید تا قابلیت‌های کلیدی و معماری چندموتوره pnifox را ببینید.
+          </p>
+        </div>
+
+        <div id="showcase-shell" class="showcase-shell spotlight-card">
+          <div class="showcase-media">
+            <img class="showcase-slide-img active" src="assets/showcase-nexus.jpg" alt="pnifox Multi-Engine Core Nexus" />
+            <img class="showcase-slide-img" src="assets/showcase-gaming.jpg" alt="pnifox Gaming Latency Optimizer" />
+            <img class="showcase-slide-img" src="assets/hero-cyberfox.jpg" alt="pnifox Cross-Platform Client" />
+            <div id="sc-tag" class="showcase-overlay-tag">8 CORES • ONE UNIFIED APP</div>
+          </div>
+
+          <div class="showcase-info">
+            <div class="showcase-pills">
+              <button class="sc-pill active" type="button" data-fa="موتورهای چندگانه" data-en="Multi-Engine">موتورهای چندگانه</button>
+              <button class="sc-pill" type="button" data-fa="بهینه‌ساز گیمینگ" data-en="Gaming">بهینه‌ساز گیمینگ</button>
+              <button class="sc-pill" type="button" data-fa="۳ سیستم‌عامل" data-en="3 Platforms">۳ سیستم‌عامل</button>
+            </div>
+            <h3 id="sc-title" style="font-size:1.38rem;font-weight:900;line-height:1.35;">۸ موتور تخصصی، بدون شلوغی و نصب چند برنامه</h3>
+            <p id="sc-desc" style="color:var(--muted);font-size:0.93rem;"></p>
+            <ul id="sc-bullets" class="showcase-bullets"></ul>
+            <div class="showcase-controls">
+              <button id="sc-prev" class="btn btn-outline btn-sm" type="button" aria-label="Previous">‹</button>
+              <button id="sc-next" class="btn btn-outline btn-sm" type="button" aria-label="Next">›</button>
+              <a class="btn btn-primary btn-sm" href="#download" data-fa="دریافت رایگان" data-en="Get Free">دریافت رایگان</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Download Hub -->
+    <section id="download" class="section reveal">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-fa="دانلود رسمی آخرین نسخه" data-en="Official Downloads">دانلود رسمی آخرین نسخه</h2>
+          <p data-fa="لینک‌ها به‌صورت خودکار به آخرین ریلیز رسمی در GitHub Releases متصل هستند." data-en="All links automatically point to the latest official GitHub Release artifacts.">
+            لینک‌ها به‌صورت خودکار به آخرین ریلیز رسمی در GitHub Releases متصل هستند.
+          </p>
+        </div>
+
+        <div class="spotlight-card card-pad">
+          <div class="tabs-wrap">
+            <div class="tabs" data-tab-group="dl">
+              <button class="tab-btn active" type="button" data-tab="android" data-fa="اندروید (Android)" data-en="Android (APK)">اندروید (Android)</button>
+              <button class="tab-btn" type="button" data-tab="windows" data-fa="ویندوز (Windows x64)" data-en="Windows (x64)">ویندوز (Windows x64)</button>
+              <button class="tab-btn" type="button" data-tab="linux" data-fa="لینوکس (Linux x64)" data-en="Linux (x64)">لینوکس (Linux x64)</button>
+            </div>
+          </div>
+
+          <!-- Android Panel -->
+          <div class="tab-panel active" data-panel-group="dl" data-panel="android">
+            <div class="dl-grid">
+              <div class="dl-box recommended">
+                <div>
+                  <div class="dl-top">
+                    <span class="dl-title">ARM64 (arm64-v8a)</span>
+                    <span class="badge" data-fa="پیشنهادی" data-en="Recommended">پیشنهادی</span>
+                  </div>
+                  <p class="dl-desc" data-fa="مناسب تقریباً تمام گوشی‌های اندرویدی جدید (۶۴ بیتی) با کمترین حجم." data-en="Best choice for almost all modern 64-bit Android smartphones.">مناسب تقریباً تمام گوشی‌های اندرویدی جدید (۶۴ بیتی) با کمترین حجم.</p>
+                </div>
+                <div>
+                  <div class="dl-meta"><span>pnifox-arm64-v8a.apk</span><span data-asset-size="pnifox-arm64-v8a.apk"></span></div>
+                  <a class="btn btn-primary" style="width:100%;margin-top:8px;" data-asset="pnifox-arm64-v8a.apk" href="https://github.com/hiddenpni-maker/pnifox/releases/latest" data-fa="دانلود نسخه ARM64" data-en="Download ARM64 APK">دانلود نسخه ARM64</a>
+                </div>
+              </div>
+
+              <div class="dl-box">
+                <div>
+                  <div class="dl-top">
+                    <span class="dl-title">Universal APK</span>
+                    <span class="badge badge-green" data-fa="همه دستگاه‌ها" data-en="All Devices">همه دستگاه‌ها</span>
+                  </div>
+                  <p class="dl-desc" data-fa="اگر معماری گوشی خود را نمی‌دانید، روی تمام گوشی‌ها و شبیه‌سازها نصب می‌شود." data-en="Works on every Android phone, tablet, and emulator if unsure of architecture.">اگر معماری گوشی خود را نمی‌دانید، روی تمام گوشی‌ها و شبیه‌سازها نصب می‌شود.</p>
+                </div>
+                <div>
+                  <div class="dl-meta"><span>pnifox-universal.apk</span><span data-asset-size="pnifox-universal.apk"></span></div>
+                  <a class="btn btn-outline" style="width:100%;margin-top:8px;" data-asset="pnifox-universal.apk" href="https://github.com/hiddenpni-maker/pnifox/releases/latest" data-fa="دانلود نسخه Universal" data-en="Download Universal APK">دانلود نسخه Universal</a>
+                </div>
+              </div>
+
+              <div class="dl-box">
+                <div>
+                  <div class="dl-top">
+                    <span class="dl-title">ARMv7 (32-bit)</span>
+                    <span class="badge badge-amber" data-fa="گوشی‌های قدیمی" data-en="Legacy 32-bit">گوشی‌های قدیمی</span>
+                  </div>
+                  <p class="dl-desc" data-fa="مخصوص گوشی‌های ۳۲ بیتی قدیمی‌تر و برخی اندروید باکس‌ها." data-en="For older 32-bit Android phones and legacy Android TV boxes.">مخصوص گوشی‌های ۳۲ بیتی قدیمی‌تر و برخی اندروید باکس‌ها.</p>
+                </div>
+                <div>
+                  <div class="dl-meta"><span>pnifox-armeabi-v7a.apk</span><span data-asset-size="pnifox-armeabi-v7a.apk"></span></div>
+                  <a class="btn btn-outline" style="width:100%;margin-top:8px;" data-asset="pnifox-armeabi-v7a.apk" href="https://github.com/hiddenpni-maker/pnifox/releases/latest" data-fa="دانلود نسخه ARMv7" data-en="Download ARMv7 APK">دانلود نسخه ARMv7</a>
+                </div>
+              </div>
+            </div>
+            <div class="sha-row">
+              <span data-fa="تمامی فایل‌ها مستقیماً توسط GitHub Actions بیلد و هش‌گذاری می‌شوند." data-en="All APKs are built and hashed transparently by GitHub Actions.">تمامی فایل‌ها مستقیماً توسط GitHub Actions بیلد و هش‌گذاری می‌شوند.</span>
+              <a class="btn btn-outline btn-sm" data-asset="SHA256SUMS.txt" href="https://github.com/hiddenpni-maker/pnifox/releases/latest">SHA256SUMS.txt</a>
+            </div>
+          </div>
+
+          <!-- Windows Panel -->
+          <div class="tab-panel" data-panel-group="dl" data-panel="windows">
+            <div class="dl-grid">
+              <div class="dl-box recommended">
+                <div>
+                  <div class="dl-top">
+                    <span class="dl-title">Windows Installer (.exe)</span>
+                    <span class="badge" data-fa="پیشنهادی" data-en="Recommended">پیشنهادی</span>
+                  </div>
+                  <p class="dl-desc" data-fa="نصب‌کننده اختصاصی ویندوز ۱۰/۱۱ همراه با اجرای خودکار Admin و تمام هسته‌ها + WinTUN." data-en="Full Windows 10/11 installer with automatic Admin UAC, WinTUN, and all native cores.">نصب‌کننده اختصاصی ویندوز ۱۰/۱۱ همراه با اجرای خودکار Admin و تمام هسته‌ها + WinTUN.</p>
+                </div>
+                <div>
+                  <div class="dl-meta"><span>pnifox-windows-x64-setup.exe</span><span data-asset-size="pnifox-windows-x64-setup.exe"></span></div>
+                  <a class="btn btn-primary" style="width:100%;margin-top:8px;" data-asset="pnifox-windows-x64-setup.exe" href="https://github.com/hiddenpni-maker/pnifox/releases/latest" data-fa="دانلود فایل نصبی ویندوز" data-en="Download Windows Setup">دانلود فایل نصبی ویندوز</a>
+                </div>
+              </div>
+
+              <div class="dl-box">
+                <div>
+                  <div class="dl-top">
+                    <span class="dl-title">Windows Portable (.zip)</span>
+                    <span class="badge badge-green" data-fa="بدون نیاز به نصب" data-en="No Install">بدون نیاز به نصب</span>
+                  </div>
+                  <p class="dl-desc" data-fa="نسخه پرتابل فشرده؛ از حالت فشرده خارج کنید و مستقیم اجرا کنید." data-en="Extract and run immediately with no system installation required.">نسخه پرتابل فشرده؛ از حالت فشرده خارج کنید و مستقیم اجرا کنید.</p>
+                </div>
+                <div>
+                  <div class="dl-meta"><span>pnifox-windows-x64-portable.zip</span><span data-asset-size="pnifox-windows-x64-portable.zip"></span></div>
+                  <a class="btn btn-outline" style="width:100%;margin-top:8px;" data-asset="pnifox-windows-x64-portable.zip" href="https://github.com/hiddenpni-maker/pnifox/releases/latest" data-fa="دانلود نسخه پرتابل" data-en="Download Portable ZIP">دانلود نسخه پرتابل</a>
+                </div>
+              </div>
+            </div>
+            <div class="sha-row">
+              <span data-fa="شامل تمام باینری‌های بومی ویندوز ۶۴ بیتی (نیازی به نصب جداگانه جاوا نیست)." data-en="Bundles JVM runtime and all 64-bit Windows native cores (no Java install needed).">شامل تمام باینری‌های بومی ویندوز ۶۴ بیتی (نیازی به نصب جداگانه جاوا نیست).</span>
+              <a class="btn btn-outline btn-sm" data-asset="SHA256SUMS-windows.txt" href="https://github.com/hiddenpni-maker/pnifox/releases/latest">SHA256SUMS-windows.txt</a>
+            </div>
+          </div>
+
+          <!-- Linux Panel -->
+          <div class="tab-panel" data-panel-group="dl" data-panel="linux">
+            <div class="dl-grid">
+              <div class="dl-box recommended">
+                <div>
+                  <div class="dl-top">
+                    <span class="dl-title">Debian / Ubuntu (.deb)</span>
+                    <span class="badge" data-fa="پیشنهادی" data-en="Recommended">پیشنهادی</span>
+                  </div>
+                  <p class="dl-desc" data-fa="بسته نصبی رسمی برای Ubuntu، Debian، Linux Mint و Pop!_OS همراه با آیکون منو و کل هسته‌ها." data-en="Official package for Ubuntu, Debian, Linux Mint & Pop!_OS with desktop shortcut and all cores.">بسته نصبی رسمی برای Ubuntu، Debian، Linux Mint و Pop!_OS همراه با آیکون منو و کل هسته‌ها.</p>
+                </div>
+                <div>
+                  <div class="dl-meta"><span>pnifox-linux-x64.deb</span><span data-asset-size="pnifox-linux-x64.deb"></span></div>
+                  <a class="btn btn-primary" style="width:100%;margin-top:8px;" data-asset="pnifox-linux-x64.deb" href="https://github.com/hiddenpni-maker/pnifox/releases/latest" data-fa="دانلود بسته .deb لینوکس" data-en="Download Linux .deb">دانلود بسته .deb لینوکس</a>
+                </div>
+              </div>
+
+              <div class="dl-box">
+                <div>
+                  <div class="dl-top">
+                    <span class="dl-title">Linux Portable (.tar.gz)</span>
+                    <span class="badge badge-green" data-fa="همه توزیع‌ها" data-en="All Distros">همه توزیع‌ها</span>
+                  </div>
+                  <p class="dl-desc" data-fa="مناسب Arch، Fedora، Manjaro و سایر توزیع‌های لینوکس ۶۴ بیتی." data-en="Works on Arch, Fedora, Manjaro, openSUSE, and any x86_64 Linux distro.">مناسب Arch، Fedora، Manjaro و سایر توزیع‌های لینوکس ۶۴ بیتی.</p>
+                </div>
+                <div>
+                  <div class="dl-meta"><span>pnifox-linux-x64-portable.tar.gz</span><span data-asset-size="pnifox-linux-x64-portable.tar.gz"></span></div>
+                  <a class="btn btn-outline" style="width:100%;margin-top:8px;" data-asset="pnifox-linux-x64-portable.tar.gz" href="https://github.com/hiddenpni-maker/pnifox/releases/latest" data-fa="دانلود نسخه پرتابل لینوکس" data-en="Download Portable .tar.gz">دانلود نسخه پرتابل لینوکس</a>
+                </div>
+              </div>
+            </div>
+            <div class="sha-row">
+              <span data-fa="پشتیبانی از Linux TUN (با sudo -E) و پروکسی دسکتاپ GNOME/KDE." data-en="Supports full Linux TUN (via sudo -E) and GNOME/KDE desktop proxy.">پشتیبانی از Linux TUN (با sudo -E) و پروکسی دسکتاپ GNOME/KDE.</span>
+              <a class="btn btn-outline btn-sm" data-asset="SHA256SUMS-linux.txt" href="https://github.com/hiddenpni-maker/pnifox/releases/latest">SHA256SUMS-linux.txt</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- All-in-One Engines -->
+    <section id="engines" class="section reveal">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-fa="۸ موتور تخصصی در یک برنامه واحد" data-en="8 Specialized Engines in One App">۸ موتور تخصصی در یک برنامه واحد</h2>
+          <p data-fa="هر شرایط شبکه‌ای که پیش بیاید، ابزار دقیق و مناسبش با یک کلیک در دسترس است." data-en="No matter how restrictive the network becomes, the right circumvention core is one tap away.">
+            هر شرایط شبکه‌ای که پیش بیاید، ابزار دقیق و مناسبش با یک کلیک در دسترس است.
+          </p>
+        </div>
+
+        <div class="grid-4">
+          <div class="spotlight-card feature-card">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg></div>
+            <h3 data-fa="هاب رفع فیلتر AETHER" data-en="AETHER Unblock Hub">هاب رفع فیلتر AETHER</h3>
+            <p data-fa="اتصال هوشمند MASQUE، WARP، WG-in-MASQUE، سایفون و Tor (obfs4) با انتخاب خودکار بهترین مسیر." data-en="Smart MASQUE, WARP, WG-in-MASQUE, Psiphon, and Tor obfs4 with automatic best-path routing.">اتصال هوشمند MASQUE، WARP، WG-in-MASQUE، سایفون و Tor (obfs4) با انتخاب خودکار بهترین مسیر.</p>
+          </div>
+
+          <div class="spotlight-card feature-card">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></div>
+            <h3 data-fa="Xray-core و Sing-box" data-en="Xray-core & Sing-box">Xray-core و Sing-box</h3>
+            <p data-fa="پشتیبانی کامل از VLESS Reality، VMess، Trojan، Hysteria2، WireGuard، SSH و سابسکریپشن." data-en="Full support for VLESS Reality, VMess, Trojan, Hysteria2, WireGuard, SSH, and subscriptions.">پشتیبانی کامل از VLESS Reality، VMess، Trojan، Hysteria2، WireGuard، SSH و سابسکریپشن.</p>
+          </div>
+
+          <div class="spotlight-card feature-card">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="4"/><path d="M6 12h4m-2-2v4"/><circle cx="16.5" cy="10.5" r="1"/><circle cx="18.5" cy="13.5" r="1"/></svg></div>
+            <h3 data-fa="بهینه‌ساز گیمینگ" data-en="Gaming Optimizer">بهینه‌ساز گیمینگ</h3>
+            <p data-fa="ضدDPI محلی (TCP SNI Split)، DNS ضدتحریم، WARP Gaming با سوییچ خودکار H3→H2 و پینگ واقعی TLS." data-en="Local TCP SNI DPI Desync, Anti-Sanction DNS, Gaming WARP with H3-to-H2 fallback, and real TLS ping.">ضدDPI محلی (TCP SNI Split)، DNS ضدتحریم، WARP Gaming با سوییچ خودکار H3→H2 و پینگ واقعی TLS.</p>
+          </div>
+
+          <div class="spotlight-card feature-card">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></div>
+            <h3 data-fa="Firefox VPN (موزیلا)" data-en="Firefox VPN (Mozilla)">Firefox VPN (موزیلا)</h3>
+            <p data-fa="رایگان و فعلاً نامحدود (تا ژانویه ۲۰۲۷) روی سرورهای پرسرعت Fastly با IP تمیز برای Gemini و ChatGPT + پل ایرانسل." data-en="Free & currently unlimited (through Jan 2027) on fast Fastly HTTP/2 & HTTP/3 servers with clean AI-ready IPs + Irancell Bridge.">رایگان و فعلاً نامحدود (تا ژانویه ۲۰۲۷) روی سرورهای پرسرعت Fastly با IP تمیز برای Gemini و ChatGPT + پل ایرانسل.</p>
+          </div>
+
+          <div class="spotlight-card feature-card">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/></svg></div>
+            <h3 data-fa="تونل DNS و نجات در نت ملی" data-en="DNSTT & Blackout Rescue">تونل DNS و نجات در نت ملی</h3>
+            <p data-fa="تونل DNSTT چندفرکانسه روی پورت ۵۳، اسکنر رزالورهای تمیز و ابزار مدیریت پراکسی تلگرام." data-en="Multi-channel DNSTT over Port 53, clean resolver scanner, and Telegram proxy toolkit.">تونل DNSTT چندفرکانسه روی پورت ۵۳، اسکنر رزالورهای تمیز و ابزار مدیریت پراکسی تلگرام.</p>
+          </div>
+
+          <div class="spotlight-card feature-card">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></div>
+            <h3 data-fa="رله MHR (Apps Script)" data-en="MHR HTTP Relay">رله MHR (Apps Script)</h3>
+            <p data-fa="عبور ترافیک از رله HTTP و SNI Fronting برای شرایطی که پروتکل‌های معمول مسدود شده‌اند." data-en="HTTP Relay via Google Apps Script and SNI fronting when standard VPN protocols are blocked.">عبور ترافیک از رله HTTP و SNI Fronting برای شرایطی که پروتکل‌های معمول مسدود شده‌اند.</p>
+          </div>
+
+          <div class="spotlight-card feature-card">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></div>
+            <h3 data-fa="اسکنر IP تمیز و اسپیدتست" data-en="Clean IP Scanner & Speedtest">اسکنر IP تمیز و اسپیدتست</h3>
+            <p data-fa="پیدا کردن سریع‌ترین آی‌پی‌های تمیز کلودفلر همراه با تست سرعت واقعی چنداستریمه داخل تانل." data-en="Find low-latency Cloudflare IPs and run multi-stream real speedtests inside the VPN tunnel.">پیدا کردن سریع‌ترین آی‌پی‌های تمیز کلودفلر همراه با تست سرعت واقعی چنداستریمه داخل تانل.</p>
+          </div>
+
+          <div class="spotlight-card feature-card">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
+            <h3 data-fa="بایپس ایران و آپدیت قابل ادامه" data-en="Iran Bypass & Resumable Updates">بایپس ایران و آپدیت قابل ادامه</h3>
+            <p data-fa="عبور مستقیم سایت‌های ایرانی و بانکی بدون قطع VPN + دانلود آپدیت قابل ادامه حتی پس از بستن برنامه." data-en="Direct routing for domestic/banking sites plus HTTP Range resumable in-app updates.">عبور مستقیم سایت‌های ایرانی و بانکی بدون قطع VPN + دانلود آپدیت قابل ادامه حتی پس از بستن برنامه.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Motion-Graphic Academy Banner -->
+    <section class="section reveal" style="padding-top:10px;">
+      <div class="container">
+        <div class="academy-preview spotlight-card">
+          <div>
+            <span class="badge badge-green" style="margin-bottom:10px;display:inline-block;" data-fa="راهنمای تصویری و ساده" data-en="Interactive Visual Guide">راهنمای تصویری و ساده</span>
+            <h2 style="font-size:1.58rem;line-height:1.35;margin-bottom:10px;" data-fa="مطمئن نیستید کدوم موتور و روش اتصال برای شما بهتره؟" data-en="Not Sure Which Connection Mode Fits Your Network?">مطمئن نیستید کدوم موتور و روش اتصال برای شما بهتره؟</h2>
+            <p style="color:#cbd5e1;font-size:0.94rem;" data-fa="بدون نیاز به دانش شبکه! مسیر عبور ترافیک هر ۸ موتور pnifox و همچنین امکانات Fox Planner و Bebineem را با مثال‌های ساده و انیمیشن تعاملی یاد بگیرید." data-en="No networking background needed. Explore every pnifox engine plus Fox Planner and Bebineem with interactive step-by-step flow diagrams.">
+              بدون نیاز به دانش شبکه! مسیر عبور ترافیک هر ۸ موتور pnifox و همچنین امکانات Fox Planner و Bebineem را با مثال‌های ساده و انیمیشن تعاملی یاد بگیرید.
+            </p>
+            <div class="quick-jump-chips">
+              <a class="jump-chip" href="guide.html#aether">AETHER</a>
+              <a class="jump-chip" href="guide.html#gaming" data-fa="بهینه‌ساز گیمینگ" data-en="Gaming">بهینه‌ساز گیمینگ</a>
+              <a class="jump-chip" href="guide.html#personal" data-fa="سرور شخصی" data-en="Personal">سرور شخصی</a>
+              <a class="jump-chip" href="guide.html#firefox">Firefox VPN</a>
+              <a class="jump-chip" href="guide.html#dnstt" data-fa="DNSTT نت ملی" data-en="DNSTT Rescue">DNSTT نت ملی</a>
+              <a class="jump-chip" href="guide.html#mhr">MHR Relay</a>
+              <a class="jump-chip" href="guide.html#desktop">Proxy vs TUN</a>
+              <a class="jump-chip" href="guide.html#foxplanner" data-fa="آموزش Fox Planner" data-en="Fox Planner Guide">آموزش Fox Planner</a>
+              <a class="jump-chip" href="guide.html#bebineem" data-fa="آموزش Bebineem" data-en="Bebineem Guide">آموزش Bebineem</a>
+            </div>
+            <a class="btn btn-primary" href="guide.html" data-fa="ورود به راهنمای کامل و ساده ←" data-en="Open Complete Guide →">ورود به راهنمای کامل و ساده ←</a>
+          </div>
+
+          <div class="flow-sim-box" style="margin-bottom:0;">
+            <div class="flow-sim-top" style="margin-bottom:12px;">
+              <div class="flow-sim-label">
+                <span class="pulse-dot"></span>
+                <span data-fa="نمونه مسیر اتصال هوشمند" data-en="Live Smart Routing Preview">نمونه مسیر اتصال هوشمند</span>
+              </div>
+              <span class="badge badge-green" data-fa="۱۷ بخش آموزشی" data-en="17 Modules">۱۷ بخش آموزشی</span>
+            </div>
+            <div class="flow-track" style="grid-template-columns:1fr;gap:10px;">
+              <div class="flow-node home-flow-node lit" style="flex-direction:row;text-align:start;align-items:center;padding:12px 14px;gap:12px;">
+                <div class="flow-icon-ring" style="width:42px;height:42px;flex-shrink:0;font-size:1.2rem;">📱</div>
+                <div class="flow-node-text">
+                  <div class="flow-node-title" data-fa="۱. انتخاب ساده بر اساس نیاز شما" data-en="1. Pick What You Need">۱. انتخاب ساده بر اساس نیاز شما</div>
+                  <div class="flow-node-sub" data-fa="وب‌گردی رایگان، بازی کم‌پینگ، یا نجات در اختلال شدید" data-en="Free browsing, low-ping gaming, or blackout rescue">وب‌گردی رایگان، بازی کم‌پینگ، یا نجات در اختلال شدید</div>
+                </div>
+              </div>
+              <div class="flow-node home-flow-node" style="flex-direction:row;text-align:start;align-items:center;padding:12px 14px;gap:12px;">
+                <div class="flow-icon-ring" style="width:42px;height:42px;flex-shrink:0;font-size:1.2rem;">🛡️</div>
+                <div class="flow-node-text">
+                  <div class="flow-node-title" data-fa="۲. توضیح بی‌تکلف همه پروتکل‌ها" data-en="2. Zero-Jargon Explanations">۲. توضیح بی‌تکلف همه پروتکل‌ها</div>
+                  <div class="flow-node-sub" data-fa="فرق MASQUE، WireGuard، HTTP/2، DNS Spy و TUN به زبان ساده" data-en="Plain-language guide to MASQUE, WireGuard, DNS Spy & TUN">فرق MASQUE، WireGuard، HTTP/2، DNS Spy و TUN به زبان ساده</div>
+                </div>
+              </div>
+              <div class="flow-node home-flow-node" style="flex-direction:row;text-align:start;align-items:center;padding:12px 14px;gap:12px;">
+                <div class="flow-icon-ring" style="width:42px;height:42px;flex-shrink:0;font-size:1.2rem;">🌍</div>
+                <div class="flow-node-text">
+                  <div class="flow-node-title" data-fa="۳. همراه با آموزش Fox Planner و Bebineem" data-en="3. Includes Fox Planner & Bebineem">۳. همراه با آموزش Fox Planner و Bebineem</div>
+                  <div class="flow-node-sub" data-fa="قدم‌به‌قدم، بدون شلوغی و کاملاً سازگار با موبایل" data-en="Step-by-step, clutter-free & mobile-friendly">قدم‌به‌قدم، بدون شلوغی و کاملاً سازگار با موبایل</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Quick Setup Guide -->
+    <section id="setup" class="section reveal">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-fa="راهنمای سریع نصب و اجرا" data-en="Quick Setup Guide">راهنمای سریع نصب و اجرا</h2>
+          <p data-fa="در کمتر از یک دقیقه pnifox را روی دستگاه خود نصب و اجرا کنید." data-en="Install and run pnifox cleanly on your platform in under a minute.">در کمتر از یک دقیقه pnifox را روی دستگاه خود نصب و اجرا کنید.</p>
+        </div>
+
+        <div class="spotlight-card card-pad">
+          <div class="tabs-wrap">
+            <div class="tabs" data-tab-group="guide">
+              <button class="tab-btn active" type="button" data-tab="g-linux" data-fa="لینوکس (.deb)" data-en="Linux (.deb)">لینوکس (.deb)</button>
+              <button class="tab-btn" type="button" data-tab="g-windows" data-fa="ویندوز (WinTUN)" data-en="Windows (WinTUN)">ویندوز (WinTUN)</button>
+              <button class="tab-btn" type="button" data-tab="g-android" data-fa="اندروید (Play Protect)" data-en="Android (Play Protect)">اندروید (Play Protect)</button>
+            </div>
+          </div>
+
+          <div class="tab-panel active" data-panel-group="guide" data-panel="g-linux">
+            <div class="steps-list">
+              <div class="step-item">
+                <strong data-fa="۱. دانلود و نصب با یک دستور در ترمینال (Ubuntu / Debian):" data-en="1. Download & install on Ubuntu / Debian:">۱. دانلود و نصب با یک دستور در ترمینال (Ubuntu / Debian):</strong>
+                <div class="code-block">
+                  <button id="linux-install-copy" class="btn btn-outline btn-sm copy-code-btn" type="button" data-copy='curl -fL "https://github.com/hiddenpni-maker/pnifox/releases/download/v2.9.11/pnifox-linux-x64.deb" -o pnifox-linux-x64.deb&#10;sudo apt update && sudo apt install -y ./pnifox-linux-x64.deb'>کپی</button>
+                  <code id="linux-install-cmd">curl -fL "https://github.com/hiddenpni-maker/pnifox/releases/download/v2.9.11/pnifox-linux-x64.deb" -o pnifox-linux-x64.deb
+sudo apt update && sudo apt install -y ./pnifox-linux-x64.deb</code>
+                </div>
+              </div>
+              <div class="step-item">
+                <strong data-fa="۲. اجرا در حالت عادی یا Linux TUN کامل (برای کل سیستم و بازی‌ها):" data-en="2. Launch normally or with full Linux TUN (all system traffic):">۲. اجرا در حالت عادی یا Linux TUN کامل (برای کل سیستم و بازی‌ها):</strong>
+                <div class="code-block">
+                  <button class="btn btn-outline btn-sm copy-code-btn" type="button" data-copy="sudo -E /opt/pnifox/bin/pnifox">کپی</button>
+                  <code>sudo -E /opt/pnifox/bin/pnifox</code>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="tab-panel" data-panel-group="guide" data-panel="g-windows">
+            <div class="steps-list">
+              <div class="step-item" data-fa="۱. فایل pnifox-windows-x64-setup.exe را اجرا کنید و مراحل نصب را تا پایان دنبال کنید." data-en="1. Run pnifox-windows-x64-setup.exe and complete the quick installer.">۱. فایل pnifox-windows-x64-setup.exe را اجرا کنید و مراحل نصب را تا پایان دنبال کنید.</div>
+              <div class="step-item" data-fa="۲. برنامه به‌صورت خودکار با دسترسی Administrator اجرا می‌شود تا حالت WinTUN (مناسب کل سیستم و بازی‌ها) بدون خطا فعال باشد." data-en="2. pnifox automatically elevates as Administrator so WinTUN mode works out of the box for all apps and games.">۲. برنامه به‌صورت خودکار با دسترسی Administrator اجرا می‌شود تا حالت WinTUN (مناسب کل سیستم و بازی‌ها) بدون خطا فعال باشد.</div>
+              <div class="step-item" data-fa="۳. اگر Windows SmartScreen پیام داد، روی More info و سپس Run anyway بزنید (تمام فایل‌ها با سورس عمومی در GitHub Actions ساخته شده‌اند)." data-en="3. If Windows SmartScreen appears, click More info -> Run anyway (all binaries are transparently built by GitHub Actions).">۳. اگر Windows SmartScreen پیام داد، روی More info و سپس Run anyway بزنید (تمام فایل‌ها با سورس عمومی در GitHub Actions ساخته شده‌اند).</div>
+            </div>
+          </div>
+
+          <div class="tab-panel" data-panel-group="guide" data-panel="g-android">
+            <div class="steps-list">
+              <div class="step-item" data-fa="۱. نسخه ARM64 (یا Universal) را دانلود و روی فایل APK بزنید." data-en="1. Download the ARM64 (or Universal) APK and tap to install.">۱. نسخه ARM64 (یا Universal) را دانلود و روی فایل APK بزنید.</div>
+              <div class="step-item" data-fa="۲. چون برنامه خارج از Google Play نصب می‌شود و از سرویس VPN استفاده می‌کند، ممکن است Google Play Protect پیشنهاد اسکن بدهد؛ روی «اسکن / Scan» یا «نصب به‌هرحال / Install anyway» بزنید." data-en="2. Because the APK is sideloaded outside Google Play and uses VpnService, Google Play Protect may prompt to scan — tap Scan or Install anyway.">۲. چون برنامه خارج از Google Play نصب می‌شود و از سرویس VPN استفاده می‌کند، ممکن است Google Play Protect پیشنهاد اسکن بدهد؛ روی «اسکن / Scan» یا «نصب به‌هرحال / Install anyway» بزنید.</div>
+              <div class="step-item" data-fa="۳. پس از نصب، آپدیت‌های بعدی مستقیم از داخل خود برنامه با قابلیت ادامه دانلود (Resumable) انجام می‌شوند." data-en="3. Future updates download right inside the app with resume support and SHA-256 verification.">۳. پس از نصب، آپدیت‌های بعدی مستقیم از داخل خود برنامه با قابلیت ادامه دانلود (Resumable) انجام می‌شوند.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section id="faq" class="section reveal">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-fa="سوالات متداول" data-en="Frequently Asked Questions">سوالات متداول</h2>
+        </div>
+        <div class="faq-list">
+          <div class="faq-item open">
+            <button class="faq-q" type="button">
+              <span data-fa="آیا pnifox رایگان است و در آینده پولی می‌شود؟" data-en="Is pnifox free, and will it stay free?">آیا pnifox رایگان است و در آینده پولی می‌شود؟</span>
+              <span class="chev">▾</span>
+            </button>
+            <div class="faq-a" data-fa="بله، pnifox کاملاً رایگان و متن‌باز (تحت لایسنس GPL-3.0) است و رایگان خواهد ماند. تمامی فایل‌های اجرایی مستقیماً از کد عمومی روی GitHub Actions ساخته می‌شوند." data-en="Yes, pnifox is 100% free and open-source under GNU GPL-3.0. All releases are built transparently from public source on GitHub Actions.">
+              بله، pnifox کاملاً رایگان و متن‌باز (تحت لایسنس GPL-3.0) است و رایگان خواهد ماند. تمامی فایل‌های اجرایی مستقیماً از کد عمومی روی GitHub Actions ساخته می‌شوند.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button class="faq-q" type="button">
+              <span data-fa="آیا سایت‌های ایرانی و بانکی بدون قطع فیلترشکن باز می‌شوند؟" data-en="Do Iranian domestic and banking websites bypass the VPN?">آیا سایت‌های ایرانی و بانکی بدون قطع فیلترشکن باز می‌شوند؟</span>
+              <span class="chev">▾</span>
+            </button>
+            <div class="faq-a" data-fa="بله؛ گزینه «عبور مستقیم سایت‌های ایرانی و بانکی» به‌طور پیش‌فرض روشن است و دامنه‌های .ir و سایت‌های پرکاربرد داخلی غیر .ir را مستقیم و بدون عبور از تونل باز می‌کند." data-en="Yes. Whitelist Iran Sites is enabled by default across Xray, Sing-box, AETHER, and System Proxy so domestic and banking sites connect directly.">
+              بله؛ گزینه «عبور مستقیم سایت‌های ایرانی و بانکی» به‌طور پیش‌فرض روشن است و دامنه‌های .ir و سایت‌های پرکاربرد داخلی غیر .ir را مستقیم و بدون عبور از تونل باز می‌کند.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button class="faq-q" type="button">
+              <span data-fa="چرا نسخه آیفون (iOS) منتشر نشده است؟" data-en="Why is there no iOS / iPhone build yet?">چرا نسخه آیفون (iOS) منتشر نشده است؟</span>
+              <span class="chev">▾</span>
+            </button>
+            <div class="faq-a" data-fa="اپل اجازه اجرای هسته‌های مستقل کنار هم (مثل Xray، Aether، Tor و DNSTT) را در iOS نمی‌دهد و انتشار ابزار VPN نیازمند اکانت سالانه توسعه‌دهنده اپل و بازنویسی محدود در قالب NetworkExtension است. فعلاً تمرکز کامل روی بهترین کیفیت در اندروید، ویندوز و لینوکس است." data-en="Apple restricts spawning multi-engine binaries on iOS and requires a paid Apple Developer account and strict 50 MB NetworkExtension memory limits. Currently development focuses on Android, Windows, and Linux.">
+              اپل اجازه اجرای هسته‌های مستقل کنار هم (مثل Xray، Aether، Tor و DNSTT) را در iOS نمی‌دهد و انتشار ابزار VPN نیازمند اکانت سالانه توسعه‌دهنده اپل و بازنویسی محدود در قالب NetworkExtension است. فعلاً تمرکز کامل روی بهترین کیفیت در اندروید، ویندوز و لینوکس است.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- More Projects in the Ecosystem -->
+    <section id="projects" class="section reveal">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-fa="دیگر اپلیکیشن‌های رایگان و متن‌باز" data-en="More Free Open-Source Apps">دیگر اپلیکیشن‌های رایگان و متن‌باز</h2>
+          <p data-fa="در کنار pnifox، دو پروژه قدرتمند، رایگان و متن‌باز دیگر هم برای برنامه‌ریزی هوشمند و تماشای هم‌زمان فیلم ساخته شده‌اند." data-en="Alongside pnifox, explore two more free, open-source apps built for smart study planning and synchronized watch parties.">
+            در کنار pnifox، دو پروژه قدرتمند، رایگان و متن‌باز دیگر هم برای برنامه‌ریزی هوشمند و تماشای هم‌زمان فیلم ساخته شده‌اند.
+          </p>
+        </div>
+
+        <div class="ecosystem-grid">
+          <!-- Fox Planner v2.5.0 -->
+          <article class="spotlight-card project-card">
+            <div class="project-media">
+              <img src="assets/project-foxplanner.jpg" alt="Fox Planner 3D Studio Preview" loading="lazy" />
+              <div class="project-media-badges">
+                <span class="glass-pill">Android • iOS • Web</span>
+                <span class="version-pill" data-repo-ver="hiddenpni-maker/fox-planner">v2.5.0</span>
+              </div>
+            </div>
+            <div class="project-body">
+              <div class="project-title-row">
+                <h3 data-fa="Fox Planner" data-en="Fox Planner">Fox Planner</h3>
+                <span class="badge" data-fa="پلنر هوشمند مطالعه و تمرکز" data-en="Smart Study & Focus">پلنر هوشمند مطالعه و تمرکز</span>
+              </div>
+              <p class="dl-desc" data-fa="اپلیکیشن چندپلتفرمی برنامه‌ریزی، پومودورو، جزوه چندرسانه‌ای و دستیار هوش مصنوعی (Pni AI) با طراحی Soft 3D Dark، تقویم شمسی و سیستم تکامل ۸ سطحی روباه." data-en="Cross-platform study planner, Pomodoro timer, multimedia notes, and Pni AI assistant featuring Soft 3D Dark UI, Jalali calendar, and 8-tier Fox Evolution.">
+                اپلیکیشن چندپلتفرمی برنامه‌ریزی، پومودورو، جزوه چندرسانه‌ای و دستیار هوش مصنوعی (Pni AI) با طراحی Soft 3D Dark، تقویم شمسی و سیستم تکامل ۸ سطحی روباه.
+              </p>
+
+              <div class="project-subtabs" data-ptab-group="fox">
+                <button class="project-subtab active" type="button" data-ptab="f1" data-fa="امکانات کلیدی" data-en="Core Features">امکانات کلیدی</button>
+                <button class="project-subtab" type="button" data-ptab="f2" data-fa="هوش مصنوعی و تمرکز" data-en="AI & Focus">هوش مصنوعی و تمرکز</button>
+                <button class="project-subtab" type="button" data-ptab="f3" data-fa="طراحی و امنیت" data-en="UI & Security">طراحی و امنیت</button>
+              </div>
+
+              <div class="project-pane active" data-ppane-group="fox" data-ppane="f1">
+                <ul class="project-feature-list">
+                  <li><span class="pf-dot">✦</span><span data-fa="تقویم کامل شمسی (جلالی) با مناسبت‌های دانش‌آموزی، خط زمان روزانه و یادآورهای هوشمند (حتی با لحن شوخ و تیکه‌دار!)." data-en="Full Jalali calendar with student occasions, daily timeline, and customizable reminders (standard or witty tone).">تقویم کامل شمسی (جلالی) با مناسبت‌های دانش‌آموزی، خط زمان روزانه و یادآورهای هوشمند (حتی با لحن شوخ و تیکه‌دار!).</span></li>
+                  <li><span class="pf-dot">✦</span><span data-fa="جزوه و یادداشت چندرسانه‌ای (متن، عکس، ویدیو، هایلایت) + استخراج خودکار فلش‌کارت با مرور فاصله‌دار." data-en="Multimedia notes (text, photo, video, highlights) with auto-extracted Spaced-Repetition flashcards.">جزوه و یادداشت چندرسانه‌ای (متن، عکس، ویدیو، هایلایت) + استخراج خودکار فلش‌کارت با مرور فاصله‌دار.</span></li>
+                  <li><span class="pf-dot">✦</span><span data-fa="آمار عمیق مطالعه: تقویم استمرار ۲۸ روزه، تشخیص شب‌خوان/روزخوان، تکامل ۸ سطحی روباه و Streak Freeze." data-en="Deep study analytics: 28-day streak calendar, chronotype detection, 8-tier Fox Evolution & Streak Freeze.">آمار عمیق مطالعه: تقویم استمرار ۲۸ روزه، تشخیص شب‌خوان/روزخوان، تکامل ۸ سطحی روباه و Streak Freeze.</span></li>
+                </ul>
+              </div>
+
+              <div class="project-pane" data-ppane-group="fox" data-ppane="f2">
+                <ul class="project-feature-list">
+                  <li><span class="pf-dot">✦</span><span data-fa="دستیار Pni AI متصل به Gemini، OpenRouter و OpenAI (۱۰ پیام رایگان روزانه یا نامحدود با کلید شخصی محلی)." data-en="Pni AI supporting Gemini, OpenRouter & OpenAI (10 free daily messages or unlimited with local API key).">دستیار Pni AI متصل به Gemini، OpenRouter و OpenAI (۱۰ پیام رایگان روزانه یا نامحدود با کلید شخصی محلی).</span></li>
+                  <li><span class="pf-dot">✦</span><span data-fa="پومودورو + حالت Zen + صدای محیطی آفلاین (باران، نویز قهوه‌ای، باد) و رادیوی آنلاین Lo-Fi / Classical." data-en="Pomodoro + Zen Mode + offline ambient sounds (Rain, Brown Noise, Wind) & online Lo-Fi/Classical radio.">پومودورو + حالت Zen + صدای محیطی آفلاین (باران، نویز قهوه‌ای، باد) و رادیوی آنلاین Lo-Fi / Classical.</span></li>
+                  <li><span class="pf-dot">✦</span><span data-fa="استودیوی تنفس تمام‌صفحه با گل نورانی ۶ گلبرگی (مربعی، ۴-۷-۸ و راهنمای صوتی آفلاین) + آکادمی مطالعه." data-en="Full-screen 6-petal glowing SVG Breathing Studio (Box, 4-7-8, offline harmonic audio) + Study Academy.">استودیوی تنفس تمام‌صفحه با گل نورانی ۶ گلبرگی (مربعی، ۴-۷-۸ و راهنمای صوتی آفلاین) + آکادمی مطالعه.</span></li>
+                </ul>
+              </div>
+
+              <div class="project-pane" data-ppane-group="fox" data-ppane="f3">
+                <ul class="project-feature-list">
+                  <li><span class="pf-dot">✦</span><span data-fa="۸ تم کامل (پیش‌فرض Cosmic Calm Soft 3D)، ۸ فونت فارسی، دو زبانه (فارسی/انگلیسی) و ۷ صدای جشن." data-en="8 complete themes (Cosmic Calm Soft 3D default), 8 Persian fonts, bilingual FA/EN, and 7 celebration sounds.">۸ تم کامل (پیش‌فرض Cosmic Calm Soft 3D)، ۸ فونت فارسی، دو زبانه (فارسی/انگلیسی) و ۷ صدای جشن.</span></li>
+                  <li><span class="pf-dot">✦</span><span data-fa="قفل PIN با هش امن، بکاپ JSON اعتبارسنجی‌شده (بدون ذخیره کلید API) و آپدیتر مستقیم APK داخل اندروید." data-en="PIN lock with constant-time hash, validated JSON backup (API keys excluded), and in-app Android APK updater.">قفل PIN با هش امن، بکاپ JSON اعتبارسنجی‌شده (بدون ذخیره کلید API) و آپدیتر مستقیم APK داخل اندروید.</span></li>
+                  <li><span class="pf-dot">✦</span><span data-fa="ساخته‌شده با Expo / React Native و TypeScript همراه با ۱۵ تست واحد و انتشار خودکار GitHub Actions." data-en="Built with Expo / React Native & TypeScript, backed by 15 unit tests and automated GitHub Actions releases.">ساخته‌شده با Expo / React Native و TypeScript همراه با ۱۵ تست واحد و انتشار خودکار GitHub Actions.</span></li>
+                </ul>
+              </div>
+
+              <div class="project-actions">
+                <a class="btn btn-primary btn-sm" href="https://hiddenpni-maker.github.io/fox-planner/" target="_blank" rel="noopener" data-fa="اجرای نسخه وب" data-en="Open Web App">اجرای نسخه وب</a>
+                <a class="btn btn-emerald btn-sm" href="guide.html#foxplanner" data-fa="آموزش کامل" data-en="Full Guide">آموزش کامل</a>
+                <a class="btn btn-outline btn-sm" href="https://github.com/hiddenpni-maker/fox-planner/releases/latest" target="_blank" rel="noopener" data-fa="دانلود نسخه اندروید" data-en="Download APK">دانلود نسخه اندروید</a>
+                <a class="btn btn-outline btn-sm" href="https://github.com/hiddenpni-maker/fox-planner" target="_blank" rel="noopener">GitHub</a>
+              </div>
+            </div>
+          </article>
+
+          <!-- Bebineem v2.7.0 -->
+          <article class="spotlight-card project-card">
+            <div class="project-media">
+              <img src="assets/project-bebineem.jpg" alt="Bebineem Synchronized Online Cinema 3D Preview" loading="lazy" />
+              <div class="project-media-badges">
+                <span class="glass-pill">Web • Android • Windows</span>
+                <span class="version-pill" data-repo-ver="hiddenpni-maker/bebineem-app">v2.7.0</span>
+              </div>
+            </div>
+            <div class="project-body">
+              <div class="project-title-row">
+                <h3 data-fa="Bebineem" data-en="Bebineem">Bebineem</h3>
+                <span class="badge badge-green" data-fa="سینمای هم‌زمان آنلاین" data-en="Sync Watch Party">سینمای هم‌زمان آنلاین</span>
+              </div>
+              <p class="dl-desc" data-fa="سینمای آنلاین هم‌زمان رایگان برای دیدن فیلم و سریال کنار دوستان با همگام‌سازی دقیق NTP، پخش زنده و ویس‌چت روی پورت ۴۴۳ بدون نیاز به فیلترشکن!" data-en="Free synchronized online cinema to watch movies together with NTP clock sync, Port-443 live broadcast & voice chat without needing a VPN.">
+                سینمای آنلاین هم‌زمان رایگان برای دیدن فیلم و سریال کنار دوستان با همگام‌سازی دقیق NTP، پخش زنده و ویس‌چت روی پورت ۴۴۳ بدون نیاز به فیلترشکن!
+              </p>
+
+              <div class="project-subtabs" data-ptab-group="beb">
+                <button class="project-subtab emerald active" type="button" data-ptab="b1" data-fa="پخش هم‌زمان و زنده" data-en="Sync & Live">پخش هم‌زمان و زنده</button>
+                <button class="project-subtab emerald" type="button" data-ptab="b2" data-fa="ویس، چت و زیرنویس" data-en="Voice & Subs">ویس، چت و زیرنویس</button>
+                <button class="project-subtab emerald" type="button" data-ptab="b3" data-fa="حریم خصوصی و اپ" data-en="Privacy & App">حریم خصوصی و اپ</button>
+              </div>
+
+              <div class="project-pane active" data-ppane-group="beb" data-ppane="b1">
+                <ul class="project-feature-list emerald">
+                  <li><span class="pf-dot">✦</span><span data-fa="۳ روش تماشا: فایل محلی (مصرف نت ≈ ۰)، لینک مستقیم، و پخش زنده پنجره فیلم روی پورت ۴۴۳ (WSS) بدون فیلترشکن." data-en="3 modes: local file (near-zero data), direct link, and Port-443 HTTPS/WSS live window broadcast without VPN.">۳ روش تماشا: فایل محلی (مصرف نت ≈ ۰)، لینک مستقیم، و پخش زنده پنجره فیلم روی پورت ۴۴۳ (WSS) بدون فیلترشکن.</span></li>
+                  <li><span class="pf-dot">✦</span><span data-fa="همگام‌سازی نرم NTP (تنظیم سرعت جزئی برای اختلاف زیر ۱ ثانیه) + توقف خودکار هنگام بافر و شمارش ۳-۲-۱." data-en="Soft NTP sync (gentle playback-rate drift correction), auto-pause on buffering, and 3-2-1 countdown.">همگام‌سازی نرم NTP (تنظیم سرعت جزئی برای اختلاف زیر ۱ ثانیه) + توقف خودکار هنگام بافر و شمارش ۳-۲-۱.</span></li>
+                  <li><span class="pf-dot">✦</span><span data-fa="سرور محلی وای‌فای (HTTP Range) در اپ برای اشتراک‌گذاری مستقیم فیلم روی وای‌فای خانه بدون مصرف اینترنت." data-en="Built-in local Wi-Fi HTTP Range stream server to share movies over home Wi-Fi with zero internet usage.">سرور محلی وای‌فای (HTTP Range) در اپ برای اشتراک‌گذاری مستقیم فیلم روی وای‌فای خانه بدون مصرف اینترنت.</span></li>
+                </ul>
+              </div>
+
+              <div class="project-pane" data-ppane-group="beb" data-ppane="b2">
+                <ul class="project-feature-list emerald">
+                  <li><span class="pf-dot">✦</span><span data-fa="ویس‌چت زنده Opus روی پورت ۴۴۳ با دکمه میوت + چت کشویی کنار ویدیو در تمام‌صفحه (سبک Kick / YouTube Live)." data-en="Live Opus voice chat over Port 443 with mute + slide-out side chat in fullscreen (Kick/YouTube Live style).">ویس‌چت زنده Opus روی پورت ۴۴۳ با دکمه میوت + چت کشویی کنار ویدیو در تمام‌صفحه (سبک Kick / YouTube Live).</span></li>
+                  <li><span class="pf-dot">✦</span><span data-fa="اصلاح خودکار زیرنویس فارسی به‌هم‌ریخته (Windows-1256 به UTF-8) و تنظیم دقیق تأخیر (±0.5s)." data-en="Automatic Persian SRT encoding fixer (Windows-1256 to UTF-8) with ±0.5s sync offset controls.">اصلاح خودکار زیرنویس فارسی به‌هم‌ریخته (Windows-1256 به UTF-8) و تنظیم دقیق تأخیر (±0.5s).</span></li>
+                  <li><span class="pf-dot">✦</span><span data-fa="واکنش‌های سریع و ایموجی شناور، نظرسنجی داخل اتاق، صف پخش، حالت سینما (🌙) و تأیید ورود مهمان توسط میزبان." data-en="Quick reactions, floating emojis, live polls, watch queue, Cinema Mode, and host join-approval controls.">واکنش‌های سریع و ایموجی شناور، نظرسنجی داخل اتاق، صف پخش، حالت سینما (🌙) و تأیید ورود مهمان توسط میزبان.</span></li>
+                </ul>
+              </div>
+
+              <div class="project-pane" data-ppane-group="beb" data-ppane="b3">
+                <ul class="project-feature-list emerald">
+                  <li><span class="pf-dot">✦</span><span data-fa="۱۰۰٪ خصوصی و بدون ثبت‌نام: سرور کاملاً In-Memory است، هیچ فیلم یا پیامی ذخیره نمی‌شود و اتاق‌ها خودکار پاک می‌شوند." data-en="100% private with zero sign-up: in-memory server stores no movies or chats and auto-cleans idle rooms.">۱۰۰٪ خصوصی و بدون ثبت‌نام: سرور کاملاً In-Memory است، هیچ فیلم یا پیامی ذخیره نمی‌شود و اتاق‌ها خودکار پاک می‌شوند.</span></li>
+                  <li><span class="pf-dot">✦</span><span data-fa="اپلیکیشن Flutter (اندروید و ویندوز) با پخش‌کننده قدرتمند media_kit برای MKV/x265/AC3 و ترک‌های چندزبانه." data-en="Flutter app (Android & Windows) powered by media_kit for MKV/x265/AC3 and multi-audio tracks.">اپلیکیشن Flutter (اندروید و ویندوز) با پخش‌کننده قدرتمند media_kit برای MKV/x265/AC3 و ترک‌های چندزبانه.</span></li>
+                  <li><span class="pf-dot">✦</span><span data-fa="آپدیتر درون‌برنامه‌ای سبک دیسکورد با انیمیشن روباه و دانلود قابل ادامه + لایه‌های کامل محافظت XSS و DoS." data-en="Discord-style animated Fox resumable in-app updater plus full XSS, DoS, and one-time Wi-Fi token security.">آپدیتر درون‌برنامه‌ای سبک دیسکورد با انیمیشن روباه و دانلود قابل ادامه + لایه‌های کامل محافظت XSS و DoS.</span></li>
+                </ul>
+              </div>
+
+              <div class="project-actions">
+                <a class="btn btn-emerald btn-sm" href="https://hiddenpni-maker.github.io/bebineem-app/" target="_blank" rel="noopener" data-fa="اجرای نسخه وب" data-en="Open Web Cinema">اجرای نسخه وب</a>
+                <a class="btn btn-primary btn-sm" href="guide.html#bebineem" data-fa="آموزش کامل" data-en="Full Guide">آموزش کامل</a>
+                <a class="btn btn-outline btn-sm" href="https://github.com/hiddenpni-maker/bebineem-app/releases/latest" target="_blank" rel="noopener" data-fa="دانلود اندروید / ویندوز" data-en="Download App">دانلود اندروید / ویندوز</a>
+                <a class="btn btn-outline btn-sm" href="https://github.com/hiddenpni-maker/bebineem-app" target="_blank" rel="noopener">GitHub</a>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Donate CTA Banner -->
+    <section class="section reveal">
+      <div class="container">
+        <div class="donate-banner">
+          <div>
+            <h2 style="font-size:1.58rem;margin-bottom:6px;" data-fa="حفظ دسترسی آزاد با همراهی شما" data-en="Keep pnifox Free & Independent">حفظ دسترسی آزاد با همراهی شما</h2>
+            <p style="color:#cbd5e1;max-width:620px;" data-fa="اگر pnifox برای شما مفید بوده، می‌توانید با حمایت رمزارزی (BEP-20، TRC-20 یا Monero) به تأمین هزینه سرورهای تست و ادامه توسعه کمک کنید." data-en="If pnifox helps you stay connected, optional crypto donations (BEP-20, TRC-20, or Monero) support testing infrastructure and ongoing development.">
+              اگر pnifox برای شما مفید بوده، می‌توانید با حمایت رمزارزی (BEP-20، TRC-20 یا Monero) به تأمین هزینه سرورهای تست و ادامه توسعه کمک کنید.
+            </p>
+          </div>
+          <a class="btn btn-emerald" href="donate.html" data-fa="رفتن به صفحه حمایت مالی ←" data-en="Go to Donate Page →">رفتن به صفحه حمایت مالی ←</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-grid">
+      <div>
+        <strong style="color:var(--text);">pnifox</strong> — <span data-fa="آزاد، متن‌باز (GPL-3.0) و بدون ردیابی" data-en="Free, Open-Source (GPL-3.0) & Zero-Tracking">آزاد، متن‌باز (GPL-3.0) و بدون ردیابی</span>
+      </div>
+      <div class="footer-links">
+        <a href="guide.html" data-fa="راهنمای کامل" data-en="Guide">راهنمای کامل</a>
+        <a href="https://t.me/otaqe_pni" target="_blank" rel="noopener" data-fa="کانال تلگرام" data-en="Telegram">کانال تلگرام</a>
+        <a href="https://github.com/hiddenpni-maker/pnifox" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/hiddenpni-maker/pnifox/releases" target="_blank" rel="noopener" data-fa="تمامی نسخه‌ها" data-en="Releases">تمامی نسخه‌ها</a>
+        <a href="https://github.com/hiddenpni-maker/pnifox/issues" target="_blank" rel="noopener" data-fa="گزارش باگ" data-en="Report Issue">گزارش باگ</a>
+        <a href="donate.html" data-fa="حمایت مالی" data-en="Donate">حمایت مالی</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

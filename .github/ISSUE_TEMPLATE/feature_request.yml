@@ -1,0 +1,27 @@
+name: "✨ Feature Request / پیشنهاد قابلیت جدید"
+description: Suggest a new protocol, UI option, scanner preset, or improvement for pnifox.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: target_platform
+    attributes:
+      label: Target Platform / پلتفرم هدف
+      options:
+        - Both (Android & Windows)
+        - Android only
+        - Windows Desktop only
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: Idea Summary / خلاصه پیشنهاد
+      description: Clearly explain what option or improvement you'd like to see.
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Why is this useful? / چه مشکلی را حل می‌کند؟
+      description: Describe the censorship, gaming, or usability scenario this improves.

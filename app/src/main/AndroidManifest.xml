@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+
+    <application
+        android:name="ir.pnifox.app.PnifoxApplication"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.PNI"
+        android:usesCleartextTraffic="false">
+
+        <activity
+            android:name="ir.pnifox.app.MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="vless" />
+                <data android:scheme="vmess" />
+                <data android:scheme="trojan" />
+                <data android:scheme="ss" />
+                <data android:scheme="hy2" />
+                <data android:scheme="hysteria2" />
+                <data android:scheme="tuic" />
+                <data android:scheme="anytls" />
+                <data android:scheme="wg" />
+                <data android:scheme="wireguard" />
+                <data android:scheme="sub" />
+                <data android:scheme="pnifox" />
+                <data android:scheme="aether" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name="ir.pnifox.app.service.PniQsTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_pni_tile"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name="ir.pnifox.app.widget.PnifoxWidgetActionReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name="ir.pnifox.app.widget.AetherSectionWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_label_aether">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_pnifox_section" />
+        </receiver>
+        <receiver
+            android:name="ir.pnifox.app.widget.FirefoxSectionWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_label_firefox">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_pnifox_section" />
+        </receiver>
+        <receiver
+            android:name="ir.pnifox.app.widget.ProtonSectionWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_label_proton">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_pnifox_section" />
+        </receiver>
+        <receiver
+            android:name="ir.pnifox.app.widget.TunnelBearSectionWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_label_tunnelbear">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_pnifox_section" />
+        </receiver>
+        <receiver
+            android:name="ir.pnifox.app.widget.ServersSectionWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_label_servers">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_pnifox_section" />
+        </receiver>
+        <receiver
+            android:name="ir.pnifox.app.widget.OpenRungSectionWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_label_openrung">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_pnifox_section" />
+        </receiver>
+        <receiver
+            android:name="ir.pnifox.app.widget.PnifoxCoreSectionWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_label_pnifox_core">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_pnifox_section" />
+        </receiver>
+        <receiver
+            android:name="ir.pnifox.app.widget.GamingSectionWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_label_gaming">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_pnifox_section" />
+        </receiver>
+        <receiver
+            android:name="ir.pnifox.app.widget.MhrSectionWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_label_mhr">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_pnifox_section" />
+        </receiver>
+        <receiver
+            android:name="ir.pnifox.app.widget.DnsSectionWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_label_dns">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_pnifox_section" />
+        </receiver>
+    </application>
+</manifest>

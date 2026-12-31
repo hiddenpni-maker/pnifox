@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>راهنمای کامل و ساده — pnifox، Fox Planner و Bebineem</title>
+  <meta name="description" content="راهنمای ساده، تصویری و قدم‌به‌قدم تمام بخش‌ها، پروتکل‌ها و تنظیمات pnifox، Fox Planner و Bebineem بدون نیاز به دانش شبکه." />
+  <link rel="icon" type="image/png" href="assets/pnifox_logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <canvas id="bg-network" aria-hidden="true"></canvas>
+  <div class="aurora-layer" aria-hidden="true">
+    <div class="aurora-orb orb-1"></div>
+    <div class="aurora-orb orb-2"></div>
+    <div class="aurora-orb orb-3"></div>
+  </div>
+  <div class="grid-overlay" aria-hidden="true"></div>
+
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a class="brand" href="index.html">
+        <img src="assets/pnifox_logo.png" alt="pnifox logo" />
+        <span>pnifox</span>
+        <span class="version-pill" data-latest-version>v2.9.11</span>
+      </a>
+      <nav class="nav-links">
+        <a href="index.html" data-fa="صفحه اصلی" data-en="Home">صفحه اصلی</a>
+        <a href="guide.html" class="active" data-fa="راهنمای کامل" data-en="Guide">راهنمای کامل</a>
+        <a href="index.html#download" data-fa="دانلود" data-en="Download">دانلود</a>
+        <a href="index.html#projects" data-fa="اپ‌های دیگر" data-en="More Apps">اپ‌های دیگر</a>
+        <a href="donate.html" data-fa="حمایت مالی" data-en="Donate">حمایت مالی</a>
+      </nav>
+      <div class="nav-actions">
+        <button id="lang-toggle" class="btn btn-outline btn-sm" type="button">EN</button>
+        <a class="btn btn-primary btn-sm nav-cta-desktop" href="index.html#download" data-fa="دانلود pnifox" data-en="Download">دانلود pnifox</a>
+        <button class="mobile-menu-btn" type="button" data-menu-toggle aria-label="Menu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="mobile-drawer" data-mobile-drawer>
+      <a href="index.html" data-fa="صفحه اصلی" data-en="Home">صفحه اصلی</a>
+      <a href="guide.html" class="active" data-fa="راهنمای کامل" data-en="Guide">راهنمای کامل</a>
+      <a href="index.html#download" data-fa="دانلود آخرین نسخه" data-en="Download Latest">دانلود آخرین نسخه</a>
+      <a href="index.html#projects" data-fa="Fox Planner و Bebineem" data-en="Fox Planner & Bebineem">Fox Planner و Bebineem</a>
+      <a href="donate.html" data-fa="حمایت مالی" data-en="Donate">حمایت مالی</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero" style="padding-bottom:18px;text-align:center;">
+      <div class="container">
+        <h1>
+          <span data-fa="راهنمای ساده و کامل کار با" data-en="Simple, Complete Guide to">راهنمای ساده و کامل کار با</span><br />
+          <span class="gradient-text" data-fa="pnifox، Fox Planner و Bebineem" data-en="pnifox, Fox Planner & Bebineem">pnifox، Fox Planner و Bebineem</span>
+        </h1>
+        <p class="hero-sub" style="margin:0 auto;" data-fa="بدون نیاز به دانش شبکه! هر بخش، هر پروتکل و هر دکمه را به زبان ساده یاد بگیرید و ببینید دقیقاً برای چه شرایطی بهتر است." data-en="No networking background needed. Understand every mode, protocol, and setting in plain language and see when to use each one.">
+          بدون نیاز به دانش شبکه! هر بخش، هر پروتکل و هر دکمه را به زبان ساده یاد بگیرید و ببینید دقیقاً برای چه شرایطی بهتر است.
+        </p>
+      </div>
+    </section>
+
+    <!-- 3-App Switcher + Interactive Guide -->
+    <section class="section reveal" style="padding-top:4px;">
+      <div class="container">
+        <!-- 1-Row Compact 3-App Switcher -->
+        <div id="app-switcher" class="app-switcher" role="tablist" aria-label="Select Application">
+          <button class="app-switch-btn active" type="button" data-app="pnifox">
+            <span>pnifox</span>
+            <small data-fa="۸ بخش فیلترشکن" data-en="8 VPN Modes">۸ بخش فیلترشکن</small>
+          </button>
+          <button class="app-switch-btn" type="button" data-app="foxplanner">
+            <span data-fa="Fox Planner" data-en="Fox Planner">Fox Planner</span>
+            <small data-fa="۵ بخش مطالعه" data-en="5 Study Tools">۵ بخش مطالعه</small>
+          </button>
+          <button class="app-switch-btn" type="button" data-app="bebineem">
+            <span data-fa="Bebineem" data-en="Bebineem">Bebineem</span>
+            <small data-fa="۴ بخش سینما" data-en="4 Cinema Modes">۴ بخش سینما</small>
+          </button>
+        </div>
+
+        <!-- Horizontal Swipeable Module Strip on Mobile -->
+        <div class="module-nav-wrap">
+          <div id="module-nav" class="module-nav" role="tablist" aria-label="App Modules"></div>
+        </div>
+
+        <!-- Main Interactive Card -->
+        <div class="spotlight-card academy-stage">
+          <div class="stage-header">
+            <h2 id="mg-title" class="stage-title"></h2>
+            <span id="mg-tag" class="badge badge-green"></span>
+          </div>
+
+          <!-- Responsive Interactive Animated Flow Simulator -->
+          <div class="flow-sim-box">
+            <div class="flow-sim-top">
+              <div class="flow-sim-label">
+                <span class="pulse-dot"></span>
+                <span id="flow-sim-heading" data-fa="چطور کار می‌کند؟ (روی هر مرحله بزنید)" data-en="How It Works (Tap any step)">چطور کار می‌کند؟ (روی هر مرحله بزنید)</span>
+              </div>
+              <button id="flow-sim-toggle" class="flow-sim-btn" type="button" data-fa="توقف انیمیشن" data-en="Pause">توقف انیمیشن</button>
+            </div>
+            <div id="flow-track" class="flow-track"></div>
+            <div id="flow-live-caption" class="flow-live-caption"></div>
+          </div>
+
+          <!-- Plain-Language Explanation & Score Meters -->
+          <div class="mg-summary-grid">
+            <div>
+              <div id="mg-bestfor-badge" class="summary-callout"></div>
+              <p id="mg-desc" style="color:#e2e8f0;font-size:0.95rem;line-height:1.8;margin-bottom:10px;"></p>
+              <p id="mg-when" style="color:var(--muted);font-size:0.89rem;line-height:1.7;"></p>
+            </div>
+            <div class="mg-meters" id="mg-meters"></div>
+          </div>
+
+          <!-- Sub-Modes & Internal Settings in Plain Language -->
+          <div id="mg-submodes-wrap" class="submodes-box">
+            <div class="submodes-head">
+              <h4 id="mg-submodes-title" data-fa="حالت‌ها و تنظیمات داخل این بخش (به زبان ساده)" data-en="Modes & Settings Inside This Section">حالت‌ها و تنظیمات داخل این بخش (به زبان ساده)</h4>
+              <span class="badge badge-green" id="mg-submodes-count"></span>
+            </div>
+            <div id="mg-submodes-grid" class="submodes-grid"></div>
+          </div>
+
+          <!-- Pros & Cons -->
+          <div class="procon-grid">
+            <div class="pro-card">
+              <h4 data-fa="مزیت‌ها (چرا خوبه؟)" data-en="Pros (Why it's great)">مزیت‌ها (چرا خوبه؟)</h4>
+              <ul id="mg-pros"></ul>
+            </div>
+            <div class="con-card">
+              <h4 data-fa="معایب و محدودیت‌ها" data-en="Cons & Trade-offs">معایب و محدودیت‌ها</h4>
+              <ul id="mg-cons"></ul>
+            </div>
+          </div>
+
+          <!-- Step-by-Step Guide -->
+          <div class="mg-steps-box">
+            <h4 data-fa="چطور وصل شویم یا استفاده کنیم؟ (قدم‌به‌قدم)" data-en="Step-by-Step Setup">چطور وصل شویم یا استفاده کنیم؟ (قدم‌به‌قدم)</h4>
+            <ol id="mg-steps" class="mg-steps-ol"></ol>
+          </div>
+
+          <!-- Pro Tip -->
+          <div id="mg-tip" class="tip-banner"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Quick Decision Matrix -->
+    <section id="matrix" class="section reveal">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-fa="کدوم حالت pnifox برای من بهتره؟" data-en="Which pnifox Mode Should I Pick?">کدوم حالت pnifox برای من بهتره؟</h2>
+          <p data-fa="جدول مقایسه سریع برای اینکه بدون سردرگمی، در ۵ ثانیه بهترین گزینه را انتخاب کنید." data-en="Compare all modes at a glance to pick the best option in 5 seconds.">
+            جدول مقایسه سریع برای اینکه بدون سردرگمی، در ۵ ثانیه بهترین گزینه را انتخاب کنید.
+          </p>
+        </div>
+
+        <div class="matrix-wrap">
+          <table class="matrix-table">
+            <thead>
+              <tr>
+                <th data-fa="بخش / حالت" data-en="Mode">بخش / حالت</th>
+                <th data-fa="به زبان ساده برای چی خوبه؟" data-en="Best For">به زبان ساده برای چی خوبه؟</th>
+                <th data-fa="سرعت" data-en="Speed">سرعت</th>
+                <th data-fa="مقاومت در اختلال" data-en="Resilience">مقاومت در اختلال</th>
+                <th data-fa="سرور می‌خواد؟" data-en="Needs Server?">سرور می‌خواد؟</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>AETHER (MASQUE تکی)</strong></td>
+                <td data-fa="اینستاگرام، تلگرام و یوتیوب پرسرعت (IP معمولاً ایران؛ برای Gemini نیست)" data-en="Fast Telegram/Instagram/YouTube (Iran-geo IP; not for Gemini)">اینستاگرام، تلگرام و یوتیوب پرسرعت (IP معمولاً ایران؛ برای Gemini نیست)</td>
+                <td><span class="badge badge-green" data-fa="خیلی خوب" data-en="Very Good">خیلی خوب</span></td>
+                <td><span class="badge badge-green" data-fa="بالا (H2)" data-en="High (H2)">بالا (H2)</span></td>
+                <td data-fa="خیر (رایگان)" data-en="No (Free)">خیر (رایگان)</td>
+              </tr>
+              <tr>
+                <td><strong>AETHER + Psiphon / دوتایی</strong></td>
+                <td data-fa="تغییر واقعی IP به کشور خارجی برای باز کردن Gemini و سایت‌های تحریمی" data-en="Real foreign country IP to unlock Gemini & geo-blocked sites">تغییر واقعی IP به کشور خارجی برای باز کردن Gemini و سایت‌های تحریمی</td>
+                <td><span class="badge badge-amber" data-fa="متوسط" data-en="Moderate">متوسط</span></td>
+                <td><span class="badge badge-green" data-fa="بسیار بالا" data-en="Very High">بسیار بالا</span></td>
+                <td data-fa="خیر (رایگان)" data-en="No (Free)">خیر (رایگان)</td>
+              </tr>
+              <tr>
+                <td><strong>Firefox VPN (موزیلا)</strong></td>
+                <td data-fa="فعلاً نامحدود (تا ژانویه ۲۰۲۷) با IP تمیز خارجی — بهترین برای Gemini، ChatGPT و 4K" data-en="Currently unlimited (through Jan 2027), blazing fast clean IP for Gemini, ChatGPT & 4K">فعلاً نامحدود (تا ژانویه ۲۰۲۷) با IP تمیز خارجی — بهترین برای Gemini، ChatGPT و 4K</td>
+                <td><span class="badge badge-green" data-fa="بسیار سریع" data-en="Very Fast">بسیار سریع</span></td>
+                <td><span class="badge badge-green" data-fa="عالی + پل ایرانسل" data-en="Great + Bridge">عالی + پل ایرانسل</span></td>
+                <td data-fa="حساب رایگان موزیلا" data-en="Free Mozilla Account">حساب رایگان موزیلا</td>
+              </tr>
+              <tr>
+                <td><strong>بهینه‌ساز گیمینگ</strong></td>
+                <td data-fa="رفع تحریم بازی‌ها (ولورانت، وارزون، EA) بدون بالا رفتن پینگ" data-en="Unlock sanctioned games with 0ms extra ping">رفع تحریم بازی‌ها (ولورانت، وارزون، EA) بدون بالا رفتن پینگ</td>
+                <td><span class="badge badge-green" data-fa="کمترین پینگ" data-en="Lowest Ping">کمترین پینگ</span></td>
+                <td><span class="badge badge-amber" data-fa="مخصوص بازی" data-en="Gaming">مخصوص بازی</span></td>
+                <td data-fa="خیر (اختیاری)" data-en="Optional">خیر (اختیاری)</td>
+              </tr>
+              <tr>
+                <td><strong>سرور شخصی (Xray/Sing-box)</strong></td>
+                <td data-fa="دانلود سنگین، یوتیوب 4K و بالاترین سرعت با کانفیگ خودتان" data-en="4K streaming & max speed with your own config">دانلود سنگین، یوتیوب 4K و بالاترین سرعت با کانفیگ خودتان</td>
+                <td><span class="badge badge-green" data-fa="حداکثر سرعت" data-en="Max Speed">حداکثر سرعت</span></td>
+                <td><span class="badge badge-green" data-fa="بسیار بالا" data-en="Very High">بسیار بالا</span></td>
+                <td data-fa="بله (لینک/ساب)" data-en="Yes (Config)">بله (لینک/ساب)</td>
+              </tr>
+              <tr>
+                <td><strong>DNSTT (پورت ۵۳)</strong></td>
+                <td data-fa="شرایط اضطراری و نت ملی (فقط برای پیام، تلگرام و خبر)" data-en="Emergency blackouts (chat & text)">شرایط اضطراری و نت ملی (فقط برای پیام، تلگرام و خبر)</td>
+                <td><span class="badge badge-amber" data-fa="کم (اضطراری)" data-en="Low (Rescue)">کم (اضطراری)</span></td>
+                <td><span class="badge badge-green" data-fa="حداکثری" data-en="Maximum">حداکثری</span></td>
+                <td data-fa="عمومی / شخصی" data-en="Public / Own">عمومی / شخصی</td>
+              </tr>
+              <tr>
+                <td><strong>رله MHR (گوگل)</strong></td>
+                <td data-fa="عبور رایگان از فایروال‌های سخت با اکانت گوگل (۲۰ هزار درخواست/روز)" data-en="Free strict firewall bypass via Google Apps Script">عبور رایگان از فایروال‌های سخت با اکانت گوگل (۲۰ هزار درخواست/روز)</td>
+                <td><span class="badge badge-amber" data-fa="متوسط" data-en="Moderate">متوسط</span></td>
+                <td><span class="badge badge-green" data-fa="بسیار بالا" data-en="Very High">بسیار بالا</span></td>
+                <td data-fa="اسکریپت رایگان گوگل" data-en="Free Google Script">اسکریپت رایگان گوگل</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Plain-Language Glossary (Zero Jargon!) -->
+    <section id="glossary" class="section reveal">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-fa="فرهنگ‌واژه خیلی ساده (این کلمه‌ها دقیقاً یعنی چی؟)" data-en="Plain-Language Network Glossary">فرهنگ‌واژه خیلی ساده (این کلمه‌ها دقیقاً یعنی چی؟)</h2>
+          <p data-fa="اگر با اصطلاحات شبکه آشنا نیستید، هر سوالی را باز کنید تا در دو خط ساده بفهمید." data-en="New to networking? Open any term for a two-line everyday explanation.">
+            اگر با اصطلاحات شبکه آشنا نیستید، هر سوالی را باز کنید تا در دو خط ساده بفهمید.
+          </p>
+        </div>
+
+        <div class="faq-list">
+          <div class="faq-item">
+            <button class="faq-q" type="button">
+              <span data-fa="DPI و SNI چیه و چرا همه‌جا اسمشون میاد؟" data-en="What are DPI and SNI in plain language?">DPI و SNI چیه و چرا همه‌جا اسمشون میاد؟</span>
+              <span class="chev">▾</span>
+            </button>
+            <div class="faq-a" data-fa="وقتی یک سایت باز می‌کنید، گوشی اسم آن سایت (SNI) را روی پاکت نامه می‌نویسد. سیستم فیلترینگ اپراتور (DPI) مثل یک بازرس وسط راه روی پاکت را می‌خواند و اگر سایت فیلتر باشد، قطعش می‌کند. ابزارهایی مثل Fragment، Noize و ECH در pnifox روی پاکت را خرد یا رمزنگاری می‌کنند تا بازرس نتواند بخواند!" data-en="When you open a site, your phone writes the site name (SNI) on the envelope. Your ISP's inspector (DPI) reads it and blocks filtered sites. Tools like Fragment, Noize, and ECH split or encrypt that envelope so DPI cannot read it.">
+              وقتی یک سایت باز می‌کنید، گوشی اسم آن سایت (SNI) را روی پاکت نامه می‌نویسد. سیستم فیلترینگ اپراتور (DPI) مثل یک بازرس وسط راه روی پاکت را می‌خواند و اگر سایت فیلتر باشد، قطعش می‌کند. ابزارهایی مثل Fragment، Noize و ECH در pnifox روی پاکت را خرد یا رمزنگاری می‌کنند تا بازرس نتواند بخواند!
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button class="faq-q" type="button">
+              <span data-fa="فرق TCP (مثل HTTP/2) با UDP (مثل HTTP/3 و WireGuard) چیه؟" data-en="What is the difference between TCP and UDP?">فرق TCP (مثل HTTP/2) با UDP (مثل HTTP/3 و WireGuard) چیه؟</span>
+              <span class="chev">▾</span>
+            </button>
+            <div class="faq-a" data-fa="UDP مثل پیک موتوری خیلی سریع است (عالی برای بازی و ویدیو)، ولی بعضی اپراتورها هنگام اختلال مسیر UDP را می‌بندند. TCP مثل پست پیشتاز مطمئن است (کمی محتاط‌تر اما خیلی سخت‌تر بسته می‌شود). پس هر وقت روی حالت UDP/HTTP3 وصل نشدید، سوییچ کردن به HTTP/2 (TCP) معمولاً فوری مشکل را حل می‌کند." data-en="UDP is like a fast courier (great for games & speed) but ISPs often throttle it. TCP is reliable registered mail that is harder to block. Switching from HTTP/3 (UDP) to HTTP/2 (TCP) often fixes drops instantly.">
+              UDP مثل پیک موتوری خیلی سریع است (عالی برای بازی و ویدیو)، ولی بعضی اپراتورها هنگام اختلال مسیر UDP را می‌بندند. TCP مثل پست پیشتاز مطمئن است (کمی محتاط‌تر اما خیلی سخت‌تر بسته می‌شود). پس هر وقت روی حالت UDP/HTTP3 وصل نشدید، سوییچ کردن به HTTP/2 (TCP) معمولاً فوری مشکل را حل می‌کند.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button class="faq-q" type="button">
+              <span data-fa="DNS ضدتحریم چه فرقی با فیلترشکن (VPN) داره؟" data-en="How is Anti-Sanction DNS different from a VPN?">DNS ضدتحریم چه فرقی با فیلترشکن (VPN) داره؟</span>
+              <span class="chev">▾</span>
+            </button>
+            <div class="faq-a" data-fa="DNS فقط دفترچه تلفن اینترنت است (اسم سایت را به آدرس عددی تبدیل می‌کند). DNS ضدتحریم ترافیک بازی شما را از سرور خارجی رد نمی‌کند، بنابراین پینگ اصلاً بالا نمی‌رود؛ اما فقط تحریم‌ها را باز می‌کند و برای سایت‌های فیلترشده معمولی (مثل تلگرام/یوتیوب) باید از VPN (مثل AETHER یا Firefox VPN) استفاده کنید." data-en="DNS is just the internet's phonebook. Anti-Sanction DNS unlocks geo-blocked games without proxying packets (0ms extra ping), whereas a full VPN tunnels all traffic to unblock filtered sites too.">
+              DNS فقط دفترچه تلفن اینترنت است (اسم سایت را به آدرس عددی تبدیل می‌کند). DNS ضدتحریم ترافیک بازی شما را از سرور خارجی رد نمی‌کند، بنابراین پینگ اصلاً بالا نمی‌رود؛ اما فقط تحریم‌ها را باز می‌کند و برای سایت‌های فیلترشده معمولی (مثل تلگرام/یوتیوب) باید از VPN (مثل AETHER یا Firefox VPN) استفاده کنید.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button class="faq-q" type="button">
+              <span data-fa="پینگ (Ping)، جیتر (Jitter) و Packet Loss یعنی چی؟" data-en="What do Ping, Jitter, and Packet Loss mean?">پینگ (Ping)، جیتر (Jitter) و Packet Loss یعنی چی؟</span>
+              <span class="chev">▾</span>
+            </button>
+            <div class="faq-a" data-fa="پینگ یعنی چند میلی‌ثانیه طول می‌کشد دستور شما به سرور بازی برود و برگردد (هرچه کمتر، بهتر). جیتر یعنی میزان نوسان پینگ (مثلاً بالا و پایین پریدن پینگ). Packet Loss یعنی چند درصد بسته‌ها وسط راه گم می‌شوند (که باعث تلپورت شدن یا ثبت نشدن تیر در بازی می‌شود)." data-en="Ping is round-trip time in milliseconds (lower is better). Jitter is how much ping fluctuates. Packet Loss is the percentage of packets dropped mid-route (causing lag spikes or missed shots).">
+              پینگ یعنی چند میلی‌ثانیه طول می‌کشد دستور شما به سرور بازی برود و برگردد (هرچه کمتر، بهتر). جیتر یعنی میزان نوسان پینگ (مثلاً بالا و پایین پریدن پینگ). Packet Loss یعنی چند درصد بسته‌ها وسط راه گم می‌شوند (که باعث تلپورت شدن یا ثبت نشدن تیر در بازی می‌شود).
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button class="faq-q" type="button">
+              <span data-fa="اگر MASQUE وصل شد ولی اینترنت نداشت یا ارور 400 / 0x102 داد چکار کنم؟" data-en="What if MASQUE connects with no internet or shows 400 / 0x102?">اگر MASQUE وصل شد ولی اینترنت نداشت یا ارور 400 / 0x102 داد چکار کنم؟</span>
+              <span class="chev">▾</span>
+            </button>
+            <div class="faq-a" data-fa="این خطا معمولاً به‌خاطر منقضی یا خراب شدن کلید WARP / MASQUE ذخیره شده روی دستگاه است. از نسخه ۲.۹.۱۱ به بعد، pnifox در صورت دیدن ارور 400 یا 0x102 کلید را خودکار ریست می‌کند؛ همچنین می‌توانید هر زمان در بخش رفع فیلتر (اندروید، ویندوز و لینوکس) دکمه «ریست کلید WARP / MASQUE» را بزنید تا بدون نیاز به پاک کردن دیتای برنامه، کلید تازه ساخته شود." data-en="This usually happens when the stored WARP / MASQUE device key expires or is rejected by Cloudflare. Starting in v2.9.11, pnifox automatically resets the key on 400 / 0x102 errors, and you can also tap 'Reset WARP / MASQUE Key' in Unblock (Android, Windows, Linux) without clearing app data.">
+              این خطا معمولاً به‌خاطر منقضی یا خراب شدن کلید WARP / MASQUE ذخیره شده روی دستگاه است. از نسخه ۲.۹.۱۱ به بعد، pnifox در صورت دیدن ارور 400 یا 0x102 کلید را خودکار ریست می‌کند؛ همچنین می‌توانید هر زمان در بخش رفع فیلتر (اندروید، ویندوز و لینوکس) دکمه «ریست کلید WARP / MASQUE» را بزنید تا بدون نیاز به پاک کردن دیتای برنامه، کلید تازه ساخته شود.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button class="faq-q" type="button">
+              <span data-fa="هسته اختصاصی pnifox-core چیست و چه قابلیت‌هایی دارد؟" data-en="What is the proprietary pnifox-core engine?">هسته اختصاصی pnifox-core چیست و چه قابلیت‌هایی دارد؟</span>
+              <span class="chev">▾</span>
+            </button>
+            <div class="faq-a" data-fa="pnifox-core هسته مستقل و اختصاصی pnifox به زبان Go است که از نسخه ۲.۹.۱۱ در کنار هسته‌های دیگر برای اندروید، ویندوز و لینوکس ساخته می‌شود. این هسته شامل شکستن واقعی لایه رکورد TLS (قوی‌تر از Fragment معمولی)، تزریق نویز UDP، ثبت کلید WARP و Cloudflare Zero Trust، اسکنر واقعی TLS ALPN و Failover موازی (Happy Eyeballs) است." data-en="pnifox-core is pnifox's own independent pure-Go engine built for Android, Windows, and Linux starting in v2.9.11. It features true TLS Record-Layer Splitting, UDP noise obfuscation, WARP & Cloudflare Zero Trust registration, real TLS ALPN edge scanning, and parallel Happy-Eyeballs failover.">
+              pnifox-core هسته مستقل و اختصاصی pnifox به زبان Go است که از نسخه ۲.۹.۱۱ در کنار هسته‌های دیگر برای اندروید، ویندوز و لینوکس ساخته می‌شود. این هسته شامل شکستن واقعی لایه رکورد TLS (قوی‌تر از Fragment معمولی)، تزریق نویز UDP، ثبت کلید WARP و Cloudflare Zero Trust، اسکنر واقعی TLS ALPN و Failover موازی (Happy Eyeballs) است.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bottom CTA -->
+    <section class="section reveal">
+      <div class="container">
+        <div class="donate-banner">
+          <div>
+            <h2 style="font-size:1.42rem;margin-bottom:6px;" data-fa="آماده شروع هستید؟" data-en="Ready to Get Started?">آماده شروع هستید؟</h2>
+            <p style="color:#cbd5e1;max-width:600px;" data-fa="هر ۳ اپلیکیشن کاملاً رایگان و متن‌باز هستند. از صفحه اصلی دانلود کنید یا در کانال تلگرام @otaqe_pni سوال بپرسید." data-en="All 3 apps are 100% free and open-source. Download from Home or ask questions in @otaqe_pni.">
+              هر ۳ اپلیکیشن کاملاً رایگان و متن‌باز هستند. از صفحه اصلی دانلود کنید یا در کانال تلگرام @otaqe_pni سوال بپرسید.
+            </p>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;">
+            <a class="btn btn-primary" href="index.html#download" data-fa="دانلود pnifox" data-en="Download pnifox">دانلود pnifox</a>
+            <a class="btn btn-outline" href="index.html#projects" data-fa="Fox Planner و Bebineem" data-en="Fox Planner & Bebineem">Fox Planner و Bebineem</a>
+            <a class="btn btn-emerald" href="https://t.me/otaqe_pni" target="_blank" rel="noopener" data-fa="تلگرام @otaqe_pni" data-en="Telegram @otaqe_pni">تلگرام @otaqe_pni</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-grid">
+      <div>
+        <strong style="color:var(--text);">pnifox</strong> — <span data-fa="آزاد، متن‌باز (GPL-3.0) و بدون ردیابی" data-en="Free, Open-Source (GPL-3.0) & Zero-Tracking">آزاد، متن‌باز (GPL-3.0) و بدون ردیابی</span>
+      </div>
+      <div class="footer-links">
+        <a href="index.html" data-fa="صفحه اصلی" data-en="Home">صفحه اصلی</a>
+        <a href="guide.html" data-fa="راهنمای کامل" data-en="Guide">راهنمای کامل</a>
+        <a href="https://t.me/otaqe_pni" target="_blank" rel="noopener" data-fa="کانال تلگرام" data-en="Telegram">کانال تلگرام</a>
+        <a href="https://github.com/hiddenpni-maker/pnifox" target="_blank" rel="noopener">GitHub</a>
+        <a href="donate.html" data-fa="حمایت مالی" data-en="Donate">حمایت مالی</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+  <script src="guide.js"></script>
+</body>
+</html>

@@ -1,0 +1,70 @@
+name: "🐛 Bug Report / گزارش باگ"
+description: Report a crash, connection failure, routing/DNS issue, or UI bug.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Tip: You can tap **Copy Diagnostics / کپی گزارش خطا** inside **Settings** to copy a redacted summary (tokens & secrets are automatically hidden).
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform / پلتفرم
+      options:
+        - Android
+        - Windows (x64 Installer)
+        - Windows (x64 Portable)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App Version / نسخه برنامه
+      placeholder: "e.g. v2.7.9"
+    validations:
+      required: true
+  - type: dropdown
+    id: section
+    attributes:
+      label: Active Engine / بخش مورد استفاده
+      options:
+        - Unblock / AETHER (MASQUE / WARP / Psiphon / Tor)
+        - Firefox VPN
+        - Custom Servers (Xray / sing-box)
+        - DNS / DNSTT / Anti-Sanction DNS
+        - MasterHttpRelay (MHR)
+        - Gaming / Local DPI Desync
+        - Clean IP Scanner
+        - In-App Updater / UI
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened? / شرح مشکل
+      description: Describe what you expected and what actually happened.
+      placeholder: "When connecting on IranCell with Tunnel Mode..."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / مراحل بازتولید خطا
+      placeholder: |
+        1. Open Settings -> set mode to ...
+        2. Tap Connect on ...
+        3. Observe error ...
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Redacted Diagnostics / گزارش عیب‌یابی (اختیاری)
+      description: Paste output from Settings -> Copy Diagnostics (ensure no personal server links or keys remain).
+      render: text
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Pre-flight Checks
+      options:
+        - label: I tested on the latest GitHub Release / آخرین نسخه ریلیز را تست کرده‌ام.
+        - label: I removed private server URLs, UUIDs, or tokens before submitting.

@@ -1,0 +1,987 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ساخت سرور شخصی رایگان (ویژه آیفون iOS و وب) — pnifox</title>
+  <meta name="description" content="ساخت سرور شخصی رایگان VLESS روی Cloudflare Worker ویژه کاربران آیفون (iOS) و وب، بدون نیاز به API Token، بدون ارور 1101 و با تولید QR Code و لینک آماده." />
+  <link rel="icon" type="image/png" href="assets/pnifox_logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
+  <style>
+    .worker-shell {
+      max-width: 960px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+      padding-bottom: 64px;
+    }
+    .w-card {
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 20px;
+      padding: 24px;
+      backdrop-filter: blur(14px);
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.28);
+    }
+    .w-card-warn {
+      border-color: rgba(16, 185, 129, 0.36);
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.08), rgba(15, 23, 42, 0.8));
+    }
+    .w-step-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .w-step-num {
+      width: 36px;
+      height: 36px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #ff6a1a, #f97316);
+      color: #fff;
+      font-weight: 900;
+      font-size: 1rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .w-step-num.emerald {
+      background: linear-gradient(135deg, #10b981, #059669);
+    }
+    .w-step-head h2 {
+      margin: 0;
+      font-size: 1.2rem;
+      font-weight: 800;
+    }
+    .w-note {
+      color: #cbd5e1;
+      font-size: 0.94rem;
+      line-height: 1.85;
+      margin: 0 0 14px;
+    }
+    .w-list {
+      margin: 0 0 14px;
+      padding-inline-start: 20px;
+      color: #cbd5e1;
+      font-size: 0.92rem;
+      line-height: 1.9;
+    }
+    .w-list li {
+      margin-bottom: 6px;
+    }
+    .w-grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+    @media (max-width: 720px) {
+      .w-grid-2 {
+        grid-template-columns: 1fr;
+      }
+      .w-card {
+        padding: 18px;
+      }
+    }
+    .w-field label {
+      display: block;
+      font-size: 0.84rem;
+      font-weight: 700;
+      color: #e2e8f0;
+      margin-bottom: 6px;
+    }
+    .w-input-row {
+      display: flex;
+      gap: 8px;
+      align-items: stretch;
+    }
+    .w-input {
+      width: 100%;
+      background: rgba(2, 6, 23, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      border-radius: 12px;
+      color: #f8fafc;
+      padding: 11px 13px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.88rem;
+      direction: ltr;
+      text-align: left;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    .w-input:focus {
+      border-color: #ff6a1a;
+    }
+    .w-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 8px 0 14px;
+    }
+    .w-chip {
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      background: rgba(30, 41, 59, 0.7);
+      color: #e2e8f0;
+      border-radius: 999px;
+      padding: 7px 13px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.18s;
+    }
+    .w-chip:hover {
+      border-color: #ff6a1a;
+    }
+    .w-chip.active {
+      background: rgba(255, 106, 26, 0.22);
+      border-color: #ff6a1a;
+      color: #fff;
+    }
+    .w-code-box {
+      width: 100%;
+      min-height: 200px;
+      max-height: 290px;
+      background: #020617;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      border-radius: 14px;
+      color: #93c5fd;
+      padding: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.78rem;
+      line-height: 1.55;
+      direction: ltr;
+      text-align: left;
+      resize: vertical;
+      margin-bottom: 12px;
+    }
+    .w-uri-box {
+      width: 100%;
+      min-height: 92px;
+      background: #020617;
+      border: 1px solid rgba(16, 185, 129, 0.42);
+      border-radius: 14px;
+      color: #34d399;
+      padding: 12px 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.82rem;
+      line-height: 1.55;
+      direction: ltr;
+      text-align: left;
+      word-break: break-all;
+      resize: none;
+    }
+    .w-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-top: 10px;
+    }
+    .w-output-grid {
+      display: grid;
+      grid-template-columns: 1.5fr 0.9fr;
+      gap: 18px;
+      align-items: start;
+      margin-top: 14px;
+    }
+    @media (max-width: 720px) {
+      .w-output-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+    .w-qr-panel {
+      background: #fff;
+      border-radius: 16px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 220px;
+      color: #0f172a;
+      text-align: center;
+    }
+    .w-qr-panel svg,
+    .w-qr-panel img {
+      width: 184px;
+      height: 184px;
+      display: block;
+    }
+    .w-qr-hint {
+      margin-top: 8px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: #334155;
+    }
+    .w-toast {
+      display: inline-block;
+      font-size: 0.84rem;
+      font-weight: 700;
+      color: #34d399;
+      min-height: 20px;
+    }
+    .w-pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .w-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      color: #e2e8f0;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="bg-network" aria-hidden="true"></canvas>
+  <div class="aurora-layer" aria-hidden="true">
+    <div class="aurora-orb orb-1"></div>
+    <div class="aurora-orb orb-2"></div>
+    <div class="aurora-orb orb-3"></div>
+  </div>
+  <div class="grid-overlay" aria-hidden="true"></div>
+
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a class="brand" href="index.html">
+        <img src="assets/pnifox_logo.png" alt="pnifox logo" />
+        <span>pnifox</span>
+        <span class="version-pill" data-latest-version>v2.9.11</span>
+      </a>
+      <nav class="nav-links">
+        <a href="index.html" data-fa="صفحه اصلی" data-en="Home">صفحه اصلی</a>
+        <a href="guide.html" data-fa="راهنمای کامل" data-en="Guide">راهنمای کامل</a>
+        <a href="worker.html" class="active" data-fa="سرور رایگان آیفون" data-en="iOS Free Server">سرور رایگان آیفون</a>
+        <a href="index.html#download" data-fa="دانلود" data-en="Download">دانلود</a>
+        <a href="donate.html" data-fa="حمایت مالی" data-en="Donate">حمایت مالی</a>
+      </nav>
+      <div class="nav-actions">
+        <button id="lang-toggle" class="btn btn-outline btn-sm" type="button">EN</button>
+        <a class="btn btn-primary btn-sm nav-cta-desktop" href="index.html#download" data-fa="دانلود pnifox" data-en="Download">دانلود pnifox</a>
+        <button class="mobile-menu-btn" type="button" data-menu-toggle aria-label="Menu" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="mobile-drawer" data-mobile-drawer>
+      <a href="index.html" data-fa="صفحه اصلی" data-en="Home">صفحه اصلی</a>
+      <a href="guide.html" data-fa="راهنمای کامل و ساده" data-en="Complete Guide">راهنمای کامل و ساده</a>
+      <a href="worker.html" class="active" data-fa="سرور شخصی رایگان (ویژه آیفون)" data-en="Free iOS Personal Server">سرور شخصی رایگان (ویژه آیفون)</a>
+      <a href="index.html#download" data-fa="دانلود آخرین نسخه" data-en="Download Latest">دانلود آخرین نسخه</a>
+      <a href="donate.html" data-fa="حمایت مالی" data-en="Donate">حمایت مالی</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero" style="padding-bottom:22px;text-align:center;">
+      <div class="container">
+        <div class="hero-badge" style="margin:0 auto 14px;">
+          <span class="pulse-dot"></span>
+          <span data-fa="ویژه کاربران آیفون (iOS) و وب • بدون نیاز به API Token" data-en="Built for iPhone (iOS) & Web • Zero API Token Needed">ویژه کاربران آیفون (iOS) و وب • بدون نیاز به API Token</span>
+        </div>
+        <h1>
+          <span data-fa="ساخت سرور شخصی رایگان" data-en="Create Your Free Personal Server">ساخت سرور شخصی رایگان</span><br />
+          <span class="gradient-text" data-fa="روی Cloudflare Worker در ۳ دقیقه" data-en="on Cloudflare Workers in 3 Minutes">روی Cloudflare Worker در ۳ دقیقه</span>
+        </h1>
+        <p class="hero-sub" style="margin:0 auto;" data-fa="بدون سرور واسط، بدون نیاز به ساخت API Token و بدون ارور 1101! کد اختصاصی ورکر شما همین‌جا داخل مرورگر ساخته می‌شود و بلافاصله لینک VLESS و QR Code آماده برای هر اپلیکیشن آیفون تحویل می‌گیرید." data-en="No middleman server, no API Token required, and zero Error 1101. Your personal worker code, VLESS link, and QR code are generated 100% locally inside your browser for any iOS VLESS client.">
+          بدون سرور واسط، بدون نیاز به ساخت API Token و بدون ارور 1101! کد اختصاصی ورکر شما همین‌جا داخل مرورگر ساخته می‌شود و بلافاصله لینک VLESS و QR Code آماده برای هر اپلیکیشن آیفون تحویل می‌گیرید.
+        </p>
+      </div>
+    </section>
+
+    <section class="section" style="padding-top:10px;">
+      <div class="container worker-shell">
+
+        <!-- Honest Limits & Privacy -->
+        <div class="w-card w-card-warn">
+          <div class="w-step-head">
+            <span class="w-step-num emerald">!</span>
+            <h2 data-fa="قبل از شروع بدانید (شفافیت کامل و محدودیت‌های واقعی)" data-en="Before You Start (Privacy & Honest Limits)">قبل از شروع بدانید (شفافیت کامل و محدودیت‌های واقعی)</h2>
+          </div>
+          <ul class="w-list">
+            <li data-fa="صددرصد روی گوشی خودتان اجرا می‌شود: هیچ اطلاعاتی به سرور ما ارسال نمی‌شود و نیازی به دادن API Token یا رمز اکانت به هیچ سایتی ندارید." data-en="100% client-side in your browser: nothing is sent to any server, and you never share an API token or password.">صددرصد روی گوشی خودتان اجرا می‌شود: هیچ اطلاعاتی به سرور ما ارسال نمی‌شود و نیازی به دادن API Token یا رمز اکانت به هیچ سایتی ندارید.</li>
+            <li data-fa="بدون ارور 1101: کد تولیدشده هیچ وابستگی به KV یا دیتابیس ندارد و با یک کپی/پیست ساده فوراً آنلاین می‌شود." data-en="Zero Error 1101: The generated ES module requires no KV or D1 bindings and runs cleanly right after Deploy.">بدون ارور 1101: کد تولیدشده هیچ وابستگی به KV یا دیتابیس ندارد و با یک کپی/پیست ساده فوراً آنلاین می‌شود.</li>
+            <li data-fa="محدودیت واقعی پلن رایگان کلادفلر: سقف ۱۰۰ هزار درخواست در روز دارد (عالی برای ۱ تا ۳ نفر) و فقط پروتکل TCP را پشتیبانی می‌کند (بدون UDP — یعنی برای وب‌گردی، تلگرام، اینستاگرام، یوتیوب و هوش مصنوعی فوق‌العاده است اما مناسب بازی آنلاین نیست)." data-en="Honest free-tier limits: Cloudflare's free plan gives 100,000 requests/day (great for 1–3 people) and TCP only (no UDP — ideal for Web, Telegram, Instagram, YouTube & AI, not online gaming).">محدودیت واقعی پلن رایگان کلادفلر: سقف ۱۰۰ هزار درخواست در روز دارد (عالی برای ۱ تا ۳ نفر) و فقط پروتکل TCP را پشتیبانی می‌کند (بدون UDP — یعنی برای وب‌گردی، تلگرام، اینستاگرام، یوتیوب و هوش مصنوعی فوق‌العاده است اما مناسب بازی آنلاین نیست).</li>
+            <li data-fa="ایمیل جداگانه و مناسب نبودن برای ترید: با ایمیل اصلی کاری‌تان ثبت‌نام نکنید و نام ورکر را ساده و بدون کلمات vpn/vless بگذارید. همچنین چون IP خروجی ثابت نیست، برای ترید و صرافی‌های حساس به IP مناسب نیست." data-en="Separate email & no static IP: Sign up with a separate email (not your main work account) and keep a neutral worker name. Because the exit IP is dynamic, do not use it for static-IP exchanges or banking.">ایمیل جداگانه و مناسب نبودن برای ترید: با ایمیل اصلی کاری‌تان ثبت‌نام نکنید و نام ورکر را ساده و بدون کلمات vpn/vless بگذارید. همچنین چون IP خروجی ثابت نیست، برای ترید و صرافی‌های حساس به IP مناسب نیست.</li>
+            <li data-fa="نکته مهم اینترنت ایران (همراه اول / ایرانسل): اگر پورت 443 وصل نشد، در مرحله ۳ پورت 8443 یا حالت بدون TLS (پورت 8080) را انتخاب کنید، یا گزینه Fragment را در کلاینت آیفون خود روشن کنید." data-en="Iran mobile-network tip: If port 443 stalls, switch to port 8443 or No-TLS (port 8080) in Step 3, or enable Fragment inside your iOS client.">نکته مهم اینترنت ایران (همراه اول / ایرانسل): اگر پورت 443 وصل نشد، در مرحله ۳ پورت 8443 یا حالت بدون TLS (پورت 8080) را انتخاب کنید، یا گزینه Fragment را در کلاینت آیفون خود روشن کنید.</li>
+            <li data-fa="کاربران اندروید، ویندوز و لینوکس: در خود اپلیکیشن pnifox (بخش سرورها ← ساخت سرور شخصی رایگان) همین کار به‌صورت خودکار انجام می‌شود." data-en="Android, Windows & Linux users: You can also deploy automatically inside the pnifox app (Servers → Create Free Personal Server).">کاربران اندروید، ویندوز و لینوکس: در خود اپلیکیشن pnifox (بخش سرورها ← ساخت سرور شخصی رایگان) همین کار به‌صورت خودکار انجام می‌شود.</li>
+          </ul>
+        </div>
+
+        <!-- Step 1: Free Cloudflare Sign-up -->
+        <div class="w-card">
+          <div class="w-step-head">
+            <span class="w-step-num">1</span>
+            <h2 data-fa="ثبت‌نام رایگان در کلادفلر (اگر اکانت ندارید)" data-en="Free Cloudflare Sign-Up (Skip if you already have one)">ثبت‌نام رایگان در کلادفلر (اگر اکانت ندارید)</h2>
+          </div>
+          <ol class="w-list">
+            <li data-fa="روی دکمه زیر بزنید و فقط با یک ایمیل (مثل Gmail) و رمز عبور ثبت‌نام رایگان انجام دهید — هیچ نیازی به کارت بانکی یا شماره تلفن نیست." data-en="Tap the button below and sign up with just an email and password — no credit card or phone number required.">روی دکمه زیر بزنید و فقط با یک ایمیل (مثل Gmail) و رمز عبور ثبت‌نام رایگان انجام دهید — هیچ نیازی به کارت بانکی یا شماره تلفن نیست.</li>
+            <li data-fa="ایمیلی که از طرف Cloudflare برایتان می‌آید را باز کنید و روی لینک تأیید (Verify) بزنید." data-en="Open the verification email from Cloudflare and click the verify link.">ایمیلی که از طرف Cloudflare برایتان می‌آید را باز کنید و روی لینک تأیید (Verify) بزنید.</li>
+            <li data-fa="در داشبورد کلادفلر از منوی سمت چپ وارد بخش Workers & Pages شوید و در صفحه اول فقط یک‌بار ساخت ساب‌دامین رایگان (*.workers.dev) را تأیید کنید." data-en="In the Cloudflare dashboard, open Workers & Pages from the sidebar once to activate your free *.workers.dev subdomain.">در داشبورد کلادفلر از منوی سمت چپ وارد بخش Workers & Pages شوید و در صفحه اول فقط یک‌بار ساخت ساب‌دامین رایگان (*.workers.dev) را تأیید کنید.</li>
+          </ol>
+          <div class="w-actions">
+            <a class="btn btn-primary" href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noopener" data-fa="ثبت‌نام رایگان در کلادفلر" data-en="Free Cloudflare Sign-Up">ثبت‌نام رایگان در کلادفلر</a>
+            <a class="btn btn-outline" href="https://dash.cloudflare.com/" target="_blank" rel="noopener" data-fa="ورود به داشبورد کلادفلر" data-en="Open Cloudflare Dashboard">ورود به داشبورد کلادفلر</a>
+          </div>
+        </div>
+
+        <!-- Step 2: Generate & Copy worker.mjs -->
+        <div class="w-card">
+          <div class="w-step-head">
+            <span class="w-step-num">2</span>
+            <h2 data-fa="ساخت کد اختصاصی ورکر (worker.mjs) و پیست در کلادفلر" data-en="Generate Your Personal worker.mjs & Paste into Cloudflare">ساخت کد اختصاصی ورکر (worker.mjs) و پیست در کلادفلر</h2>
+          </div>
+          <p class="w-note" data-fa="شناسه UUID و مسیر اتصال به‌صورت تصادفی و اختصاصی برای شما ساخته شده است. Proxy IP هم برای باز شدن سایت‌های پشت کلادفلر (مثل ChatGPT) روی بهترین گزینه آماده تنظیم شده:" data-en="A unique random UUID and WebSocket path have been generated for you. A ready Proxy IP is pre-selected so Cloudflare-proxied sites (like ChatGPT) open cleanly:">
+            شناسه UUID و مسیر اتصال به‌صورت تصادفی و اختصاصی برای شما ساخته شده است. Proxy IP هم برای باز شدن سایت‌های پشت کلادفلر (مثل ChatGPT) روی بهترین گزینه آماده تنظیم شده:
+          </p>
+
+          <div class="w-grid-2">
+            <div class="w-field">
+              <label for="w-uuid" data-fa="شناسه اختصاصی (UUID)" data-en="Unique UUID">شناسه اختصاصی (UUID)</label>
+              <div class="w-input-row">
+                <input id="w-uuid" class="w-input" type="text" autocomplete="off" />
+                <button id="btn-regen-uuid" class="btn btn-outline btn-sm" type="button" title="Regenerate">↻</button>
+              </div>
+            </div>
+            <div class="w-field">
+              <label for="w-path" data-fa="مسیر WebSocket اختصاصی" data-en="Custom WebSocket Path">مسیر WebSocket اختصاصی</label>
+              <div class="w-input-row">
+                <input id="w-path" class="w-input" type="text" autocomplete="off" />
+                <button id="btn-regen-path" class="btn btn-outline btn-sm" type="button" title="Regenerate">↻</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="w-field">
+            <label for="w-proxyip" data-fa="انتخاب Proxy IP (برای باز شدن ChatGPT و سایت‌های کلادفلر)" data-en="Proxy IP (for ChatGPT & Cloudflare-proxied sites)">انتخاب Proxy IP (برای باز شدن ChatGPT و سایت‌های کلادفلر)</label>
+            <div class="w-chips" id="proxy-presets">
+              <button type="button" class="w-chip active" data-proxy="ProxyIP.DE.CMLiussss.net:443" data-fa="رله آلمان (DE - پیشنهادی)" data-en="Germany (DE - Recommended)">رله آلمان (DE - پیشنهادی)</button>
+              <button type="button" class="w-chip" data-proxy="ProxyIP.US.CMLiussss.net:443" data-fa="رله اروپا/آمریکا" data-en="EU / US Relay">رله اروپا/آمریکا</button>
+              <button type="button" class="w-chip" data-proxy="ProxyIP.SG.CMLiussss.net:443" data-fa="رله سنگاپور (SG)" data-en="Singapore (SG)">رله سنگاپور (SG)</button>
+              <button type="button" class="w-chip" data-proxy="ProxyIP.Oracle.CMLiussss.net:443" data-fa="رله اوراکل (Oracle)" data-en="Oracle Cloud">رله اوراکل (Oracle)</button>
+              <button type="button" class="w-chip" data-proxy="" data-fa="بدون Proxy IP (مستقیم)" data-en="Direct Only">بدون Proxy IP (مستقیم)</button>
+            </div>
+            <input id="w-proxyip" class="w-input" type="text" value="ProxyIP.DE.CMLiussss.net:443" placeholder="ProxyIP.DE.CMLiussss.net:443" autocomplete="off" />
+          </div>
+
+          <div style="margin-top:14px;">
+            <label for="w-code" style="display:block;font-size:0.84rem;font-weight:700;color:#e2e8f0;margin-bottom:6px;" data-fa="کد آماده ورکر شما (worker.mjs):" data-en="Your Ready Worker Code (worker.mjs):">کد آماده ورکر شما (worker.mjs):</label>
+            <textarea id="w-code" class="w-code-box" readonly spellcheck="false"></textarea>
+            <div class="w-actions">
+              <button id="btn-copy-code" class="btn btn-emerald" type="button" data-fa="کپی کد ورکر (Copy Code)" data-en="Copy Worker Code">کپی کد ورکر (Copy Code)</button>
+              <span id="code-toast" class="w-toast"></span>
+            </div>
+          </div>
+
+          <ol class="w-list" style="margin-top:16px;">
+            <li data-fa="در داشبورد کلادفلر وارد Workers & Pages شوید و دکمه Create ← Start with Hello World! را بزنید." data-en="In Cloudflare Dashboard, go to Workers & Pages → Create → Start with Hello World!.">در داشبورد کلادفلر وارد Workers & Pages شوید و دکمه Create ← Start with Hello World! را بزنید.</li>
+            <li data-fa="یک نام انگلیسی دلخواه بگذارید (یا همان پیش‌فرض) و Deploy را بزنید." data-en="Keep or choose any English worker name and tap Deploy.">یک نام انگلیسی دلخواه بگذارید (یا همان پیش‌فرض) و Deploy را بزنید.</li>
+            <li data-fa="روی دکمه Edit code بزنید، تمام کد کوتاه داخل صفحه را پاک کنید (Select All ← Delete)، کد کپی‌شده بالا را Paste کنید و دوباره Deploy را بزنید." data-en="Tap Edit code, select all existing code and delete it, paste the code you copied above, and tap Deploy.">روی دکمه Edit code بزنید، تمام کد کوتاه داخل صفحه را پاک کنید (Select All ← Delete)، کد کپی‌شده بالا را Paste کنید و دوباره Deploy را بزنید.</li>
+            <li data-fa="آدرس ساخته‌شده (مثلاً my-node.username.workers.dev) را کپی کرده و در مرحله ۳ پایین وارد کنید." data-en="Copy your deployed URL (e.g. my-node.username.workers.dev) and paste it into Step 3 below.">آدرس ساخته‌شده (مثلاً my-node.username.workers.dev) را کپی کرده و در مرحله ۳ پایین وارد کنید.</li>
+          </ol>
+        </div>
+
+        <!-- Step 3: Instant VLESS Link + QR Code for iOS -->
+        <div class="w-card">
+          <div class="w-step-head">
+            <span class="w-step-num emerald">3</span>
+            <h2 data-fa="دریافت لینک VLESS و QR Code برای آیفون (iOS)" data-en="Get Your VLESS Link & QR Code for iPhone (iOS)">دریافت لینک VLESS و QR Code برای آیفون (iOS)</h2>
+          </div>
+
+          <div class="w-grid-2">
+            <div class="w-field">
+              <label for="w-domain" data-fa="آدرس ورکر شما (*.workers.dev) *" data-en="Your Worker Domain (*.workers.dev) *">آدرس ورکر شما (*.workers.dev) *</label>
+              <input id="w-domain" class="w-input" type="text" placeholder="my-node.example.workers.dev" autocomplete="off" />
+            </div>
+            <div class="w-field">
+              <label for="w-remark" data-fa="نام نمایشی کانفیگ" data-en="Config Display Name">نام نمایشی کانفیگ</label>
+              <input id="w-remark" class="w-input" type="text" value="pnifox iOS Worker" autocomplete="off" />
+            </div>
+          </div>
+
+          <div class="w-field">
+            <label for="w-cleanip" data-fa="آی‌پی تمیز کلادفلر (برای عبور بهتر از فیلترینگ ایران — هر زمان خواستید عوض کنید)" data-en="Clean Cloudflare Edge IP (Switch anytime without re-deploying)">آی‌پی تمیز کلادفلر (برای عبور بهتر از فیلترینگ ایران — هر زمان خواستید عوض کنید)</label>
+            <div class="w-chips" id="cleanip-presets">
+              <button type="button" class="w-chip" data-cleanip="104.16.132.229" data-fa="آی‌پی تمیز ۱ (104.16.132.229)" data-en="Clean IP #1 (104.16.132.229)">آی‌پی تمیز ۱ (104.16.132.229)</button>
+              <button type="button" class="w-chip" data-cleanip="104.17.3.81" data-fa="آی‌پی تمیز ۲ (104.17.3.81)" data-en="Clean IP #2 (104.17.3.81)">آی‌پی تمیز ۲ (104.17.3.81)</button>
+              <button type="button" class="w-chip active" data-cleanip="chatgpt.com" data-fa="دامنه chatgpt.com" data-en="chatgpt.com (Anycast)">دامنه chatgpt.com</button>
+              <button type="button" class="w-chip" data-cleanip="" data-fa="مستقیم دامنه خود ورکر" data-en="Worker Domain Directly">مستقیم دامنه خود ورکر</button>
+            </div>
+            <input id="w-cleanip" class="w-input" type="text" value="chatgpt.com" placeholder="104.16.132.229" autocomplete="off" />
+          </div>
+
+          <div class="w-field" style="margin-top:12px;">
+            <label data-fa="پورت و حالت TLS (در صورت اختلال پورت ۴۴۳، پورت ۸۴۴۳ یا بدون TLS ۸۰۸۰ را بزنید)" data-en="Port & TLS Mode (Try 8443 or No-TLS 8080 if port 443 is throttled)">پورت و حالت TLS (در صورت اختلال پورت ۴۴۳، پورت ۸۴۴۳ یا بدون TLS ۸۰۸۰ را بزنید)</label>
+            <div class="w-chips" id="port-presets">
+              <button type="button" class="w-chip active" data-port="443" data-tls="1" data-fa="۴۴۳ (TLS پیش‌فرض)" data-en="443 (TLS Default)">۴۴۳ (TLS پیش‌فرض)</button>
+              <button type="button" class="w-chip" data-port="8443" data-tls="1" data-fa="۸۴۴۳ (TLS جایگزین)" data-en="8443 (Alt TLS)">۸۴۴۳ (TLS جایگزین)</button>
+              <button type="button" class="w-chip" data-port="2053" data-tls="1" data-fa="۲۰۵۳ (TLS جایگزین)" data-en="2053 (Alt TLS)">۲۰۵۳ (TLS جایگزین)</button>
+              <button type="button" class="w-chip" data-port="8080" data-tls="0" data-fa="۸۰۸۰ (بدون TLS — ضد اختلال)" data-en="8080 (No-TLS / Anti-DPI)">۸۰۸۰ (بدون TLS — ضد اختلال)</button>
+              <button type="button" class="w-chip" data-port="8880" data-tls="0" data-fa="۸۸۸۰ (بدون TLS جایگزین)" data-en="8880 (Alt No-TLS)">۸۸۸۰ (بدون TLS جایگزین)</button>
+            </div>
+          </div>
+
+          <div class="w-output-grid">
+            <div>
+              <label for="w-vless" style="display:block;font-size:0.84rem;font-weight:700;color:#e2e8f0;margin-bottom:6px;" data-fa="لینک آماده اتصال (VLESS):" data-en="Ready-to-Import VLESS URI:">لینک آماده اتصال (VLESS):</label>
+              <textarea id="w-vless" class="w-uri-box" readonly spellcheck="false" placeholder="ابتدا آدرس *.workers.dev خود را در کادر بالا وارد کنید..."></textarea>
+              <div class="w-actions">
+                <button id="btn-copy-vless" class="btn btn-primary" type="button" data-fa="کپی لینک VLESS" data-en="Copy VLESS Link">کپی لینک VLESS</button>
+                <button id="btn-copy-json" class="btn btn-secondary" type="button" data-fa="کپی JSON کامل (با Fragment)" data-en="Copy Full Xray JSON (Fragment)">کپی JSON کامل (با Fragment)</button>
+                <span id="vless-toast" class="w-toast"></span>
+              </div>
+              <p class="w-note" style="margin-top:12px;font-size:0.86rem;" data-fa="نحوه استفاده در آیفون (iOS): لینک بالا را کپی کنید یا QR Code کنار آن را در هر اپلیکیشن پشتیبانی‌کننده از پروتکل VLESS در آیفون (گزینه Import from Clipboard یا Scan QR) وارد کنید. هر زمان سرعت افت کرد یا Proxy IP عوض شد، کافیست همین‌جا آی‌پی تمیز یا Proxy IP جدید انتخاب کنید — بدون نیاز به دستکاری دوباره ورکر!" data-en="How to use on iPhone (iOS): Copy the link above or scan the QR code inside any iOS VPN client that supports VLESS (Import from Clipboard or Scan QR). If speeds drop later, simply switch the Clean IP or Proxy IP here — no need to re-deploy your Worker.">
+                نحوه استفاده در آیفون (iOS): لینک بالا را کپی کنید یا QR Code کنار آن را در هر اپلیکیشن پشتیبانی‌کننده از پروتکل VLESS در آیفون (گزینه Import from Clipboard یا Scan QR) وارد کنید. هر زمان سرعت افت کرد یا Proxy IP عوض شد، کافیست همین‌جا آی‌پی تمیز یا Proxy IP جدید انتخاب کنید — بدون نیاز به دستکاری دوباره ورکر!
+              </p>
+            </div>
+
+            <div class="w-qr-panel">
+              <div id="w-qr-box" style="display:flex;align-items:center;justify-content:center;min-height:184px;color:#64748b;font-size:0.84rem;font-weight:700;">
+                <span data-fa="پس از وارد کردن دامنه ورکر، QR Code اینجا نمایش داده می‌شود" data-en="Enter your worker domain to generate QR Code">پس از وارد کردن دامنه ورکر، QR Code اینجا نمایش داده می‌شود</span>
+              </div>
+              <div class="w-qr-hint" data-fa="اسکن مستقیم با دوربین یا کلاینت VLESS در iOS" data-en="Scan directly in your iOS VLESS client">اسکن مستقیم با دوربین یا کلاینت VLESS در iOS</div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>pnifox</strong> — <span data-fa="متن‌باز و رایگان تحت مجوز GPL-3.0" data-en="Free & Open-Source under GPL-3.0">متن‌باز و رایگان تحت مجوز GPL-3.0</span>
+      </div>
+      <div class="footer-links">
+        <a href="index.html" data-fa="صفحه اصلی" data-en="Home">صفحه اصلی</a>
+        <a href="guide.html" data-fa="راهنمای کامل" data-en="Guide">راهنمای کامل</a>
+        <a href="https://t.me/otaqe_pni" target="_blank" rel="noopener">Telegram</a>
+        <a href="https://github.com/hiddenpni-maker/pnifox" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+  <script>
+    (() => {
+      const uuidInput = document.getElementById("w-uuid");
+      const pathInput = document.getElementById("w-path");
+      const proxyInput = document.getElementById("w-proxyip");
+      const codeArea = document.getElementById("w-code");
+      const domainInput = document.getElementById("w-domain");
+      const remarkInput = document.getElementById("w-remark");
+      const cleanIpInput = document.getElementById("w-cleanip");
+      const vlessArea = document.getElementById("w-vless");
+      const qrBox = document.getElementById("w-qr-box");
+      const codeToast = document.getElementById("code-toast");
+      const vlessToast = document.getElementById("vless-toast");
+      let selectedPort = 443;
+      let selectedTls = true;
+
+      function genUuid() {
+        if (window.crypto && typeof window.crypto.randomUUID === "function") {
+          return window.crypto.randomUUID();
+        }
+        const bytes = new Uint8Array(16);
+        (window.crypto || { getRandomValues: (a) => a.map(() => Math.floor(Math.random() * 256)) }).getRandomValues(bytes);
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+        return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+      }
+
+      function genWsPath() {
+        const alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
+        let out = "/ws-";
+        for (let i = 0; i < 8; i++) {
+          out += alphabet[Math.floor(Math.random() * alphabet.length)];
+        }
+        return out;
+      }
+
+      function cleanHost(raw) {
+        return (raw || "")
+          .trim()
+          .replace(/^https?:\/\//i, "")
+          .split("/")[0]
+          .split("?")[0]
+          .trim();
+      }
+
+      function buildWorkerCode(uuid, wsPath, proxyIp) {
+        const hexId = uuid.replace(/-/g, "").toLowerCase();
+        const safeProxy = (proxyIp || "").trim();
+        return [
+          "import { connect } from 'cloudflare:sockets';",
+          "",
+          `const NODE_ID = "${hexId}";`,
+          `const DEFAULT_RELAY = "${safeProxy}";`,
+          `const DOH_URL = "https://dns.google/dns-query";`,
+          "const ALLOWED_PORTS = new Set([",
+          "  53, 80, 123, 443, 465, 587, 853, 993, 995,",
+          "  2053, 2083, 2087, 2096,",
+          "  5222, 5223, 5228, 5229, 5242, 5269,",
+          "  8080, 8443, 8880,",
+          "]);",
+          "const OPEN_TIMEOUT_MS = 2500;",
+          "const FIRST_BYTE_MS = 3000;",
+          "",
+          "export default {",
+          "  async fetch(request) {",
+          "    try {",
+          "      const url = new URL(request.url);",
+          "      if ((request.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') {",
+          "        return new Response('<html><head><title>Edge Service</title></head><body><h3>Service Online</h3></body></html>', {",
+          "          status: 200,",
+          "          headers: { 'content-type': 'text/html; charset=utf-8' },",
+          "        });",
+          "      }",
+          "      const relay = (url.searchParams.get('proxyip') || DEFAULT_RELAY).trim();",
+          "      return handleWs(request, relay);",
+          "    } catch (_) {",
+          "      return new Response('Edge error', { status: 500 });",
+          "    }",
+          "  },",
+          "};",
+          "",
+          "function handleWs(request, relayAddr) {",
+          "  const [client, server] = Object.values(new WebSocketPair());",
+          "  try { server.accept({ allowHalfOpen: true }); } catch (_) { server.accept(); }",
+          "",
+          "  const early = request.headers.get('sec-websocket-protocol') || '';",
+          "  let remote = null;",
+          "  let opened = null;",
+          "  let isDns = false;",
+          "  let dnsWrite = null;",
+          "",
+          "  const readable = new ReadableStream({",
+          "    start(ctrl) {",
+          "      server.addEventListener('message', (ev) => {",
+          "        const d = ev.data;",
+          "        if (typeof d === 'string') return;",
+          "        if (ArrayBuffer.isView(d)) {",
+          "          ctrl.enqueue(new Uint8Array(d.buffer, d.byteOffset, d.byteLength));",
+          "        } else if (d instanceof ArrayBuffer || (d && typeof d.byteLength === 'number')) {",
+          "          ctrl.enqueue(new Uint8Array(d));",
+          "        } else if (d && typeof d.arrayBuffer === 'function') {",
+          "          d.arrayBuffer().then((ab) => ctrl.enqueue(new Uint8Array(ab))).catch(() => {});",
+          "        }",
+          "      });",
+          "      server.addEventListener('close', () => { try { ctrl.close(); } catch (_) {} });",
+          "      server.addEventListener('error', (err) => { try { ctrl.error(err); } catch (_) {} });",
+          "      if (early) {",
+          "        try {",
+          "          const b = decodeB64Url(early);",
+          "          if (b.byteLength > 0) ctrl.enqueue(b);",
+          "        } catch (_) {}",
+          "      }",
+          "    },",
+          "    cancel() { safeClose(server); },",
+          "  });",
+          "",
+          "  readable.pipeTo(new WritableStream({",
+          "    async write(chunk) {",
+          "      if (isDns) return dnsWrite(chunk);",
+          "      if (remote) {",
+          "        await opened;",
+          "        const w = remote.writable.getWriter();",
+          "        try { await w.write(chunk); } finally { try { w.releaseLock(); } catch (_) {} }",
+          "        return;",
+          "      }",
+          "      const p = parseVless(chunk, NODE_ID);",
+          "      if (!p.ok) throw new Error('bad header');",
+          "      if (!ALLOWED_PORTS.has(p.port)) throw new Error('port blocked');",
+          "      const resp = new Uint8Array([p.version, 0]);",
+          "      const payload = chunk.slice(p.payloadOffset);",
+          "      if (p.isUdp) {",
+          "        if (p.port !== 53) throw new Error('udp non-53');",
+          "        isDns = true;",
+          "        dnsWrite = makeDns(server, resp);",
+          "        return dnsWrite(payload);",
+          "      }",
+          "      await dial(p.host, p.port, payload, server, resp, relayAddr, (sock, prom) => {",
+          "        remote = sock;",
+          "        opened = prom;",
+          "      });",
+          "    },",
+          "  })).catch(() => safeClose(server));",
+          "",
+          "  return new Response(null, { status: 101, webSocket: client });",
+          "}",
+          "",
+          "async function openWithTimeout(host, port, ms) {",
+          "  const sock = connect({ hostname: host, port });",
+          "  sock.closed.catch(() => {});",
+          "  let timer;",
+          "  try {",
+          "    await Promise.race([",
+          "      sock.opened,",
+          "      new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('open-timeout')), ms); }),",
+          "    ]);",
+          "    return sock;",
+          "  } catch (e) {",
+          "    sock.opened.catch(() => {});",
+          "    try { sock.close(); } catch (_) {}",
+          "    throw e;",
+          "  } finally {",
+          "    clearTimeout(timer);",
+          "  }",
+          "}",
+          "",
+          "async function dial(host, port, initial, ws, resp, relay, register) {",
+          "  async function openAndSend(h, p) {",
+          "    const sock = await openWithTimeout(h, p, OPEN_TIMEOUT_MS);",
+          "    register(sock, Promise.resolve());",
+          "    if (initial.byteLength > 0) {",
+          "      const w = sock.writable.getWriter();",
+          "      try { await w.write(initial); } finally { try { w.releaseLock(); } catch (_) {} }",
+          "    }",
+          "    return sock;",
+          "  }",
+          "  async function retryViaRelay() {",
+          "    if (!relay) { safeClose(ws); return; }",
+          "    const [rh, rp] = splitHP(relay, 443);",
+          "    try {",
+          "      const s2 = await openAndSend(rh, rp);",
+          "      pumpOut(s2, ws, resp, null);",
+          "    } catch (_) { safeClose(ws); }",
+          "  }",
+          "  try {",
+          "    const sock = await openAndSend(host, port);",
+          "    pumpOut(sock, ws, resp, retryViaRelay);",
+          "  } catch (_) {",
+          "    await retryViaRelay();",
+          "  }",
+          "}",
+          "",
+          "async function pumpOut(sock, ws, resp, retryFn) {",
+          "  let header = resp;",
+          "  let hasData = false;",
+          "  const firstByte = setTimeout(() => {",
+          "    if (!hasData) { try { sock.close(); } catch (_) {} }",
+          "  }, FIRST_BYTE_MS);",
+          "  try {",
+          "    await sock.readable.pipeTo(new WritableStream({",
+          "      write(chunk) {",
+          "        if (ws.readyState !== 1 && ws.readyState !== 2) throw new Error('ws closed');",
+          "        const u8 = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);",
+          "        if (!hasData) { hasData = true; clearTimeout(firstByte); }",
+          "        if (header) {",
+          "          const out = new Uint8Array(header.length + u8.byteLength);",
+          "          out.set(header, 0);",
+          "          out.set(u8, header.length);",
+          "          ws.send(out.buffer);",
+          "          header = null;",
+          "        } else {",
+          "          ws.send(u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength));",
+          "        }",
+          "      },",
+          "    }));",
+          "  } catch (_) {",
+          "  } finally {",
+          "    clearTimeout(firstByte);",
+          "  }",
+          "  if (!hasData && retryFn) { try { await retryFn(); } catch (_) { safeClose(ws); } }",
+          "  else safeClose(ws);",
+          "}",
+          "",
+          "function makeDns(ws, resp) {",
+          "  let sent = false;",
+          "  let buf = new Uint8Array(0);",
+          "  return async (chunk) => {",
+          "    const a = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);",
+          "    const m = new Uint8Array(buf.length + a.length);",
+          "    m.set(buf, 0); m.set(a, buf.length); buf = m;",
+          "    while (buf.length >= 2) {",
+          "      const len = (buf[0] << 8) | buf[1];",
+          "      if (buf.length < 2 + len) break;",
+          "      const q = buf.slice(2, 2 + len);",
+          "      buf = buf.slice(2 + len);",
+          "      const r = await fetch(DOH_URL, {",
+          "        method: 'POST',",
+          "        headers: { 'content-type': 'application/dns-message', 'accept': 'application/dns-message' },",
+          "        body: q,",
+          "      });",
+          "      const ans = new Uint8Array(await r.arrayBuffer());",
+          "      const pfx = new Uint8Array([(ans.length >> 8) & 0xff, ans.length & 0xff]);",
+          "      const head = sent ? new Uint8Array(0) : resp;",
+          "      const out = new Uint8Array(head.length + 2 + ans.length);",
+          "      out.set(head, 0); out.set(pfx, head.length); out.set(ans, head.length + 2);",
+          "      ws.send(out.buffer);",
+          "      sent = true;",
+          "    }",
+          "  };",
+          "}",
+          "",
+          "function safeClose(ws) { try { if (ws.readyState <= 1) ws.close(); } catch (_) {} }",
+          "function splitHP(s, d) {",
+          "  const i = s.lastIndexOf(':');",
+          "  if (i > 0 && s.indexOf(':') === i) {",
+          "    const p = parseInt(s.slice(i + 1), 10);",
+          "    return [s.slice(0, i), Number.isFinite(p) ? p : d];",
+          "  }",
+          "  return [s, d];",
+          "}",
+          "function decodeB64Url(s) {",
+          "  let b = s.trim().replace(/-/g, '+').replace(/_/g, '/');",
+          "  while (b.length % 4 !== 0) b += '=';",
+          "  const bin = atob(b);",
+          "  const u = new Uint8Array(bin.length);",
+          "  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);",
+          "  return u;",
+          "}",
+          "function parseVless(chunk, expectedHex) {",
+          "  const b = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);",
+          "  if (b.byteLength < 24) return { ok: false };",
+          "  const ver = b[0];",
+          "  let hex = '';",
+          "  for (let i = 1; i <= 16; i++) hex += b[i].toString(16).padStart(2, '0');",
+          "  if (hex !== expectedHex) return { ok: false };",
+          "  const optLen = b[17];",
+          "  if (18 + optLen + 3 > b.byteLength) return { ok: false };",
+          "  const cmd = b[18 + optLen];",
+          "  if (cmd !== 1 && cmd !== 2) return { ok: false };",
+          "  const pi = 19 + optLen;",
+          "  if (pi + 3 > b.byteLength) return { ok: false };",
+          "  const port = (b[pi] << 8) | b[pi + 1];",
+          "  const at = b[pi + 2];",
+          "  let i = pi + 3, host = '';",
+          "  if (at === 1) {",
+          "    if (i + 4 > b.byteLength) return { ok: false };",
+          "    host = b.slice(i, i + 4).join('.'); i += 4;",
+          "  } else if (at === 2) {",
+          "    const l = b[i++];",
+          "    if (i + l > b.byteLength) return { ok: false };",
+          "    host = new TextDecoder().decode(b.slice(i, i + l)); i += l;",
+          "  } else if (at === 3) {",
+          "    if (i + 16 > b.byteLength) return { ok: false };",
+          "    const p = [];",
+          "    for (let k = 0; k < 8; k++) p.push(((b[i + k * 2] << 8) | b[i + k * 2 + 1]).toString(16));",
+          "    host = p.join(':'); i += 16;",
+          "  } else return { ok: false };",
+          "  return { ok: true, version: ver, isUdp: cmd === 2, host, port, payloadOffset: i };",
+          "}",
+        ].join("\n");
+      }
+
+      function renderQr(uri) {
+        if (!uri) {
+          const isEn = document.documentElement.lang === "en";
+          qrBox.innerHTML = `<span>${isEn ? "Enter your worker domain to generate QR Code" : "پس از وارد کردن دامنه ورکر، QR Code اینجا نمایش داده می‌شود"}</span>`;
+          return;
+        }
+        if (typeof window.qrcode === "function") {
+          try {
+            const qr = window.qrcode(0, "M");
+            qr.addData(uri);
+            qr.make();
+            qrBox.innerHTML = qr.createSvgTag({ scalable: true, margin: 2 });
+            return;
+          } catch (_) {}
+        }
+        const img = document.createElement("img");
+        img.alt = "VLESS QR Code";
+        img.src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=6&data=${encodeURIComponent(uri)}`;
+        qrBox.innerHTML = "";
+        qrBox.appendChild(img);
+      }
+
+      function refreshAll() {
+        const uuid = uuidInput.value.trim();
+        const wsPath = pathInput.value.trim().startsWith("/") ? pathInput.value.trim() : "/" + pathInput.value.trim();
+        const proxyIp = proxyInput.value.trim();
+        saveState();
+        codeArea.value = buildWorkerCode(uuid, wsPath, proxyIp);
+
+        const host = cleanHost(domainInput.value);
+        if (!host) {
+          vlessArea.value = "";
+          renderQr("");
+          return;
+        }
+        const edge = (cleanIpInput.value || "").trim() || host;
+        const pathWithQuery = proxyIp
+          ? `${wsPath}?ed=2048&proxyip=${encodeURIComponent(proxyIp)}`
+          : `${wsPath}?ed=2048`;
+        const remark = (remarkInput.value || "pnifox iOS Worker").trim();
+        const uri = selectedTls
+          ? (
+              `vless://${uuid}@${edge}:${selectedPort}` +
+              `?encryption=none&security=tls&sni=${encodeURIComponent(host)}` +
+              `&fp=chrome&alpn=http%2F1.1&type=ws&host=${encodeURIComponent(host)}` +
+              `&path=${encodeURIComponent(pathWithQuery)}` +
+              `#${encodeURIComponent(remark)}`
+            )
+          : (
+              `vless://${uuid}@${edge}:${selectedPort}` +
+              `?encryption=none&security=none&type=ws&host=${encodeURIComponent(host)}` +
+              `&path=${encodeURIComponent(pathWithQuery)}` +
+              `#${encodeURIComponent(remark)}`
+            );
+        vlessArea.value = uri;
+        renderQr(uri);
+      }
+
+      async function copyText(text, toastEl) {
+        if (!text) return;
+        const isEn = document.documentElement.lang === "en";
+        try {
+          await navigator.clipboard.writeText(text);
+        } catch (_) {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          document.body.removeChild(ta);
+        }
+        toastEl.textContent = isEn ? "Copied!" : "کپی شد!";
+        setTimeout(() => { toastEl.textContent = ""; }, 2200);
+      }
+
+      // Persist worker settings in localStorage so refreshing never mismatches deployed UUID/Path
+      const STORAGE_KEY = "pnifox_worker_builder_v1";
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            uuid: uuidInput.value.trim(),
+            path: pathInput.value.trim(),
+            proxyIp: proxyInput.value.trim(),
+            domain: domainInput.value.trim(),
+            cleanIp: cleanIpInput.value.trim(),
+            remark: remarkInput.value.trim(),
+          }));
+        } catch (_) {}
+      }
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          return raw ? JSON.parse(raw) : null;
+        } catch (_) {
+          return null;
+        }
+      }
+      const saved = loadState();
+      uuidInput.value = (saved && saved.uuid) ? saved.uuid : genUuid();
+      pathInput.value = (saved && saved.path) ? saved.path : genWsPath();
+      if (saved && typeof saved.proxyIp === "string") proxyInput.value = saved.proxyIp;
+      if (saved && saved.domain) domainInput.value = saved.domain;
+      if (saved && saved.cleanIp) cleanIpInput.value = saved.cleanIp;
+      if (saved && saved.remark) remarkInput.value = saved.remark;
+
+      document.getElementById("btn-regen-uuid").addEventListener("click", () => {
+        uuidInput.value = genUuid();
+        refreshAll();
+      });
+      document.getElementById("btn-regen-path").addEventListener("click", () => {
+        pathInput.value = genWsPath();
+        refreshAll();
+      });
+
+      document.querySelectorAll("#proxy-presets .w-chip").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll("#proxy-presets .w-chip").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          proxyInput.value = btn.getAttribute("data-proxy") || "";
+          refreshAll();
+        });
+      });
+
+      document.querySelectorAll("#cleanip-presets .w-chip").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll("#cleanip-presets .w-chip").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          cleanIpInput.value = btn.getAttribute("data-cleanip") || "";
+          refreshAll();
+        });
+      });
+
+      document.querySelectorAll("#port-presets .w-chip").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll("#port-presets .w-chip").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          selectedPort = parseInt(btn.getAttribute("data-port") || "443", 10) || 443;
+          selectedTls = btn.getAttribute("data-tls") !== "0";
+          refreshAll();
+        });
+      });
+
+      [uuidInput, pathInput, proxyInput, domainInput, remarkInput, cleanIpInput].forEach((el) => {
+        el.addEventListener("input", refreshAll);
+      });
+
+      document.getElementById("btn-copy-code").addEventListener("click", () => copyText(codeArea.value, codeToast));
+      document.getElementById("btn-copy-vless").addEventListener("click", () => copyText(vlessArea.value, vlessToast));
+      document.getElementById("btn-copy-json").addEventListener("click", () => {
+        const host = cleanHost(domainInput.value);
+        if (!host) return;
+        const uuid = uuidInput.value.trim();
+        const wsPath = pathInput.value.trim().startsWith("/") ? pathInput.value.trim() : "/" + pathInput.value.trim();
+        const proxyIp = proxyInput.value.trim();
+        const edge = (cleanIpInput.value || "").trim() || host;
+        const pathWithQuery = proxyIp ? `${wsPath}?proxyip=${encodeURIComponent(proxyIp)}` : wsPath;
+        const remark = (remarkInput.value || "pnifox Worker").trim();
+        const streamSettings = {
+          network: "ws",
+          security: selectedTls ? "tls" : "none",
+          wsSettings: { path: pathWithQuery, host: host },
+        };
+        if (selectedTls) {
+          streamSettings.tlsSettings = {
+            serverName: host,
+            alpn: ["http/1.1"],
+            fingerprint: "chrome",
+          };
+          streamSettings.sockopt = { dialerProxy: "fragment" };
+        }
+        const outbounds = [
+          {
+            tag: "proxy",
+            protocol: "vless",
+            settings: { vnext: [{ address: edge, port: selectedPort, users: [{ id: uuid, encryption: "none" }] }] },
+            streamSettings,
+          },
+        ];
+        if (selectedTls) {
+          outbounds.push({
+            tag: "fragment",
+            protocol: "freedom",
+            settings: { fragment: { packets: "tlshello", length: "10-20", interval: "10-20" } },
+          });
+        }
+        const fullJson = JSON.stringify({
+          remarks: remark + " (Fragment)",
+          outbounds,
+          routing: {
+            domainStrategy: "IPIfNonMatch",
+            rules: [
+              { type: "field", port: "21,22,179,554,553,983,3389,5900", outboundTag: "block" },
+              { type: "field", ip: ["10.10.34.34", "10.10.34.35", "10.10.34.36"], outboundTag: "block" },
+            ],
+          },
+        }, null, 2);
+        copyText(fullJson, vlessToast);
+      });
+
+      refreshAll();
+    })();
+  </script>
+</body>
+</html>
