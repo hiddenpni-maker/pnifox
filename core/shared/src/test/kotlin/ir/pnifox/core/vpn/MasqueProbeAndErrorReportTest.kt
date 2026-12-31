@@ -141,4 +141,24 @@ class MasqueProbeAndErrorReportTest {
         assertTrue(diag.reasonFa.contains("CONNECT"))
         assertTrue(diag.reasonFa.contains("50x"))
     }
+
+    @Test
+    fun `H2 anonymous GET probe frame and status policy handle ENABLE_CONNECT_PROTOCOL=0 cleanly`() {
+        val getFrame = MasqueSniScanner.buildH2GetProbeHeadersFrame()
+        assertEquals(0x01, getFrame[3].toInt() and 0xFF) // HEADERS
+        assertEquals(0x05, getFrame[4].toInt() and 0xFF) // END_STREAM | END_HEADERS
+        assertEquals(0x01, getFrame[8].toInt() and 0xFF) // Stream 1
+
+        // When ENABLE_CONNECT_PROTOCOL=0 (anonymous non-mTLS probe), Cloudflare MASQUE returns 404/405
+        assertTrue(MasqueSniScanner.isMasqueH2ProbeStatusAccepted(404, usedConnectIp = false))
+        assertTrue(MasqueSniScanner.isMasqueH2ProbeStatusAccepted(405, usedConnectIp = false))
+        assertTrue(MasqueSniScanner.isMasqueH2ProbeStatusAccepted(200, usedConnectIp = false))
+        assertFalse(MasqueSniScanner.isMasqueH2ProbeStatusAccepted(421, usedConnectIp = false))
+        assertFalse(MasqueSniScanner.isMasqueH2ProbeStatusAccepted(502, usedConnectIp = false))
+        assertFalse(MasqueSniScanner.isMasqueH2ProbeStatusAccepted(503, usedConnectIp = false))
+
+        // When Extended CONNECT was sent, 404/405 remain rejected
+        assertFalse(MasqueSniScanner.isMasqueH2ProbeStatusAccepted(404, usedConnectIp = true))
+        assertTrue(MasqueSniScanner.isMasqueH2ProbeStatusAccepted(401, usedConnectIp = true))
+    }
 }

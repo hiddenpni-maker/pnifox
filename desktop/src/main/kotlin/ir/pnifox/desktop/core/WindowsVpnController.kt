@@ -3633,7 +3633,18 @@ class WindowsVpnController(
     suspend fun downloadTunnelBearZip(socksPortOverride: Int? = null): Result<List<ir.pnifox.core.model.TunnelBearServerOption>> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val client = buildTunnelBearHttpClient(socksPortOverride, connectSec = 12L, readSec = 25L)
+                val resolvedSocksPort = socksPortOverride?.takeIf { it in 1024..65535 }
+                    ?: (_tunnelState.value as? TunnelState.Connected)
+                        ?.takeIf { it.section != ActiveSectionEngine.DNS && it.section != ActiveSectionEngine.GAMING }
+                        ?.localSocksPort
+                        ?.takeIf { it in 1024..65535 }
+                logs.append(
+                    "TunnelBear",
+                    LogLevel.INFO,
+                    if (resolvedSocksPort != null) "Downloading official TunnelBear bundle via SOCKS5 127.0.0.1:$resolvedSocksPort"
+                    else "Downloading official TunnelBear bundle directly (no active VPN tunnel)",
+                )
+                val client = buildTunnelBearHttpClient(resolvedSocksPort, connectSec = 12L, readSec = 25L)
                 try {
                     val req = Request.Builder()
                         .url(ir.pnifox.core.vpn.OpenVpnConfigBuilder.TUNNELBEAR_OPENVPN_ZIP_URL)
@@ -3645,7 +3656,7 @@ class WindowsVpnController(
                         body.byteStream().use { readBoundedBytes(it, 12 * 1024 * 1024) }
                     }
                     check(bytes.size in 256..(12 * 1024 * 1024)) { "Unexpected TunnelBear bundle size (${bytes.size} bytes)." }
-                    val extraKeyPem = fetchTunnelBearPrivateKeyPem(socksPortOverride)
+                    val extraKeyPem = fetchTunnelBearPrivateKeyPem(resolvedSocksPort)
                     val parsed = ir.pnifox.core.vpn.OpenVpnConfigBuilder.parseZipBundle(bytes, extraKeyPem = extraKeyPem)
                     check(parsed.isNotEmpty()) { "Downloaded bundle contains no .ovpn profiles." }
                     saveTunnelBearServers(parsed)
@@ -3975,6 +3986,7 @@ class WindowsVpnController(
             upstreamPort != null && mode != "warp" -> "tcp"
             app.tunnelBearProtocolOverride.equals("tcp", ignoreCase = true) -> "tcp"
             app.tunnelBearProtocolOverride.equals("udp", ignoreCase = true) -> "udp"
+            upstreamPort != null -> "tcp"
             else -> if (chosen.proto.equals("tcp", ignoreCase = true)) "tcp" else "udp"
         }
         logs.append("TunnelBear", LogLevel.INFO, "Starting ${snap.displayEndpointLabel()} (${chosen.host}:${chosen.port}/$tbNet)")

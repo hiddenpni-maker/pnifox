@@ -3424,6 +3424,7 @@ class NativeProcessManager @Inject constructor(
             upstreamPort != null && mode != "warp" -> "tcp"
             appSettings.tunnelBearProtocolOverride.equals("tcp", ignoreCase = true) -> "tcp"
             appSettings.tunnelBearProtocolOverride.equals("udp", ignoreCase = true) -> "udp"
+            upstreamPort != null -> "tcp"
             else -> if (chosen.proto.equals("tcp", ignoreCase = true)) "tcp" else "udp"
         }
         logs.append("TunnelBear", LogLevel.INFO, "Starting ${snap.displayEndpointLabel()} (${chosen.host}:${chosen.port}/$tbNet)")

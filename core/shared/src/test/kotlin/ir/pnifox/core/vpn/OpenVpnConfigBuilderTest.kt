@@ -103,7 +103,7 @@ class OpenVpnConfigBuilderTest {
         assertTrue(chainedJson.contains("\"domain_resolver\": \"bootstrap-dns\""))
         assertTrue(chainedJson.contains("\"default_domain_resolver\": \"bootstrap-dns\""))
 
-        val warpUdpJson = OpenVpnConfigBuilder.buildSingBoxOpenVpnConfig(
+        val warpAutoJson = OpenVpnConfigBuilder.buildSingBoxOpenVpnConfig(
             server = parsed,
             username = "bear@example.com",
             password = "secret",
@@ -112,7 +112,19 @@ class OpenVpnConfigBuilderTest {
             caPath = "/data/user/0/ir.pnifox.app/files/tunnelbear/ca.pem",
             upstreamSupportsUdp = true,
         )
-        assertTrue(warpUdpJson.contains("\"network\": \"udp\""))
+        assertTrue(warpAutoJson.contains("\"network\": \"tcp\""))
+
+        val warpExplicitUdpJson = OpenVpnConfigBuilder.buildSingBoxOpenVpnConfig(
+            server = parsed,
+            username = "bear@example.com",
+            password = "secret",
+            localSocksPort = 10820,
+            upstreamSocksPort = 10872,
+            protocolOverride = "udp",
+            caPath = "/data/user/0/ir.pnifox.app/files/tunnelbear/ca.pem",
+            upstreamSupportsUdp = true,
+        )
+        assertTrue(warpExplicitUdpJson.contains("\"network\": \"udp\""))
 
         // Direct mode uses IP-literal DoH bootstrap-dns (no empty direct detour) and drops unpaired client_certificate_path
         val directJson = OpenVpnConfigBuilder.buildSingBoxOpenVpnConfig(
@@ -130,6 +142,8 @@ class OpenVpnConfigBuilderTest {
         assertTrue(!directJson.contains("\"detour\": \"direct\""))
         assertTrue(directJson.contains("\"tag\": \"bootstrap-dns\""))
         assertTrue(directJson.contains("\"tag\": \"ovpn-dns\""))
+        assertTrue(directJson.contains("\"type\": \"udp\""))
+        assertTrue(directJson.contains("\"server_port\": 53"))
         assertTrue(directJson.contains("\"type\": \"https\""))
         assertTrue(directJson.contains("\"server_port\": 443"))
         assertTrue(!directJson.contains("client_certificate_path"))

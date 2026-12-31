@@ -88,6 +88,7 @@ object MasqueSniScanner {
     private const val FRAME_PING = 0x06
     private const val FRAME_GOAWAY = 0x07
     private const val FLAG_ACK = 0x01
+    private const val FLAG_END_STREAM = 0x01
     private const val FLAG_END_HEADERS = 0x04
     private const val FLAG_PADDED = 0x08
     private const val FLAG_PRIORITY = 0x20
@@ -153,12 +154,15 @@ object MasqueSniScanner {
 
     val defaultMasqueQuicEndpoints: List<Pair<String, Int>> = listOf(
         "162.159.198.2" to 443,
+        "162.159.199.1" to 443,
+        "162.159.199.2" to 443,
         "162.159.198.1" to 500,
+        "162.159.198.2" to 4500,
         "162.159.198.2" to 8095,
         "162.159.197.1" to 443,
+        "2606:4700:103::1" to 443,
         "2606:4700:103::1" to 8095,
         "2606:4700:103::1" to 500,
-        "2606:4700:103::1" to 443,
     )
 
     private val diagnosticSslFactory: SSLSocketFactory by lazy {
@@ -271,6 +275,43 @@ object MasqueSniScanner {
         frame[2] = (payload.size and 0xFF).toByte()
         frame[3] = FRAME_HEADERS.toByte()
         frame[4] = FLAG_END_HEADERS.toByte()
+        // Stream ID = 1
+        frame[8] = 0x01
+        System.arraycopy(payload, 0, frame, 9, payload.size)
+        return frame
+    }
+
+    /**
+     * Builds a standard HTTP/2 GET / HEADERS frame on Stream 1 (END_STREAM | END_HEADERS).
+     * Used when Cloudflare MASQUE edge advertises SETTINGS_ENABLE_CONNECT_PROTOCOL=0 to anonymous
+     * (non-mTLS) probe connections, avoiding an RFC 8441 Section 3 PROTOCOL_ERROR disconnect while
+     * still verifying full post-handshake HTTP/2 stream round-trip health.
+     */
+    internal fun buildH2GetProbeHeadersFrame(authority: String = "cloudflareaccess.com"): ByteArray {
+        val hpack = ByteArrayOutputStream()
+        fun writeAsciiString(s: String) {
+            val bytes = s.toByteArray(Charsets.US_ASCII)
+            require(bytes.size < 127) { "HPACK short literal exceeded" }
+            hpack.write(bytes.size)
+            hpack.write(bytes)
+        }
+        // :method = GET (static index 2, indexed: 0x82)
+        hpack.write(0x82)
+        // :scheme = https (static index 7, indexed: 0x87)
+        hpack.write(0x87)
+        // :authority = <authority> (static index 1, literal without indexing: 0x01)
+        hpack.write(0x01)
+        writeAsciiString(authority)
+        // :path = / (static index 4, indexed: 0x84)
+        hpack.write(0x84)
+
+        val payload = hpack.toByteArray()
+        val frame = ByteArray(9 + payload.size)
+        frame[0] = ((payload.size ushr 16) and 0xFF).toByte()
+        frame[1] = ((payload.size ushr 8) and 0xFF).toByte()
+        frame[2] = (payload.size and 0xFF).toByte()
+        frame[3] = FRAME_HEADERS.toByte()
+        frame[4] = (FLAG_END_STREAM or FLAG_END_HEADERS).toByte()
         // Stream ID = 1
         frame[8] = 0x01
         System.arraycopy(payload, 0, frame, 9, payload.size)
@@ -398,6 +439,20 @@ object MasqueSniScanner {
     internal fun isMasqueConnectStatusAccepted(statusCode: Int): Boolean =
         statusCode == 200 || statusCode == 400 || statusCode == 401 || statusCode == 403
 
+    /**
+     * Returns true if the Stream 1 HTTP `:status` proves the SNI reached Cloudflare's real MASQUE
+     * HTTP/2 edge cleanly. When Extended CONNECT was sent (server advertised ENABLE_CONNECT_PROTOCOL=1),
+     * accepts 200/400/401/403; when an anonymous GET probe was sent (server advertised 0 without mTLS),
+     * also accepts 404/405 while still rejecting 421 Misdirected Request and 5xx edge errors.
+     */
+    internal fun isMasqueH2ProbeStatusAccepted(statusCode: Int, usedConnectIp: Boolean): Boolean =
+        if (usedConnectIp) {
+            isMasqueConnectStatusAccepted(statusCode)
+        } else {
+            statusCode == 200 || statusCode == 400 || statusCode == 401 ||
+                statusCode == 403 || statusCode == 404 || statusCode == 405
+        }
+
     suspend fun scanBestSnis(
         endpointIp: String = "",
         endpointPort: Int = 443,
@@ -410,9 +465,11 @@ object MasqueSniScanner {
         val sem = Semaphore(6)
 
         if (transport == MasqueProbeTransport.HTTP3) {
+            val probeSni = normalizeSni(currentSni).ifBlank { DEFAULT_SNI }
             val (targetIp, targetPort) = resolveQuicTarget(
                 endpointIp = endpointIp,
                 endpointPort = endpointPort,
+                probeSni = probeSni,
                 timeoutMs = minOf(1200, timeoutMs),
             )
             val rawResults = coroutineScope {
@@ -436,9 +493,10 @@ object MasqueSniScanner {
             )
         }
 
-        val port = endpointPort.takeIf { it in 1..65535 } ?: 443
+        // Cloudflare MASQUE HTTP/2 over TCP listens on 443/8443/8095; UDP-only ports (500/4500/1701/2408/4443) must use 443.
+        val requestedPort = endpointPort.takeIf { it in setOf(443, 8443, 8095) } ?: 443
         val cleanEndpoint = endpointIp.trim().removePrefix("[").removeSuffix("]")
-        val targetIp = if (cleanEndpoint.isNotBlank()) {
+        val resolvedCandidateIp = if (cleanEndpoint.isNotBlank()) {
             val isLiteralIp = Regex("""^\d{1,3}(?:\.\d{1,3}){3}$""").matches(cleanEndpoint) ||
                 cleanEndpoint.count { it == ':' } >= 2
             if (isLiteralIp) {
@@ -446,12 +504,28 @@ object MasqueSniScanner {
             } else {
                 runCatching { InetAddress.getByName(cleanEndpoint).hostAddress }.getOrNull()
                     ?.takeIf { it.isNotBlank() }
-                    ?: pickReachableMasqueEndpoint(port = port, timeoutMs = minOf(1200, timeoutMs))
-                    ?: defaultMasqueEndpoints.first()
             }
         } else {
-            pickReachableMasqueEndpoint(port = port, timeoutMs = minOf(1200, timeoutMs))
+            null
+        }
+        val (targetIp, port) = if (resolvedCandidateIp != null) {
+            val tcpCheckTimeout = minOf(1200, timeoutMs)
+            val requestedOk = runCatching {
+                Socket().use { s -> s.connect(InetSocketAddress(resolvedCandidateIp, requestedPort), tcpCheckTimeout) }
+                true
+            }.getOrDefault(false)
+            when {
+                requestedOk -> resolvedCandidateIp to requestedPort
+                requestedPort != 443 && runCatching {
+                    Socket().use { s -> s.connect(InetSocketAddress(resolvedCandidateIp, 443), tcpCheckTimeout) }
+                    true
+                }.getOrDefault(false) -> resolvedCandidateIp to 443
+                else -> (pickReachableMasqueEndpoint(port = 443, timeoutMs = tcpCheckTimeout) ?: resolvedCandidateIp) to 443
+            }
+        } else {
+            val picked = pickReachableMasqueEndpoint(port = requestedPort, timeoutMs = minOf(1200, timeoutMs))
                 ?: defaultMasqueEndpoints.first()
+            picked to requestedPort
         }
 
         val rawResults = coroutineScope {
@@ -497,23 +571,44 @@ object MasqueSniScanner {
     private suspend fun resolveQuicTarget(
         endpointIp: String,
         endpointPort: Int,
+        probeSni: String = DEFAULT_SNI,
         timeoutMs: Int,
     ): Pair<String, Int> {
         val cleanEndpoint = endpointIp.trim().removePrefix("[").removeSuffix("]")
         val port = endpointPort.takeIf { it in 1..65535 } ?: 443
-        if (cleanEndpoint.isNotBlank()) {
+        val savedIp = if (cleanEndpoint.isNotBlank()) {
             val isLiteralIp = Regex("""^\d{1,3}(?:\.\d{1,3}){3}$""").matches(cleanEndpoint) ||
                 cleanEndpoint.count { it == ':' } >= 2
-            val ip = if (isLiteralIp) {
+            if (isLiteralIp) {
                 cleanEndpoint
             } else {
                 runCatching { InetAddress.getByName(cleanEndpoint).hostAddress }.getOrNull()
                     ?.takeIf { it.isNotBlank() }
             }
-            if (ip != null) return ip to port
+        } else {
+            null
         }
-        // Probe default IPv4 & IPv6 MASQUE QUIC endpoints in parallel with neutral SNI to find a live UDP path
-        val probeSni = "cloudflare.com"
+        // If user has a saved endpoint IP/port, verify it actually responds to QUIC first;
+        // if that specific port (e.g. 8095) is blocked on the current ISP, auto-fallback to 443/500 or default live edges.
+        if (savedIp != null) {
+            val savedCandidates = buildList {
+                add(savedIp to port)
+                if (port != 443) add(savedIp to 443)
+                if (port != 500) add(savedIp to 500)
+            }
+            val savedMatches = coroutineScope {
+                savedCandidates.map { (ip, p) ->
+                    async(Dispatchers.IO) {
+                        val res = probeSingleSniQuic(ip, p, probeSni, timeoutMs = timeoutMs)
+                        if (res.reachable && res.latencyMs != null) (ip to p) to res.latencyMs else null
+                    }
+                }.awaitAll().filterNotNull()
+            }
+            // Prefer exact saved (ip, port) when reachable; otherwise fastest reachable port on saved IP.
+            savedMatches.firstOrNull { it.first == (savedIp to port) }?.let { return it.first }
+            savedMatches.minByOrNull { it.second }?.let { return it.first }
+        }
+        // Probe default IPv4 & IPv6 MASQUE QUIC endpoints in parallel to find a live UDP path on this ISP
         val best = coroutineScope {
             defaultMasqueQuicEndpoints.map { (ip, p) ->
                 async(Dispatchers.IO) {
@@ -522,7 +617,7 @@ object MasqueSniScanner {
                 }
             }.awaitAll().filterNotNull().minByOrNull { it.second }?.first
         }
-        return best ?: defaultMasqueQuicEndpoints.first()
+        return best ?: savedIp?.let { it to port } ?: defaultMasqueQuicEndpoints.first()
     }
 
     private fun buildPingFrame(payload: ByteArray, isAck: Boolean = false): ByteArray {
@@ -740,10 +835,13 @@ object MasqueSniScanner {
 
                 val avgH2Rtt = ((ping1Ms + ping2Ms) / 2).coerceAtLeast(1)
 
-                // Stage 5: Real RFC 8441 Extended CONNECT (`connect-ip`) probe on Stream 1.
-                // Catches SNIs that pass TLS + H2 PING yet fail actual MASQUE CONNECT with HTTP 50x / 421 / RST_STREAM.
+                // Stage 5: Real HTTP/2 Stream 1 round-trip probe.
+                // - When server advertised RFC 8441 SETTINGS_ENABLE_CONNECT_PROTOCOL=1, send Extended CONNECT (`connect-ip`).
+                // - When server advertised 0 (Cloudflare MASQUE's standard behavior for anonymous non-mTLS probes),
+                //   send a standard HTTP/2 GET / request instead of violating RFC 8441 Section 3 (which triggers immediate EOF).
+                val useConnectIpProbe = supportsConnectProtocol
                 applyRemainingTimeout()
-                writeH2(out, buildConnectIpHeadersFrame())
+                writeH2(out, if (useConnectIpProbe) buildConnectIpHeadersFrame() else buildH2GetProbeHeadersFrame())
                 var connectStatus: Int? = null
                 var connectRejectedReason: String? = null
                 for (i in 0 until 12) {
@@ -758,12 +856,12 @@ object MasqueSniScanner {
                         }
                         FRAME_RST_STREAM -> {
                             if (frame.streamId == 1) {
-                                connectRejectedReason = "CONNECT_RST_STREAM"
+                                connectRejectedReason = if (useConnectIpProbe) "CONNECT_RST_STREAM" else "H2_STREAM_RST"
                                 break
                             }
                         }
                         FRAME_GOAWAY -> {
-                            connectRejectedReason = "CONNECT_GOAWAY"
+                            connectRejectedReason = if (useConnectIpProbe) "CONNECT_GOAWAY" else "H2_STREAM_GOAWAY"
                             break
                         }
                         FRAME_PING -> {
@@ -789,13 +887,13 @@ object MasqueSniScanner {
                         tlsOnlyReachable = true,
                         supportsConnectProtocol = supportsConnectProtocol,
                         postHandshakeStable = true,
-                        statusLabelEn = "H2 CONNECT rejected",
-                        statusLabelFa = "رد روی CONNECT در H2",
+                        statusLabelEn = "H2 stream rejected",
+                        statusLabelFa = "رد روی استریم H2",
                         transport = MasqueProbeTransport.HTTP2,
                     )
                 }
 
-                if (connectStatus != null && !isMasqueConnectStatusAccepted(connectStatus)) {
+                if (connectStatus != null && !isMasqueH2ProbeStatusAccepted(connectStatus, usedConnectIp = useConnectIpProbe)) {
                     return MasqueSniProbeResult(
                         sni = sni,
                         reachable = false,
@@ -805,25 +903,25 @@ object MasqueSniScanner {
                         tlsOnlyReachable = true,
                         supportsConnectProtocol = supportsConnectProtocol,
                         postHandshakeStable = true,
-                        statusLabelEn = "CONNECT failed (HTTP $connectStatus)",
-                        statusLabelFa = "رد روی CONNECT (کد $connectStatus)",
+                        statusLabelEn = "H2 probe failed (HTTP $connectStatus)",
+                        statusLabelFa = "رد روی H2 (کد $connectStatus)",
                         transport = MasqueProbeTransport.HTTP2,
                         connectStatusCode = connectStatus,
                     )
                 }
 
-                if (!supportsConnectProtocol && connectStatus == null) {
+                if (connectStatus == null) {
                     return MasqueSniProbeResult(
                         sni = sni,
                         reachable = false,
                         latencyMs = avgH2Rtt,
                         endpointUsed = formattedEndpoint,
-                        error = "NO_CONNECT_PROTOCOL",
+                        error = "H2_NO_RESPONSE",
                         tlsOnlyReachable = true,
-                        supportsConnectProtocol = false,
+                        supportsConnectProtocol = supportsConnectProtocol,
                         postHandshakeStable = true,
-                        statusLabelEn = "No MASQUE CONNECT support",
-                        statusLabelFa = "عدم پشتیبانی از MASQUE H2",
+                        statusLabelEn = "No H2 stream response",
+                        statusLabelFa = "عدم پاسخ استریم H2",
                         transport = MasqueProbeTransport.HTTP2,
                     )
                 }
@@ -982,18 +1080,21 @@ object MasqueSniScanner {
         writeU16(ext, sniBytes.size)
         ext.write(sniBytes)
 
-        // 2) supported_groups (0x000a): x25519 (0x001d)
+        // 2) supported_groups (0x000a): x25519 (0x001d), secp256r1 (0x0017)
         writeU16(ext, 0x000a)
-        writeU16(ext, 4)
-        writeU16(ext, 2)
-        writeU16(ext, 0x001d)
-
-        // 3) signature_algorithms (0x000d): ecdsa_secp256r1_sha256, rsa_pss_rsae_sha256
-        writeU16(ext, 0x000d)
         writeU16(ext, 6)
         writeU16(ext, 4)
+        writeU16(ext, 0x001d)
+        writeU16(ext, 0x0017)
+
+        // 3) signature_algorithms (0x000d): ecdsa_secp256r1_sha256, rsa_pss_rsae_sha256, ecdsa_secp384r1_sha384, rsa_pkcs1_sha256
+        writeU16(ext, 0x000d)
+        writeU16(ext, 10)
+        writeU16(ext, 8)
         writeU16(ext, 0x0403)
         writeU16(ext, 0x0804)
+        writeU16(ext, 0x0503)
+        writeU16(ext, 0x0401)
 
         // 4) ALPN (0x0010): "h3"
         writeU16(ext, 0x0010)
@@ -1018,10 +1119,16 @@ object MasqueSniScanner {
         writeU16(ext, 32)
         ext.write(x25519Key)
 
-        // 7) quic_transport_parameters (0x0039): initial_source_connection_id (0x0f, len 0) + max_idle_timeout (0x01, 10000ms)
+        // 7) quic_transport_parameters (0x0039): full HTTP/3-compliant RFC 9000 transport parameters
         val qtp = byteArrayOf(
-            0x0f, 0x00, // initial_source_connection_id = empty
+            0x01, 0x02, 0x67, 0x10, // max_idle_timeout = 10000ms (2-byte varint)
             0x04, 0x02, 0x44, 0x00, // initial_max_data = 1024
+            0x05, 0x02, 0x44, 0x00, // initial_max_stream_data_bidi_local = 1024
+            0x06, 0x02, 0x44, 0x00, // initial_max_stream_data_bidi_remote = 1024
+            0x07, 0x02, 0x44, 0x00, // initial_max_stream_data_uni = 1024
+            0x08, 0x01, 0x04,       // initial_max_streams_bidi = 4
+            0x09, 0x01, 0x04,       // initial_max_streams_uni = 4 (HTTP/3 requires >= 3)
+            0x0f, 0x00,             // initial_source_connection_id = empty (matches SCID len 0)
         )
         writeU16(ext, 0x0039)
         writeU16(ext, qtp.size)

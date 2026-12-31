@@ -2665,16 +2665,25 @@ class DesktopStateHolder {
         scope.launch(Dispatchers.IO) {
             updateFirefox { it.copy(isSavingSettings = true) }
             firefoxClient.updateSettings(transport, ipVersion, helloSplit).onSuccess {
+                val ffActive = (controller.tunnelState.value as? TunnelState.Connected)?.section == ActiveSectionEngine.FIREFOX_VPN
                 updateFirefox {
                     it.copy(
                         isSavingSettings = false,
                         coreSettings = it.coreSettings.copy(transport = transport, ipVersion = ipVersion, helloSplit = helloSplit),
-                        bannerMessage = "تنظیمات اتصال فایرفاکس ذخیره و اعمال شد.",
+                        bannerMessage = if (ffActive) {
+                            "تنظیمات اتصال فایرفاکس ذخیره شد — در حال اتصال مجدد..."
+                        } else {
+                            "تنظیمات اتصال فایرفاکس ذخیره و اعمال شد."
+                        },
                         bannerIsError = false,
                     )
                 }
-                kotlinx.coroutines.delay(300L)
-                refreshFirefoxInternal()
+                if (ffActive) {
+                    controller.reconnectActive()
+                } else {
+                    kotlinx.coroutines.delay(300L)
+                    refreshFirefoxInternal()
+                }
             }.onFailure { err ->
                 updateFirefox {
                     it.copy(
@@ -2718,12 +2727,20 @@ class DesktopStateHolder {
                             apiRelayEch = apiRelayEch.trim().ifBlank { "on" },
                             edge = edge.trim(),
                         ),
-                        bannerMessage = "تنظیمات رله و آی‌پی تمیز ذخیره شد.",
+                        bannerMessage = if ((controller.tunnelState.value as? TunnelState.Connected)?.section == ActiveSectionEngine.FIREFOX_VPN) {
+                            "تنظیمات رله و آی‌پی تمیز ذخیره شد — در حال اتصال مجدد..."
+                        } else {
+                            "تنظیمات رله و آی‌پی تمیز ذخیره شد."
+                        },
                         bannerIsError = false,
                     )
                 }
-                kotlinx.coroutines.delay(300L)
-                refreshFirefoxInternal()
+                if ((controller.tunnelState.value as? TunnelState.Connected)?.section == ActiveSectionEngine.FIREFOX_VPN) {
+                    controller.reconnectActive()
+                } else {
+                    kotlinx.coroutines.delay(300L)
+                    refreshFirefoxInternal()
+                }
             }.onFailure { err ->
                 updateFirefox {
                     it.copy(
@@ -2959,7 +2976,8 @@ class DesktopStateHolder {
                 connectedState.section != ActiveSectionEngine.DNS &&
                 connectedState.section != ActiveSectionEngine.GAMING
             ) {
-                store.stateFlow.value.aetherSettings.localSocksPort.takeIf { it in 1024..65535 }
+                connectedState.localSocksPort.takeIf { it in 1024..65535 }
+                    ?: store.stateFlow.value.aetherSettings.localSocksPort.takeIf { it in 1024..65535 }
             } else {
                 null
             }
@@ -2976,10 +2994,16 @@ class DesktopStateHolder {
                     }
                 },
                 onFailure = { err ->
+                    val rawMsg = err.message.orEmpty()
+                    val friendly = if (activeSocksPort == null) {
+                        "دانلود مستقیم ناموفق بود (${rawMsg.ifBlank { "Timeout / DNS فیلتر" }}). ابتدا یکی از تب‌های VPN (مثل Firefox VPN یا Aether) را وصل کنید و دوباره بزنید، یا فایل openvpn.zip را دستی ایمپورت کنید."
+                    } else {
+                        rawMsg.ifBlank { "Download failed via 127.0.0.1:$activeSocksPort. Retry or import openvpn.zip manually." }
+                    }
                     flags.update {
                         it.copy(
                             tunnelBearBusy = false,
-                            tunnelBearError = err.message ?: "Download failed. Try connecting to a VPN first or import openvpn.zip manually.",
+                            tunnelBearError = friendly,
                         )
                     }
                 },
