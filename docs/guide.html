@@ -319,6 +319,46 @@
               pnifox-core هسته مستقل و اختصاصی pnifox به زبان Go است که از نسخه ۲.۹.۱۱ در کنار هسته‌های دیگر برای اندروید، ویندوز و لینوکس ساخته می‌شود. این هسته شامل شکستن واقعی لایه رکورد TLS (قوی‌تر از Fragment معمولی)، تزریق نویز UDP، ثبت کلید WARP و Cloudflare Zero Trust، اسکنر واقعی TLS ALPN و Failover موازی (Happy Eyeballs) است.
             </div>
           </div>
+
+          <div class="faq-item">
+            <button class="faq-q" type="button">
+              <span data-fa="MHR چیست، چه فرقی بین حالت بدون کلادفلر و با کلادفلر دارد و کی باید از آن استفاده کرد؟" data-en="What is MHR, Classic vs Cloudflare MHR-Tunnel, and when should I use it?">MHR چیست، چه فرقی بین حالت بدون کلادفلر و با کلادفلر دارد و کی باید از آن استفاده کرد؟</span>
+              <span class="chev">▾</span>
+            </button>
+            <div class="faq-a" data-fa="MHR ترافیک شما را از روی سرورهای گوگل (Google Apps Script) عبور می‌دهد و بهترین گزینه برای روزهای فیلترینگ شدید و اختلال گسترده (وقتی فقط گوگل باز است) برای تلگرام، واتساپ و وب‌گردی است. حالت بدون کلادفلر ساده‌تر است (مناسب وب و پروکسی)، اما حالت با کلادفلر (MHR-Tunnel) یک تونل کامل (SOCKS5 + VPN سراسری) برای همه اپلیکیشن‌ها بدون نیاز به نصب گواهی CA می‌سازد. برای سرعت بالا، دانلود حجیم یا بازی آنلاین، Aether (HTTP/3)، Proton و TunnelBear سریع‌تر هستند." data-en="MHR routes traffic through Google Apps Script and shines during severe censorship when only Google stays reachable (Telegram, WhatsApp, browsing). Classic mode is simpler (web/proxy), while Cloudflare MHR-Tunnel creates a full SOCKS5 + system VPN tunnel for all apps with no CA certificate. For high speed, downloads, or gaming, Aether (HTTP/3), Proton VPN, and TunnelBear are faster.">
+              MHR ترافیک شما را از روی سرورهای گوگل (Google Apps Script) عبور می‌دهد و بهترین گزینه برای روزهای فیلترینگ شدید و اختلال گسترده (وقتی فقط گوگل باز است) برای تلگرام، واتساپ و وب‌گردی است. حالت بدون کلادفلر ساده‌تر است (مناسب وب و پروکسی)، اما حالت با کلادفلر (MHR-Tunnel) یک تونل کامل (SOCKS5 + VPN سراسری) برای همه اپلیکیشن‌ها بدون نیاز به نصب گواهی CA می‌سازد. برای سرعت بالا، دانلود حجیم یا بازی آنلاین، Aether (HTTP/3)، Proton و TunnelBear سریع‌تر هستند.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button class="faq-q" type="button">
+              <span data-fa="چرا سرعت MHR کمتر است و چطور می‌توانم سریع‌ترش کنم؟ آیا برای چند اسکریپت باید چند کلودفلر بسازم؟" data-en="Why is MHR slower, how can I speed it up, and do I need multiple Cloudflare Workers?">چرا سرعت MHR کمتر است و چطور می‌توانم سریع‌ترش کنم؟ آیا برای چند اسکریپت باید چند کلودفلر بسازم؟</span>
+              <span class="chev">▾</span>
+            </button>
+            <div class="faq-a" data-fa="چون Google Apps Script استریم زنده (WebSocket/TCP) پشتیبانی نمی‌کند و داده‌ها در بسته‌های HTTP از مسیر ایران ← گوگل ← کلودفلر ← مقصد رد می‌شوند. برای ۲ تا ۴ برابر شدن سرعت، ۳ تا ۴ لینک Google Apps Script (ترجیحاً روی جیمیل‌های فرعی جداگانه تا سهمیه UrlFetchApp هم چند برابر شود) به لیست MHR اضافه کنید. برای این کار فقط همان یک Cloudflare Worker کافی است و همه اسکریپت‌ها با همان یک WORKER_URL و GATE_KEY به آن وصل می‌شوند." data-en="Google Apps Script does not support live WebSocket/TCP streams, so data moves in HTTP POST batches (Iran -> Google -> Cloudflare -> target). To boost speed 2x–4x, add 3–4 Google Apps Script URLs (ideally on separate secondary Gmail accounts to multiply your daily UrlFetchApp quota). Only one Cloudflare Worker is needed — all scripts share the same WORKER_URL and GATE_KEY.">
+              چون Google Apps Script استریم زنده (WebSocket/TCP) پشتیبانی نمی‌کند و داده‌ها در بسته‌های HTTP از مسیر ایران ← گوگل ← کلودفلر ← مقصد رد می‌شوند. برای ۲ تا ۴ برابر شدن سرعت، ۳ تا ۴ لینک Google Apps Script (ترجیحاً روی جیمیل‌های فرعی جداگانه تا سهمیه UrlFetchApp هم چند برابر شود) به لیست MHR اضافه کنید. برای این کار فقط همان یک Cloudflare Worker کافی است و همه اسکریپت‌ها با همان یک WORKER_URL و GATE_KEY به آن وصل می‌شوند.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button class="faq-q" type="button">
+              <span data-fa="MHR وصل نشان می‌دهد ولی سرعت 0 B/s است یا در لاگ خطای bridge not configured می‌دهد؛ علت چیست؟" data-en="MHR shows Connected with 0 B/s or logs 'bridge not configured' — how do I fix it?">MHR وصل نشان می‌دهد ولی سرعت 0 B/s است یا در لاگ خطای bridge not configured می‌دهد؛ علت چیست؟</span>
+              <span class="chev">▾</span>
+            </button>
+            <div class="faq-a" data-fa="۱) اگر کادر «لینک مستقیم Worker» پر مانده باشد، برنامه به جای گوگل مستقیم به workers.dev (که در ایران فیلتر است) وصل می‌شود؛ آن کادر را خالی کنید. ۲) مطمئن شوید موقع دیپلوی در گوگل، دسترسی Who has access روی Anyone باشد. ۳) برای خطای bridge not configured یا invalid gate key، پس از هر ویرایش در Code.gs فقط ذخیره (Ctrl+S) کافی نیست؛ حتماً از Deploy ← Manage deployments ← آیکون مداد ← Version: New version ← Deploy نسخه جدید منتشر کنید." data-en="1) If 'Direct Worker URL' is still filled, PNIFOX bypasses Google and dials filtered workers.dev directly — clear that field. 2) Ensure Google Web App 'Who has access' is set to 'Anyone'. 3) For 'bridge not configured' or 'invalid gate key', Ctrl+S alone is not enough after editing Code.gs — always click Deploy -> Manage deployments -> Edit -> Version: New version -> Deploy.">
+              ۱) اگر کادر «لینک مستقیم Worker» پر مانده باشد، برنامه به جای گوگل مستقیم به workers.dev (که در ایران فیلتر است) وصل می‌شود؛ آن کادر را خالی کنید. ۲) مطمئن شوید موقع دیپلوی در گوگل، دسترسی Who has access روی Anyone باشد. ۳) برای خطای bridge not configured یا invalid gate key، پس از هر ویرایش در Code.gs فقط ذخیره (Ctrl+S) کافی نیست؛ حتماً از Deploy ← Manage deployments ← آیکون مداد ← Version: New version ← Deploy نسخه جدید منتشر کنید.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button class="faq-q" type="button">
+              <span data-fa="روی گوشی هنگام پیست کردن Code.gs در script.google.com صفحه زوم می‌شود و خطا می‌دهد؛ چیکار کنم؟" data-en="Pasting Code.gs on script.google.com zooms and errors on mobile — what should I do?">روی گوشی هنگام پیست کردن Code.gs در script.google.com صفحه زوم می‌شود و خطا می‌دهد؛ چیکار کنم؟</span>
+              <span class="chev">▾</span>
+            </button>
+            <div class="faq-a" data-fa="ادیتور سایت Google Apps Script روی مرورگر موبایل با پیست کردن کدهای طولانی مشکل دارد (و حتی حالت Desktop Site هم این باگ ادیتور گوگل را حل نمی‌کند). بهترین راه این است که یک‌بار پروژه را روی کامپیوتر یا لپ‌تاپ دیپلوی کنید و فقط لینک کوتاه /exec آن را به گوشی منتقل کنید." data-en="Google's Apps Script web editor struggles with long code pastes on mobile browsers (even Desktop Site mode does not fix it). The smoothest workaround is to deploy once on a PC/laptop and transfer only the short /exec URL to your phone.">
+              ادیتور سایت Google Apps Script روی مرورگر موبایل با پیست کردن کدهای طولانی مشکل دارد (و حتی حالت Desktop Site هم این باگ ادیتور گوگل را حل نمی‌کند). بهترین راه این است که یک‌بار پروژه را روی کامپیوتر یا لپ‌تاپ دیپلوی کنید و فقط لینک کوتاه /exec آن را به گوشی منتقل کنید.
+            </div>
+          </div>
         </div>
       </div>
     </section>

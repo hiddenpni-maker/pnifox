@@ -111,11 +111,6 @@ fun TunnelBearDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
     LaunchedEffect(Unit) {
         holder.refreshTunnelBearState()
     }
-    LaunchedEffect(state.tunnelBearEmail) {
-        if (emailInput.isBlank() && state.tunnelBearEmail.isNotBlank()) {
-            emailInput = state.tunnelBearEmail
-        }
-    }
 
     DesktopScrollableLazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -300,7 +295,9 @@ fun TunnelBearDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                         Button(
                             onClick = {
                                 holder.saveTunnelBearCredentials(emailInput, passwordInput)
+                                emailInput = ""
                                 passwordInput = ""
+                                showPassword = false
                             },
                             enabled = emailInput.isNotBlank() && passwordInput.isNotBlank(),
                         ) {

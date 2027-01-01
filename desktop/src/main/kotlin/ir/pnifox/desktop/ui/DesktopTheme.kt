@@ -188,15 +188,31 @@ private fun loadBundledFontBytes(resourcePath: String): ByteArray? {
     return null
 }
 
+private fun verifySkiaTypeface(bytes: ByteArray?): ByteArray? {
+    if (bytes == null || bytes.size <= 1024) return null
+    return runCatching {
+        val tf = org.jetbrains.skia.FontMgr.default.makeFromData(org.jetbrains.skia.Data.makeFromBytes(bytes))
+        if (tf != null) {
+            tf.close()
+            bytes
+        } else {
+            null
+        }
+    }.getOrNull()
+}
+
 private val desktopVazirmatnFamily: FontFamily = runCatching {
-    val regular = loadBundledFontBytes("fonts/vazirmatn_regular.ttf")
-    val medium = loadBundledFontBytes("fonts/vazirmatn_medium.ttf")
-    val bold = loadBundledFontBytes("fonts/vazirmatn_bold.ttf")
+    val regular = verifySkiaTypeface(loadBundledFontBytes("fonts/vazirmatn_regular.ttf"))
+    val medium = verifySkiaTypeface(loadBundledFontBytes("fonts/vazirmatn_medium.ttf"))
+    val bold = verifySkiaTypeface(loadBundledFontBytes("fonts/vazirmatn_bold.ttf"))
     if (regular != null && medium != null && bold != null) {
         FontFamily(
+            Font(identity = "vazirmatn_light", data = regular, weight = FontWeight.Light),
             Font(identity = "vazirmatn_regular", data = regular, weight = FontWeight.Normal),
             Font(identity = "vazirmatn_medium", data = medium, weight = FontWeight.Medium),
+            Font(identity = "vazirmatn_semibold", data = bold, weight = FontWeight.SemiBold),
             Font(identity = "vazirmatn_bold", data = bold, weight = FontWeight.Bold),
+            Font(identity = "vazirmatn_extrabold", data = bold, weight = FontWeight.ExtraBold),
         )
     } else {
         FontFamily.SansSerif

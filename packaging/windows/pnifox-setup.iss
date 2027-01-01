@@ -1,5 +1,5 @@
 ﻿#ifndef MyAppVersion
-  #define MyAppVersion "3.3.4"
+  #define MyAppVersion "3.3.5"
 #endif
 #ifndef MySourceDir
   #define MySourceDir "..\..\desktop\build\compose\binaries\main-release\app\pnifox"
@@ -32,7 +32,7 @@ WizardSmallImageFile=wizard-fox-small.bmp
 WizardImageStretch=yes
 SetupIconFile=..\..\desktop\src\main\resources\pnifox_icon.ico
 UninstallDisplayIcon={app}\pnifox.exe
-CloseApplications=yes
+CloseApplications=force
 RestartApplications=no
 Compression=lzma2/ultra64
 LZMAUseSeparateProcess=yes
@@ -45,6 +45,9 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\app"
 
 [Files]
 Source: "{#MySourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

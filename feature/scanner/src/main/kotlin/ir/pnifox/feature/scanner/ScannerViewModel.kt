@@ -18,6 +18,7 @@ import ir.pnifox.core.model.ScanSortBy
 import ir.pnifox.core.model.ScanSpeedTier
 import ir.pnifox.core.model.ScanStyle
 import ir.pnifox.core.vpn.JvmCdnScanner
+import ir.pnifox.core.vpn.RealEndpointProbeResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,6 +52,10 @@ data class ScannerUiState(
     val cleanIpsMultiline: String = "",
     val hasAppliedIps: Boolean = false,
     val statusNote: String? = null,
+    val endpointTarget: String = "162.159.198.2:443",
+    val isProbingEndpoint: Boolean = false,
+    val endpointProbeResult: RealEndpointProbeResult? = null,
+    val activeEndpointHint: String = "",
 )
 
 private data class ScanConfigState(
@@ -68,6 +73,10 @@ private data class ScanConfigState(
     val isScanning: Boolean = false,
     val progressLabel: String = "",
     val statusNote: String? = null,
+    val endpointTarget: String = "162.159.198.2:443",
+    val isProbingEndpoint: Boolean = false,
+    val endpointProbeResult: RealEndpointProbeResult? = null,
+    val activeEndpointHint: String = "",
 )
 
 @HiltViewModel
@@ -121,6 +130,10 @@ class ScannerViewModel @Inject constructor(
             cleanIpsMultiline = app.cleanIpsMultiline,
             hasAppliedIps = aether.endpointIp.isNotBlank() || aether.psiphonCdnFrontingIps.isNotBlank(),
             statusNote = rt.statusNote,
+            endpointTarget = rt.endpointTarget,
+            isProbingEndpoint = rt.isProbingEndpoint,
+            endpointProbeResult = rt.endpointProbeResult,
+            activeEndpointHint = if (aether.endpointIp.isNotBlank()) "${aether.endpointIp}:${aether.endpointPort}" else "",
         )
     }.stateIn(
         scope = viewModelScope,
@@ -186,6 +199,37 @@ class ScannerViewModel @Inject constructor(
         cfg.value = cfg.value.copy(sortBy = sortBy)
     }
 
+    fun setEndpointTarget(raw: String) {
+        cfg.update { it.copy(endpointTarget = raw.replace(Regex("[\\r\\n\\t ]+"), "")) }
+    }
+
+    fun loadActiveEndpoint() {
+        val hint = uiState.value.activeEndpointHint
+        if (hint.isNotBlank()) {
+            cfg.update { it.copy(endpointTarget = hint) }
+        }
+    }
+
+    fun probeRealEndpoint() {
+        val snap = cfg.value
+        val target = snap.endpointTarget.trim()
+        if (target.isBlank() || snap.isProbingEndpoint) return
+        viewModelScope.launch {
+            cfg.update { it.copy(isProbingEndpoint = true, endpointProbeResult = null) }
+            try {
+                val res = JvmCdnScanner.probeRealEndpoint(
+                    rawTarget = target,
+                    sni = snap.sniHost.trim().ifBlank { "chess.com" },
+                    sampleCount = 4,
+                    timeoutMs = 3000,
+                )
+                cfg.update { it.copy(endpointProbeResult = res) }
+            } finally {
+                cfg.update { it.copy(isProbingEndpoint = false) }
+            }
+        }
+    }
+
     fun startOrStopScan() {
         if (cfg.value.isScanning) {
             scanJob?.cancel()
@@ -217,7 +261,12 @@ class ScannerViewModel @Inject constructor(
                     measureColoAndSpeed = snapshot.enableTlsAndSpeedTest,
                     gentleMode = snapshot.gentleMode,
                     onProgress = { p ->
-                        cfg.update { it.copy(progressLabel = "Probed ${p.tested}/${p.total} • Clean: ${p.healthy}") }
+                        val label = if (p.phase == "deep") {
+                            "Deep TLS/RTT ${p.tested}/${p.total} • Clean: ${p.healthy}"
+                        } else {
+                            "Reachability ${p.tested}/${p.total} • Clean: ${p.healthy}"
+                        }
+                        cfg.update { it.copy(progressLabel = label) }
                     },
                 )
                 val discovered = rawResults.map { r ->

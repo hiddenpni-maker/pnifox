@@ -10,6 +10,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -501,6 +504,9 @@ fun ServersRoute(
                         onShare = { sharingProfile = profile },
                         onEdit = { editingProfile = profile },
                         onToggleSpoof = { viewModel.toggleSoldierSpoof(profile) },
+                        onUpdateAetherPsiphon = { enabled, country ->
+                            viewModel.updateAetherPsiphonChain(profile, enabled, country)
+                        },
                         onTogglePin = { viewModel.togglePin(profile) },
                         onDelete = { viewModel.deleteProfile(profile.id) },
                     )
@@ -1047,6 +1053,7 @@ private fun EditServerProfileDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ServerProfileCard(
     profile: ProxyProfile,
@@ -1058,9 +1065,18 @@ private fun ServerProfileCard(
     onShare: () -> Unit,
     onEdit: () -> Unit,
     onToggleSpoof: () -> Unit,
+    onUpdateAetherPsiphon: (Boolean, String) -> Unit,
     onTogglePin: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val aetherPayload = remember(profile.protocol, profile.rawUri) {
+        if (profile.protocol == ProxyProtocol.AETHER) {
+            ShareLinkParser.decodeAetherSharePayload(profile.rawUri)
+        } else {
+            null
+        }
+    }
+    var showCountryDialog by remember(profile.id) { mutableStateOf(false) }
     PnifoxCard(
         highlighted = selected,
         containerColor = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.11f) else PnifoxSpatialTokens.GlassSurface,
@@ -1157,6 +1173,59 @@ private fun ServerProfileCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
+                if (aetherPayload != null && !aetherPayload.psiphonMode.isStandalone) {
+                    val isFaCard = LocalAppLanguage.current == AppLanguage.PERSIAN
+                    val activeRegion = ir.pnifox.core.model.PnifoxRegionsCatalog.findByCode(aetherPayload.psiphonExitCountry)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        FilterChip(
+                            selected = aetherPayload.psiphonEnabled,
+                            onClick = {
+                                onUpdateAetherPsiphon(
+                                    !aetherPayload.psiphonEnabled,
+                                    aetherPayload.psiphonExitCountry.ifBlank { "AUTO" },
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = if (aetherPayload.psiphonEnabled) {
+                                        tr("Psiphon Chain: ON", "زنجیره سایفون: روشن")
+                                    } else {
+                                        tr("+ Chain Psiphon", "+ زنجیره سایفون")
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                        )
+                        if (aetherPayload.psiphonEnabled) {
+                            FilterChip(
+                                selected = true,
+                                onClick = { showCountryDialog = true },
+                                leadingIcon = {
+                                    ir.pnifox.core.ui.PnifoxCountryFlag(
+                                        locationOrCode = activeRegion.code,
+                                        width = 18.dp,
+                                        height = 13.dp,
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = if (isFaCard) "${activeRegion.nameFa} (${activeRegion.code})" else "${activeRegion.nameEn} (${activeRegion.code})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+
                 val btnPad = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1241,5 +1310,71 @@ private fun ServerProfileCard(
                 }
             }
         }
+    }
+
+    if (showCountryDialog && aetherPayload != null) {
+        val isFaDlg = LocalAppLanguage.current == AppLanguage.PERSIAN
+        val regions = ir.pnifox.core.model.PnifoxRegionsCatalog.psiphonOnly()
+        AlertDialog(
+            onDismissRequest = { showCountryDialog = false },
+            title = {
+                Text(
+                    text = tr("Exit Country for ${profile.name}", "کشور خروجی برای ${profile.name}"),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(340.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    regions.forEach { reg ->
+                        val isCurrent = reg.code.equals(aetherPayload.psiphonExitCountry, ignoreCase = true)
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onUpdateAetherPsiphon(true, reg.code)
+                                    showCountryDialog = false
+                                },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                ir.pnifox.core.ui.PnifoxCountryFlag(locationOrCode = reg.code, width = 24.dp, height = 17.dp)
+                                Text(
+                                    text = if (isFaDlg) reg.nameFa else reg.nameEn,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = reg.code,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCountryDialog = false }) {
+                    Text(tr("Close", "بستن"))
+                }
+            },
+        )
     }
 }

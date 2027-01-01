@@ -107,6 +107,7 @@ object MasqueSniScanner {
 
     val defaultSniCandidates: List<String> = listOf(
         "grok.com",
+        "chess.com",
         "chatgpt.com",
         "hcaptcha.com",
         "challenges.cloudflare.com",
@@ -132,6 +133,7 @@ object MasqueSniScanner {
 
     /** Quick-select SNI pool shown before live scanning (transport-agnostic; verified live via Auto-Test). */
     val quickSniSuggestions: List<String> = listOf(
+        "chess.com",
         "chatgpt.com",
         "sciencedirect.com",
         "hcaptcha.com",

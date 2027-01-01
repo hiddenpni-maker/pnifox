@@ -157,11 +157,13 @@ object MhrConfigBuilder {
 
     fun injectTunnelCodeGs(rawScript: String, gateKey: String, workerUrl: String): String {
         val safeGate = escapeQuotedLiteral(gateKey)
-        var out = rawScript.replace("PASTE_16_CHAR_GATE_KEY_HERE", safeGate)
-        val cleanWorker = escapeQuotedLiteral(workerUrl)
+        // Replace ONLY the first placeholder (var GATE_KEY = "...") so the guard check
+        // on line 25 (`GATE_KEY === "PASTE_16_CHAR_GATE_KEY_HERE"`) stays intact!
+        var out = rawScript.replaceFirst("PASTE_16_CHAR_GATE_KEY_HERE", safeGate)
+        val cleanWorker = escapeQuotedLiteral(workerUrl).trimStart('/')
         if (cleanWorker.startsWith("https://", ignoreCase = true)) {
             val normalized = if (cleanWorker.endsWith("/")) cleanWorker else "$cleanWorker/"
-            out = out.replace("https://mhr-tunnel-worker.YOUR-SUBDOMAIN.workers.dev/", normalized)
+            out = out.replaceFirst("https://mhr-tunnel-worker.YOUR-SUBDOMAIN.workers.dev/", normalized)
         }
         return out
     }
@@ -204,14 +206,18 @@ object MhrConfigBuilder {
             ")\r\n" +
             "echo.\r\n" +
             "echo [2/2] Deploying PNIFOX MHR-Tunnel Worker...\r\n" +
-            "call npx --yes wrangler deploy\r\n" +
-            "if errorlevel 1 (\r\n" +
+            "set \"LOGFILE=%TEMP%\\pnifox-wrangler-deploy.log\"\r\n" +
+            "call npx --yes wrangler deploy > \"%LOGFILE%\" 2>&1\r\n" +
+            "set \"DEPLOY_ERR=%ERRORLEVEL%\"\r\n" +
+            "type \"%LOGFILE%\"\r\n" +
+            "if not \"%DEPLOY_ERR%\"==\"0\" (\r\n" +
+            "  echo.\r\n" +
             "  echo [!] Worker deployment failed. Check the error above.\r\n" +
             "  pause\r\n" +
             "  exit /b 1\r\n" +
             ")\r\n" +
+            "powershell -NoProfile -Command \"\$m = Select-String -Path \$env:LOGFILE -Pattern 'https://[A-Za-z0-9._-]+\\.workers\\.dev' | Select-Object -Last 1; if (\$m) { \$u = \$m.Matches[0].Value; Set-Clipboard -Value \$u; Set-Content -Path 'WORKER_URL.txt' -Value \$u -Encoding UTF8; Write-Host ''; Write-Host ('[OK] Worker URL copied to clipboard & saved to WORKER_URL.txt: ' + \$u) -ForegroundColor Green } else { Write-Host ''; Write-Host 'Copy the https://...workers.dev URL above and paste it into PNIFOX!' -ForegroundColor Yellow }\"\r\n" +
             "echo.\r\n" +
-            "echo Copy the https://...workers.dev URL above and paste it into PNIFOX!\r\n" +
             "pause\r\n"
 
     fun buildWorkerDeploySh(): String =
@@ -255,8 +261,9 @@ object MhrConfigBuilder {
             add("-key"); add(mhr.tunnelAppKey.trim())
             if (scriptUrls.isNotEmpty()) {
                 add("-scripts"); add(scriptUrls.joinToString(","))
-            }
-            if (directWorker.isNotBlank()) {
+            } else if (directWorker.isNotBlank()) {
+                // Only pass -direct-worker when no Google Apps Script relay URLs are configured,
+                // otherwise mhr-tunnel bypasses Google Apps Script completely.
                 add("-direct-worker"); add(directWorker)
             }
             add("-google-ip"); add(googleIp)

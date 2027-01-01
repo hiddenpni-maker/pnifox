@@ -537,7 +537,7 @@ class WindowsVpnController(
                         }
                         val httpPort = mhr.listenPort.coerceIn(1024, 65535)
                         activeEndpointLabel = if (mhr.mode == MhrMode.TUNNEL) {
-                            val target = if (mhr.tunnelDirectWorker.isNotBlank()) "Direct Worker" else mhr.googleIp
+                            val target = if (mhr.scriptIds.isEmpty() && mhr.tunnelDirectWorker.isNotBlank()) "Direct Worker" else mhr.googleIp
                             "${mhr.mode.labelEn} • $target (SOCKS:$internalSocksPort)"
                         } else {
                             "${mhr.mode.labelEn} • ${mhr.googleIp} (HTTP:$httpPort / SOCKS:$internalSocksPort)"
@@ -4129,6 +4129,48 @@ class WindowsVpnController(
                 countries = cc,
             )
         }.getOrDefault(ir.pnifox.core.model.ProtonAccountStatus())
+    }
+
+    suspend fun refreshProtonAccount(): Result<ir.pnifox.core.model.ProtonAccountStatus> = withContext(Dispatchers.IO) {
+        val bridgeBin = coreLocator.binaryFile("proton-bridge.exe")
+        if (!bridgeBin.exists()) return@withContext Result.failure(IllegalStateException("${bridgeBin.name} not found"))
+        runCatching {
+            val stateDir = protonStateDir()
+            val cmd = buildList {
+                add(bridgeBin.absolutePath)
+                add("refresh")
+                add("--state-dir"); add(stateDir.absolutePath)
+                if (_tunnelState.value is TunnelState.Connected) {
+                    val socksPort = (activeSocksGatewayPort ?: store.stateFlow.value.aetherSettings.localSocksPort).coerceIn(1024, 65535)
+                    add("--api-proxy"); add("socks5://127.0.0.1:$socksPort")
+                }
+            }
+            val proc = ProcessBuilder(cmd).withGoMemoryLimits(64)
+                .directory(stateDir)
+                .redirectErrorStream(true)
+                .start()
+            val (_, text) = runProcessWithTimeout(proc, 35_000L)
+            val jsonLine = text.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("{") && it.endsWith("}") }
+                ?: error("No JSON response from ${bridgeBin.name}")
+            val o = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.parseToJsonElement(jsonLine) as kotlinx.serialization.json.JsonObject
+            fun s(k: String) = (o[k] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+            fun i(k: String) = (o[k] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: 0
+            fun b(k: String) = (o[k] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: false
+            if (s("status") != "ok") {
+                error(s("error").ifBlank { "Failed to refresh Proton servers" })
+            }
+            val cc = (o["countries"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull {
+                (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { c -> c.isNotBlank() }
+            }.orEmpty()
+            ir.pnifox.core.model.ProtonAccountStatus(
+                loggedIn = b("logged_in"),
+                username = s("username"),
+                plan = s("plan"),
+                serverCount = i("server_count"),
+                certExpiresAt = s("cert_expires_at"),
+                countries = cc,
+            )
+        }
     }
 
     suspend fun loginProtonAccount(

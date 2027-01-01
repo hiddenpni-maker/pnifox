@@ -1522,4 +1522,51 @@ object ShareLinkParser {
             updatedAtEpochMs = now,
         )
     }.getOrNull()
+
+    /**
+     * Toggles Psiphon chaining and exit country directly on a saved `aether://` (MASQUE/WARP)
+     * server profile while preserving 100% of its saved endpoint IP, port, SNI, transport,
+     * fragment, noize, ECH, and fingerprint settings.
+     */
+    fun withUpdatedAetherPsiphonChain(
+        profile: ProxyProfile,
+        psiphonEnabled: Boolean,
+        exitCountry: String = "AUTO",
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): ProxyProfile? {
+        if (profile.protocol != ProxyProtocol.AETHER) return null
+        val payload = decodeAetherSharePayload(profile.rawUri) ?: return null
+        if (payload.psiphonMode.isStandalone) return null
+        val cleanCountry = exitCountry.trim().uppercase().ifBlank { "AUTO" }
+        val (baseAether, baseApp) = payload.applyTo(AetherSettings(), AppSettings())
+        val nextAether = baseAether.copy(
+            psiphonEnabled = psiphonEnabled,
+            psiphonMode = if (psiphonEnabled) PsiphonChainMode.WARP_TO_PSIPHON else baseAether.psiphonMode,
+            psiphonExitCountry = cleanCountry,
+            torEnabled = if (psiphonEnabled) false else baseAether.torEnabled,
+        )
+        val nextPreset = when {
+            psiphonEnabled -> OneTapPreset.WARP_TO_PSIPHON
+            baseApp.activePreset == OneTapPreset.WARP_TO_PSIPHON -> when {
+                nextAether.protocol == AetherProtocol.WIREGUARD_OVER_MASQUE -> OneTapPreset.WG_OVER_MASQUE
+                nextAether.protocol == AetherProtocol.MASQUE_IN_MASQUE || nextAether.protocol == AetherProtocol.WARP_IN_WARP -> OneTapPreset.WARP_IN_WARP_UDP
+                else -> OneTapPreset.WARP_FAST_MASQUE_H2
+            }
+            else -> baseApp.activePreset
+        }
+        val nextApp = baseApp.copy(
+            activePreset = nextPreset,
+            exitNode = if (psiphonEnabled) ExitNode.PSIPHON else ExitNode.DEFAULT,
+        )
+        val updatedRawUri = encodeAetherShareUri(
+            aether = nextAether,
+            app = nextApp,
+            name = profile.name,
+        )
+        return profile.copy(
+            rawUri = updatedRawUri,
+            pathOrServiceName = if (psiphonEnabled) cleanCountry else "AUTO",
+            updatedAtEpochMs = nowEpochMs,
+        )
+    }
 }

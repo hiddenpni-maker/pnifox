@@ -38,6 +38,13 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -140,48 +147,52 @@ fun ScannerRoute(
             // Scanner Config Card
             item {
                 PnifoxCard(contentPadding = metrics.cardPadding) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (state.provider != ScanProvider.AKAMAI) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (state.provider != ScanProvider.AKAMAI) {
+                                OutlinedTextField(
+                                    value = state.portText,
+                                    onValueChange = viewModel::setPort,
+                                    label = { Text(tr("Port", "پورت")) },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(1f),
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                                )
+                            }
                             OutlinedTextField(
-                                value = state.portText,
-                                onValueChange = viewModel::setPort,
-                                label = { Text(tr("Port", "پورت")) },
+                                value = state.candidateCountText,
+                                onValueChange = viewModel::setCandidateCountText,
+                                label = { Text(tr("Samples", "تعداد")) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1f),
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
                             )
-                        }
-                        OutlinedTextField(
-                            value = state.candidateCountText,
-                            onValueChange = viewModel::setCandidateCountText,
-                            label = { Text(tr("Samples", "تعداد")) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f),
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
-                        )
-                        OutlinedButton(
-                            onClick = { showCleanIpDialog = true },
-                            shape = RoundedCornerShape(14.dp),
-                        ) {
-                            Icon(Icons.Rounded.EditNote, null, modifier = Modifier.size(18.dp))
+                            OutlinedButton(
+                                onClick = { showCleanIpDialog = true },
+                                shape = RoundedCornerShape(14.dp),
+                            ) {
+                                Icon(Icons.Rounded.EditNote, null, modifier = Modifier.size(18.dp))
+                            }
                         }
                     }
 
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = state.sniHost,
-                        onValueChange = viewModel::setSniHost,
-                        label = { Text("TLS / SNI Hostname") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
-                    )
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        OutlinedTextField(
+                            value = state.sniHost,
+                            onValueChange = { viewModel.setSniHost(it.replace(Regex("[\\r\\n\\t ]+"), "")) },
+                            label = { Text("TLS / SNI Hostname") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                        )
+                    }
                     Spacer(Modifier.height(6.dp))
                     PnifoxSwitchRow(
                         title = tr("TLS Handshake & Speed Test (KB/s)", "تست TLS و سرعت دانلود"),
@@ -240,6 +251,103 @@ fun ScannerRoute(
                                 clipboard.setText(AnnotatedString(csv))
                             }) {
                                 Text(tr("Copy CSV", "کپی CSV"), style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Real Live Endpoint / Custom IP Ping Tester
+            item {
+                PnifoxCard(contentPadding = metrics.cardPadding) {
+                    Text(
+                        text = tr("Real Endpoint & IP Tester (TCP + TLS + QUIC)", "تست پینگ واقعی اندپوینت و آی‌پی (TCP + TLS + QUIC)"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = tr(
+                            "4 real TCP pings + real TLS(SNI) handshake + real UDP/QUIC probe. Catches fake DPI TCP answers.",
+                            "۴ پینگ واقعی TCP + هندشیک واقعی TLS با SNI + تست UDP/QUIC. هیچ تست فیکی ندارد.",
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        OutlinedTextField(
+                            value = state.endpointTarget,
+                            onValueChange = viewModel::setEndpointTarget,
+                            label = { Text(tr("IP, IP:Port or Domain", "آی‌پی، IP:Port یا دامنه")) },
+                            placeholder = { Text("162.159.198.2:443") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = viewModel::probeRealEndpoint,
+                            enabled = !state.isProbingEndpoint && state.endpointTarget.isNotBlank(),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                text = if (state.isProbingEndpoint) tr("Testing...", "در حال تست...") else tr("Run Real Test", "تست واقعی"),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (state.activeEndpointHint.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = viewModel::loadActiveEndpoint,
+                                shape = RoundedCornerShape(12.dp),
+                            ) {
+                                Text(
+                                    text = tr("Active IP", "اندپوینت فعلی"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                    val probe = state.endpointProbeResult
+                    if (probe != null) {
+                        Spacer(Modifier.height(8.dp))
+                        val okColor = if (probe.isGenuinelyHealthy) Color(0xFF10B981) else MaterialTheme.colorScheme.error
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = okColor.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, okColor.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    text = tr(probe.summaryEn, probe.summaryFa),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = okColor,
+                                )
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.fillMaxWidth()) {
+                                        Text(
+                                            text = "TCP: " + (if (probe.tcpAvgMs != null) "${probe.tcpAvgMs}ms (min ${probe.tcpMinMs}ms, jitter ${probe.tcpJitterMs}ms, loss ${probe.tcpLossPct}%)" else "FAIL (100% loss)"),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr),
+                                            softWrap = true,
+                                        )
+                                        Text(
+                                            text = "TLS(${probe.sni}): " + (if (probe.tlsMs != null) "${probe.tlsMs}ms (${probe.tlsProtocol})" else "FAILED") +
+                                                " • QUIC: " + (if (probe.quicUdpMs != null) "${probe.quicUdpMs}ms" else "BLOCKED"),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr),
+                                            softWrap = true,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

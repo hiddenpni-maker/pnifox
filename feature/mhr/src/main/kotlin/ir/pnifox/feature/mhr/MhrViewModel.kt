@@ -9,6 +9,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import ir.pnifox.core.database.PreferencesRepository
 import ir.pnifox.core.model.ActiveSectionEngine
+import ir.pnifox.core.model.AetherSettings
 import ir.pnifox.core.model.AppSettings
 import ir.pnifox.core.model.LogEntry
 import ir.pnifox.core.model.LogLevel
@@ -58,6 +59,7 @@ data class MhrUiState(
     val tunnelState: TunnelState = TunnelState.Disconnected,
     val appSettings: AppSettings = AppSettings(),
     val settings: MhrSettings = MhrSettings(),
+    val localSocksPort: Int = 10820,
     val mhrVersion: String = "1.9.38",
     val isTestingPing: Boolean = false,
     val isDetectingIp: Boolean = false,
@@ -104,6 +106,7 @@ class MhrViewModel @Inject constructor(
         vpnController.tunnelState,
         preferencesRepo.appSettingsFlow,
         preferencesRepo.mhrSettingsFlow,
+        preferencesRepo.aetherSettingsFlow,
         runtimeFlags,
         trafficFlow,
         logRingBuffer.logsFlow,
@@ -111,15 +114,17 @@ class MhrViewModel @Inject constructor(
         val tunnel = values[0] as TunnelState
         val app = values[1] as AppSettings
         val mhr = values[2] as MhrSettings
-        val flags = values[3] as MhrRuntimeFlags
-        val traffic = values[4] as MhrTrafficTuple
+        val aether = values[3] as AetherSettings
+        val flags = values[4] as MhrRuntimeFlags
+        val traffic = values[5] as MhrTrafficTuple
         @Suppress("UNCHECKED_CAST")
-        val logList = values[5] as List<LogEntry>
+        val logList = values[6] as List<LogEntry>
 
         MhrUiState(
             tunnelState = tunnel,
             appSettings = app,
             settings = mhr,
+            localSocksPort = aether.localSocksPort.coerceIn(1024, 65535),
             mhrVersion = coreVersion,
             isTestingPing = flags.isTestingPing,
             isDetectingIp = flags.isDetectingIp,

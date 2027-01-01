@@ -265,11 +265,18 @@ fun ProtonDesktopTab(state: DesktopUiState, holder: DesktopStateHolder) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { holder.refreshProtonStatus() }) {
-                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { holder.refreshProtonStatus(forceNetwork = true) },
+                                enabled = !state.isRefreshingProton,
+                            ) {
+                                if (state.isRefreshingProton) {
+                                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                }
                                 Spacer(Modifier.width(6.dp))
-                                Text(dtr("Refresh", "به‌روزرسانی"))
+                                Text(if (state.isRefreshingProton) dtr("Refreshing...", "در حال به‌روزرسانی...") else dtr("Refresh", "به‌روزرسانی"))
                             }
                             OutlinedButton(onClick = { holder.logoutProton() }) {
                                 Text(dtr("Sign Out", "خروج از اکانت"))

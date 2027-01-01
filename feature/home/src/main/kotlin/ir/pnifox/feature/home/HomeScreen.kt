@@ -68,6 +68,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -1303,36 +1307,49 @@ fun HomeRoute(
                                 onCheckedChange = { c -> viewModel.updateAether { it.copy(scanForEndpoint = c) } },
                             )
                             if (!state.aetherSettings.scanForEndpoint || state.aetherSettings.endpointIp.isNotBlank()) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedTextField(
-                                        value = state.aetherSettings.endpointIp,
-                                        onValueChange = { v -> viewModel.updateAether { it.copy(endpointIp = v, scanForEndpoint = v.isBlank()) } },
-                                        label = { Text(tr("Saved Endpoint IP", "آی‌پی اندپوینت")) },
-                                        trailingIcon = if (state.aetherSettings.endpointIp.isNotBlank()) {
-                                            {
-                                                IconButton(onClick = viewModel::clearAppliedEndpointIp) {
-                                                    Icon(Icons.Rounded.Clear, contentDescription = "Clear IP", modifier = Modifier.size(16.dp))
+                                var epIpDraft by remember { mutableStateOf(state.aetherSettings.endpointIp) }
+                                LaunchedEffect(state.aetherSettings.endpointIp) {
+                                    if (epIpDraft != state.aetherSettings.endpointIp) epIpDraft = state.aetherSettings.endpointIp
+                                }
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedTextField(
+                                            value = epIpDraft,
+                                            onValueChange = { v ->
+                                                val clean = v.replace(Regex("[\\r\\n\\t ]+"), "").take(128)
+                                                epIpDraft = clean
+                                                viewModel.updateAether { it.copy(endpointIp = clean, scanForEndpoint = clean.isBlank()) }
+                                            },
+                                            label = { Text(tr("Saved Endpoint IP", "آی‌پی اندپوینت")) },
+                                            trailingIcon = if (epIpDraft.isNotBlank()) {
+                                                {
+                                                    IconButton(onClick = {
+                                                        epIpDraft = ""
+                                                        viewModel.clearAppliedEndpointIp()
+                                                    }) {
+                                                        Icon(Icons.Rounded.Clear, contentDescription = "Clear IP", modifier = Modifier.size(16.dp))
+                                                    }
                                                 }
-                                            }
-                                        } else null,
-                                        singleLine = true,
-                                        modifier = Modifier.weight(2f),
-                                        textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
-                                    )
-                                    var epPortDraft by remember(state.aetherSettings.endpointPort) { mutableStateOf(state.aetherSettings.endpointPort.toString()) }
-                                    OutlinedTextField(
-                                        value = epPortDraft,
-                                        onValueChange = { v ->
-                                            val digits = v.filter { it.isDigit() }.take(5)
-                                            epPortDraft = digits
-                                            digits.toIntOrNull()?.coerceIn(1, 65535)?.let { p -> viewModel.updateAether { it.copy(endpointPort = p) } }
-                                        },
-                                        label = { Text(tr("Port", "پورت")) },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                        singleLine = true,
-                                        modifier = Modifier.weight(1f),
-                                        textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
-                                    )
+                                            } else null,
+                                            singleLine = true,
+                                            modifier = Modifier.weight(2f),
+                                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                                        )
+                                        var epPortDraft by remember(state.aetherSettings.endpointPort) { mutableStateOf(state.aetherSettings.endpointPort.toString()) }
+                                        OutlinedTextField(
+                                            value = epPortDraft,
+                                            onValueChange = { v ->
+                                                val digits = v.filter { it.isDigit() }.take(5)
+                                                epPortDraft = digits
+                                                digits.toIntOrNull()?.coerceIn(1, 65535)?.let { p -> viewModel.updateAether { it.copy(endpointPort = p) } }
+                                            },
+                                            label = { Text(tr("Port", "پورت")) },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f),
+                                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                                        )
+                                    }
                                 }
                             }
 
@@ -1367,25 +1384,35 @@ fun HomeRoute(
                                         onSelect = { nz -> viewModel.updateAether { it.copy(noizeProfile = nz) } },
                                         modifier = Modifier.fillMaxWidth(),
                                     )
-                                    OutlinedTextField(
-                                        value = state.aetherSettings.sni,
-                                        onValueChange = { v ->
-                                            val clean = v.replace(Regex("[\\r\\n\\t ]+"), "").take(253)
-                                            viewModel.updateAether { it.copy(sni = clean) }
-                                        },
-                                        label = { Text("MASQUE SNI (--masque-sni)") },
-                                        placeholder = { Text(tr("Blank = default (or Auto-Test)", "خالی = پیش‌فرض (یا تست خودکار)")) },
-                                        trailingIcon = if (state.aetherSettings.sni.isNotBlank()) {
-                                            {
-                                                IconButton(onClick = { viewModel.updateAether { it.copy(sni = "") } }) {
-                                                    Icon(Icons.Rounded.Close, contentDescription = "Clear SNI")
+                                    var sniDraft by remember { mutableStateOf(state.aetherSettings.sni) }
+                                    LaunchedEffect(state.aetherSettings.sni) {
+                                        if (sniDraft != state.aetherSettings.sni) sniDraft = state.aetherSettings.sni
+                                    }
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                        OutlinedTextField(
+                                            value = sniDraft,
+                                            onValueChange = { v ->
+                                                val clean = v.replace(Regex("[\\r\\n\\t ]+"), "").take(253)
+                                                sniDraft = clean
+                                                viewModel.updateAether { it.copy(sni = clean) }
+                                            },
+                                            label = { Text("MASQUE SNI (--masque-sni)") },
+                                            placeholder = { Text(tr("Blank = default (or Auto-Test)", "خالی = پیش‌فرض (یا تست خودکار)")) },
+                                            trailingIcon = if (sniDraft.isNotBlank()) {
+                                                {
+                                                    IconButton(onClick = {
+                                                        sniDraft = ""
+                                                        viewModel.updateAether { it.copy(sni = "") }
+                                                    }) {
+                                                        Icon(Icons.Rounded.Close, contentDescription = "Clear SNI")
+                                                    }
                                                 }
-                                            }
-                                        } else null,
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth(),
-                                        textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
-                                    )
+                                            } else null,
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                                        )
+                                    }
                                     val isMasqueH2 = state.aetherSettings.masqueTransport == MasqueTransport.HTTP2
                                     val transportTag = if (isMasqueH2) "HTTP/2" else "HTTP/3"
                                     OutlinedButton(

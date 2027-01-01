@@ -139,6 +139,14 @@ func (m *ManagedTunnel) connectH3Best(ctx context.Context) error {
 	}
 
 	cands := ScanH3EndpointsWithControl(ctx, cfg.Identity, cfg.SNI, cfg.STUNPreamble, cfg.Control, 12, 2, 6, 2500*time.Millisecond)
+	if len(cands) == 0 && !strings.EqualFold(strings.TrimSpace(cfg.SNI), "chess.com") {
+		cfg.Logf("[masque/h3] no H3 endpoints with sni=%q; auto-pilot retrying scan with sni=chess.com...", cfg.SNI)
+		cands = ScanH3EndpointsWithControl(ctx, cfg.Identity, "chess.com", cfg.STUNPreamble, cfg.Control, 10, 2, 6, 2500*time.Millisecond)
+		if len(cands) > 0 {
+			cfg.SNI = "chess.com"
+			m.cfg.SNI = "chess.com"
+		}
+	}
 	if len(cands) == 0 {
 		return fmt.Errorf("no reachable QUIC H3 endpoint across MASQUE ports")
 	}
@@ -199,19 +207,53 @@ func (m *ManagedTunnel) connectH2Best(ctx context.Context) error {
 			}
 		}
 	}
-	// First try configured/enrolled endpoint on TCP/443 with TLS ClientHello fragmentation.
+	// First try configured/enrolled endpoint on TCP/443 with a crisp per-attempt timeout
+	// so Auto-Pilot can quickly rotate SNI, Fragment mode, and edge IP if DPI blocks the first pair.
 	directEp := strings.TrimSpace(cfg.Endpoint)
 	if directEp == "" {
 		directEp = "162.159.198.2:443"
 	}
-	if t, err := ConnectH2(ctx, cfg); err == nil {
+	attemptTimeout := 5 * time.Second
+	if cfg.ConnectTimeout > 0 && cfg.ConnectTimeout < attemptTimeout {
+		attemptTimeout = cfg.ConnectTimeout
+	}
+	firstCfg := cfg
+	firstCfg.Endpoint = directEp
+	firstCfg.ConnectTimeout = attemptTimeout
+	if t, err := ConnectH2(ctx, firstCfg); err == nil {
 		m.setActive(t, "h2")
 		if cfg.CustomTCPDial == nil && strings.TrimSpace(cfg.GatewayCachePath) != "" {
 			_ = SaveGatewayCache(cfg.GatewayCachePath, directEp, "h2")
 		}
 		return nil
 	} else {
-		cfg.Logf("[masque/h2] direct endpoint %s failed (%v); scanning fastest TCP/443 edge...", directEp, err)
+		cfg.Logf("[masque/h2] direct endpoint %s (sni=%q) failed (%v); starting Auto-Pilot SNI + Fragment + Edge rotation...", directEp, cfg.SNI, err)
+	}
+
+	// Build deduplicated Auto-Pilot SNI pool (configured SNI first, then verified clean SNIs including chess.com).
+	defaultAutoSNIs := []string{
+		"chess.com",
+		"grok.com",
+		"sciencedirect.com",
+		"speedtest.org",
+		"scopus.com",
+		"chatgpt.com",
+		"challenges.cloudflare.com",
+		"elsevier.com",
+	}
+	sniPool := make([]string, 0, len(defaultAutoSNIs)+1)
+	seenSNI := make(map[string]bool)
+	addSNI := func(cand string) {
+		c := strings.ToLower(strings.TrimSpace(cand))
+		if c == "" || seenSNI[c] {
+			return
+		}
+		seenSNI[c] = true
+		sniPool = append(sniPool, c)
+	}
+	addSNI(cfg.SNI)
+	for _, cand := range defaultAutoSNIs {
+		addSNI(cand)
 	}
 
 	// Try known Cloudflare MASQUE TCP/443 anycast edges (162.159.198.x / 162.159.199.x only;
@@ -224,16 +266,26 @@ func (m *ManagedTunnel) connectH2Best(ctx context.Context) error {
 		"162.159.199.43:443",
 		"162.159.198.43:443",
 	}
+
 	var lastErr error
-	for _, ep := range fallbackEdges {
-		if strings.EqualFold(ep, directEp) {
-			continue
+	// Pass 1: Rotate SNIs across the fastest edges (with current Fragment setting).
+	for idx, sni := range sniPool {
+		if ctx.Err() != nil {
+			break
+		}
+		ep := fallbackEdges[idx%len(fallbackEdges)]
+		if strings.EqualFold(ep, directEp) && strings.EqualFold(sni, strings.TrimSpace(cfg.SNI)) {
+			ep = fallbackEdges[(idx+1)%len(fallbackEdges)]
 		}
 		tryCfg := cfg
 		tryCfg.Endpoint = ep
+		tryCfg.SNI = sni
+		tryCfg.ConnectTimeout = attemptTimeout
+		cfg.Logf("[masque/h2] auto-pilot trying edge=%s sni=%q fragment=%v", ep, sni, tryCfg.FragConfig.Enabled)
 		t, err := ConnectH2(ctx, tryCfg)
 		if err == nil {
 			m.cfg.Endpoint = ep
+			m.cfg.SNI = sni
 			m.setActive(t, "h2")
 			if cfg.CustomTCPDial == nil && strings.TrimSpace(cfg.GatewayCachePath) != "" {
 				_ = SaveGatewayCache(cfg.GatewayCachePath, ep, "h2")
@@ -242,7 +294,36 @@ func (m *ManagedTunnel) connectH2Best(ctx context.Context) error {
 		}
 		lastErr = err
 	}
-	return fmt.Errorf("all MASQUE H2 edges failed: %w", lastErr)
+
+	// Pass 2: Toggle TLS Fragmentation (ON <-> OFF) on top SNIs & edges in case the ISP drops fragmented ClientHellos.
+	altFrag := cfg.FragConfig
+	altFrag.Enabled = !cfg.FragConfig.Enabled
+	for i := 0; i < 3 && i < len(sniPool); i++ {
+		if ctx.Err() != nil {
+			break
+		}
+		ep := fallbackEdges[i%len(fallbackEdges)]
+		sni := sniPool[i]
+		tryCfg := cfg
+		tryCfg.Endpoint = ep
+		tryCfg.SNI = sni
+		tryCfg.FragConfig = altFrag
+		tryCfg.ConnectTimeout = attemptTimeout
+		cfg.Logf("[masque/h2] auto-pilot fallback edge=%s sni=%q fragment=%v", ep, sni, tryCfg.FragConfig.Enabled)
+		t, err := ConnectH2(ctx, tryCfg)
+		if err == nil {
+			m.cfg.Endpoint = ep
+			m.cfg.SNI = sni
+			m.cfg.FragConfig = altFrag
+			m.setActive(t, "h2")
+			if cfg.CustomTCPDial == nil && strings.TrimSpace(cfg.GatewayCachePath) != "" {
+				_ = SaveGatewayCache(cfg.GatewayCachePath, ep, "h2")
+			}
+			return nil
+		}
+		lastErr = err
+	}
+	return fmt.Errorf("all MASQUE H2 Auto-Pilot combinations failed: %w", lastErr)
 }
 
 func (m *ManagedTunnel) setActive(t LiveTunnel, mode string) {

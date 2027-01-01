@@ -963,7 +963,7 @@ func readJSONFile(path string, v any) error {
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Printf("proton-bridge/%s\nUsage: proton-bridge <version|status|login|servers|connect|logout>\n", bridgeVersion)
+		fmt.Printf("proton-bridge/%s\nUsage: proton-bridge <version|status|login|refresh|servers|connect|logout>\n", bridgeVersion)
 		return
 	}
 	sub := os.Args[1]
@@ -1035,6 +1035,66 @@ func main() {
 			"max_tier":        sess.MaxTier,
 			"server_count":    len(servers),
 			"cert_expires_at": cert.ExpiresAt.Format(time.RFC3339),
+		})
+	case "refresh":
+		fs := flag.NewFlagSet("refresh", flag.ExitOnError)
+		stateDir := fs.String("state-dir", ".", "state dir")
+		apiProxy := fs.String("api-proxy", "", "optional proxy URL (e.g. socks5://127.0.0.1:10820)")
+		_ = fs.Parse(os.Args[2:])
+		var sess protonSession
+		if err := readJSONFile(filepath.Join(*stateDir, "session.json"), &sess); err != nil {
+			emitErr("not logged in — sign in first: " + err.Error())
+		}
+		if strings.TrimSpace(sess.UID) == "" || strings.TrimSpace(sess.AccessToken) == "" {
+			emitErr("saved Proton session is incomplete — please sign in again")
+		}
+		apiProxyVal := strings.TrimSpace(*apiProxy)
+		if apiProxyVal == "" {
+			apiProxyVal = strings.TrimSpace(os.Getenv("PROTON_API_PROXY"))
+		}
+		cli, err := newAPIClient(apiProxyVal)
+		if err != nil {
+			emitErr(err.Error())
+		}
+		cli.uid = sess.UID
+		cli.token = sess.AccessToken
+		ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+		defer cancel()
+		servers, err := cli.fetchServers(ctx, sess.MaxTier)
+		if err != nil {
+			emitErr("failed refreshing Proton servers: " + err.Error())
+		}
+		if err := writeJSONFile(filepath.Join(*stateDir, "servers.json"), serverCacheFile{UpdatedAt: time.Now().UTC(), Servers: servers}); err != nil {
+			emitErr("failed saving servers.json: " + err.Error())
+		}
+		var cert wgCertCache
+		errC := readJSONFile(filepath.Join(*stateDir, "wg_cert.json"), &cert)
+		if errC != nil || cert.ExpiresAt.IsZero() || time.Now().UTC().After(cert.ExpiresAt.Add(-24*time.Hour)) {
+			if newCert, cErr := cli.requestCert(ctx); cErr == nil && newCert != nil {
+				cert = *newCert
+				_ = writeJSONFile(filepath.Join(*stateDir, "wg_cert.json"), newCert)
+			}
+		}
+		ccMap := make(map[string]bool)
+		var countries []string
+		for _, srv := range servers {
+			cc := strings.ToUpper(strings.TrimSpace(srv.Country))
+			if cc != "" && !ccMap[cc] {
+				ccMap[cc] = true
+				countries = append(countries, cc)
+			}
+		}
+		sort.Strings(countries)
+		emit(map[string]any{
+			"status":          "ok",
+			"logged_in":       true,
+			"username":        sess.Username,
+			"plan":            sess.PlanName,
+			"max_tier":        sess.MaxTier,
+			"server_count":    len(servers),
+			"cert_expires_at": cert.ExpiresAt.Format(time.RFC3339),
+			"cert_expired":    !cert.ExpiresAt.IsZero() && time.Now().UTC().After(cert.ExpiresAt),
+			"countries":       countries,
 		})
 	case "status":
 		fs := flag.NewFlagSet("status", flag.ExitOnError)

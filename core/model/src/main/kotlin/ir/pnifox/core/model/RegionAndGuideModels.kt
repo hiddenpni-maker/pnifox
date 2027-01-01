@@ -209,6 +209,46 @@ object PnifoxUsageGuideCatalog {
                 "  - نکته: MHR مخصوص وب، تلگرام و پیام‌رسان‌هاست و برای بازی‌های UDP طراحی نشده.",
         ),
         UsageGuideCard(
+            badgeEn = "MHR FAQ",
+            badgeFa = "پرسش و پاسخ MHR",
+            titleEn = "MHR FAQ & Common Troubleshooting (Cloudflare & Classic)",
+            titleFa = "پرسش و پاسخ و رفع خطاهای پرتکرار MHR (با کلادفلر و بدون کلادفلر)",
+            whenToUseEn = "Quick answers for slow MHR speeds, 0 B/s connected state, bridge not configured errors, multiple Google Scripts, and mobile editor issues.",
+            whenToUseFa = "پاسخ سریع به سوالات سرعت MHR، وصل شدن با سرعت 0 B/s، خطای bridge not configured، ساخت چند اسکریپت روی یک کلودفلر و مشکل ادیتور گوگل در گوشی.",
+            howToUseEn = "• Q1 — When should I use MHR?\n" +
+                "  Best for severe censorship / disruption days when only Google is reachable (Telegram, WhatsApp, browsing). For high speed, downloads, or gaming, Aether (HTTP/3), Proton VPN, and TunnelBear are much faster.\n" +
+                "• Q2 — Classic (No Cloudflare) vs Cloudflare (MHR-Tunnel)?\n" +
+                "  Classic only needs Google Apps Script (simpler, mainly web/proxy). Cloudflare MHR-Tunnel builds a full SOCKS5 + system VPN tunnel for all apps (Telegram, Instagram, etc.) without installing a CA certificate.\n" +
+                "• Q3 — Why is MHR slower & how do I speed it up?\n" +
+                "  Google Apps Script does not support live WebSocket/TCP streams — data moves in short HTTP POST batches (Iran -> Google -> Cloudflare -> target). Add 3–4 Google Apps Script URLs (ideally on separate Gmail accounts) to parallelize traffic and boost speed 2x–4x.\n" +
+                "• Q4 — Do I need multiple Cloudflare Workers for 3–4 Google Scripts?\n" +
+                "  No! A single Cloudflare Worker is enough. Deploy the same Code.gs (with the same WORKER_URL and GATE_KEY) 2–3 more times on script.google.com and add all /exec links to PNIFOX.\n" +
+                "• Q5 — Shows Connected but 0 B/s and nothing loads?\n" +
+                "  1) Clear the 'Direct Worker URL' box if it is still filled (otherwise PNIFOX bypasses Google and dials filtered workers.dev directly). 2) Make sure Web App 'Who has access' is set to 'Anyone'.\n" +
+                "• Q6 — Log shows 'bridge not configured' or 'invalid gate key'?\n" +
+                "  Check WORKER_URL and GATE_KEY inside Code.gs. After any edit, Ctrl+S is not enough — click Deploy -> Manage deployments -> Edit (pencil) -> Version: New version -> Deploy.\n" +
+                "• Q7 — Should I use my main Gmail?\n" +
+                "  Prefer a secondary Gmail account; using separate Gmail accounts also multiplies your daily Google UrlFetchApp quota.\n" +
+                "• Q8 — Mobile browser zooms/errors when pasting Code.gs on script.google.com?\n" +
+                "  Google's Apps Script editor struggles with long pastes on mobile browsers (even in Desktop Site mode). Deploy once on a PC/laptop and copy only the short /exec URL to your phone.",
+            howToUseFa = "• ۱. MHR کی به درد می‌خوره؟\n" +
+                "  بهترین کاربردش روزهای فیلترینگ شدید و اختلال گسترده‌ست (وقتی فقط گوگل بازه) برای تلگرام، واتساپ و وب‌گردی. برای سرعت بالا، دانلود و بازی آنلاین، Aether (HTTP/3)، Proton و TunnelBear خیلی سریع‌ترن.\n" +
+                "• ۲. فرق حالت «بدون کلادفلر» با «با کلادفلر (MHR-Tunnel)» چیه؟\n" +
+                "  بدون کلادفلر فقط به گوگل اسکریپت نیاز داره و ساده‌تره (مناسب وب/پروکسی). با کلادفلر (MHR-Tunnel) تونل کامل (SOCKS5 + VPN سراسری) برای همه اپ‌ها مثل تلگرام و اینستاگرام بدون نیاز به نصب گواهی CA می‌سازه.\n" +
+                "• ۳. چرا سرعت MHR کمتره و چطور سریع‌ترش کنم؟\n" +
+                "  چون Google Apps Script استریم زنده (WebSocket/TCP) نداره و داده‌ها تیکه‌تیکه با درخواست HTTP از مسیر «ایران ← گوگل ← کلودفلر ← مقصد» رد میشن. با اضافه کردن ۳ تا ۴ لینک گوگل اسکریپت (ترجیحاً روی جیمیل‌های جدا) ترافیک موازی میشه و سرعت ۲ تا ۴ برابر بهتر میشه.\n" +
+                "• ۴. برای ۳-۴ اسکریپت گوگل باید چند تا کلودفلر بسازم؟\n" +
+                "  نه! همون یک Cloudflare Worker کافیه. همون Code.gs رو (با همون WORKER_URL و GATE_KEY قبلی) ۲-۳ بار دیگه تو script.google.com دیپلوی کن و همه لینک‌های /exec رو بذار تو PNIFOX.\n" +
+                "• ۵. وصل نشون میده ولی سرعت 0 B/s هست و سایت باز نمیشه؟\n" +
+                "  اول کادر «لینک مستقیم Worker» رو کامل خالی کن (اگه پر بمونه برنامه به جای گوگل مستقیم میره سمت workers.dev که فیلتره). دوم مطمئن شو موقع دیپلوی در گوگل، دسترسی Who has access روی Anyone باشه.\n" +
+                "• ۶. خطای bridge not configured یا invalid gate key در لاگ؟\n" +
+                "  مطمئن شو WORKER_URL و GATE_KEY داخل Code.gs درست ست شده باشن. بعد از هر ویرایش، فقط Ctrl+S کافی نیست؛ حتماً بزن Deploy ← Manage deployments ← آیکون مداد ← Version: New version ← Deploy.\n" +
+                "• ۷. از جیمیل اصلیم استفاده کنم؟\n" +
+                "  بهتره از جیمیل فرعی استفاده کنی؛ روی چند جیمیل جدا سهمیه روزانه UrlFetchApp هم چند برابر میشه.\n" +
+                "• ۸. روی گوشی موقع پیست کردن Code.gs صفحه زوم میشه و ارور میده؟\n" +
+                "  ادیتور سایت script.google.com روی مرورگر گوشی با کدهای طولانی مشکل داره (حتی در حالت Desktop Site هم فرقی نمی‌کنه). بهتره یک‌بار روی کامپیوتر/لپ‌تاپ دیپلوی کنی و فقط لینک کوتاه /execش رو بیاری تو گوشی.",
+        ),
+        UsageGuideCard(
             badgeEn = "TIER 1 • FIREFOX VPN",
             badgeFa = "سطح ۱ • فایرفاکس VPN",
             titleEn = "Firefox VPN (Mozilla Fastly) — Step-by-Step",

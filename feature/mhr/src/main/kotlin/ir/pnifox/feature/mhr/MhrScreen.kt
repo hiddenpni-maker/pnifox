@@ -1,6 +1,9 @@
 package ir.pnifox.feature.mhr
 
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -24,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Close
@@ -48,7 +52,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -75,6 +84,7 @@ import ir.pnifox.core.model.AppLanguage
 import ir.pnifox.core.model.ConnectionMode
 import ir.pnifox.core.model.MhrMode
 import ir.pnifox.core.vpn.MhrConfigBuilder
+import ir.pnifox.core.vpn.TelegramProxyToolkit
 import ir.pnifox.core.model.TrafficFormatters
 import ir.pnifox.core.model.TunnelState
 import ir.pnifox.core.ui.CoreLogsModalSheet
@@ -302,6 +312,112 @@ fun MhrRoute(
                 )
             }
 
+            // 3a. Telegram & Local Proxy (SOCKS5 / HTTP) quick card
+            item {
+                val socksPort = state.localSocksPort.coerceIn(1024, 65535)
+                val httpPort = state.settings.listenPort.coerceIn(1024, 65535)
+                val socksAddr = "127.0.0.1:$socksPort"
+                val httpAddr = "127.0.0.1:$httpPort"
+                val tgSocksUri = TelegramProxyToolkit.buildTgSocksUri("127.0.0.1", socksPort)
+                val copiedSocksMsg = tr("Copied SOCKS5: $socksAddr", "پروکسی SOCKS5 کپی شد: $socksAddr")
+                val copiedHttpMsg = tr("Copied HTTP: $httpAddr", "پروکسی HTTP کپی شد: $httpAddr")
+                val tgFallbackMsg = tr(
+                    "Telegram not found — copied tg://socks link",
+                    "تلگرام باز نشد — لینک tg://socks کپی شد",
+                )
+                PnifoxCard(contentPadding = metrics.cardPadding) {
+                    Text(
+                        text = tr("Telegram & Local Proxy", "پروکسی تلگرام و پورت محلی MHR"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = tr(
+                            "Connect MHR first, then set Telegram directly or copy the local IP and port.",
+                            "بعد از اتصال MHR می‌توانید مستقیم روی تلگرام ست کنید یا آی‌پی و پورت محلی را کپی کنید.",
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            PnifoxBadgePill(text = "SOCKS5: $socksAddr")
+                            if (state.settings.mode != MhrMode.TUNNEL) {
+                                PnifoxBadgePill(text = "HTTP: $httpAddr")
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            onClick = {
+                                val launched = runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(tgSocksUri)))
+                                }.isSuccess
+                                if (!launched) {
+                                    clipboard.setText(AnnotatedString(tgSocksUri))
+                                    Toast.makeText(context, tgFallbackMsg, Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = tr("Set in Telegram", "ست مستقیم روی تلگرام"),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(socksAddr))
+                                Toast.makeText(context, copiedSocksMsg, Toast.LENGTH_SHORT).show()
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = tr("Copy SOCKS5", "کپی SOCKS5"),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (state.settings.mode != MhrMode.TUNNEL) {
+                            OutlinedButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(httpAddr))
+                                    Toast.makeText(context, copiedHttpMsg, Toast.LENGTH_SHORT).show()
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                            ) {
+                                Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = tr("Copy HTTP", "کپی HTTP"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // 3b. Apps Script Quota Counter (visible when running in APPS_SCRIPT / FULL mode)
             if (mhrConnected && state.mhrStats != null) {
                 val st = state.mhrStats!!
@@ -358,16 +474,20 @@ fun MhrRoute(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            OutlinedTextField(
-                                value = scriptInput,
-                                onValueChange = { scriptInput = it },
-                                label = { Text(tr("Deployment URL(s) or Script ID(s)", "لینک / ID دیپلویمنت")) },
-                                placeholder = { Text("https://script.google.com/macros/s/.../exec") },
-                                minLines = 2,
-                                maxLines = 4,
-                                modifier = Modifier.weight(1f),
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
-                            )
+                            Box(modifier = Modifier.weight(1f)) {
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    OutlinedTextField(
+                                        value = scriptInput,
+                                        onValueChange = { scriptInput = it },
+                                        label = { Text(tr("Deployment URL(s) or Script ID(s)", "لینک / ID دیپلویمنت")) },
+                                        placeholder = { Text("https://script.google.com/macros/s/.../exec") },
+                                        minLines = 2,
+                                        maxLines = 4,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                                    )
+                                }
+                            }
                             Button(
                                 onClick = {
                                     if (viewModel.addScriptIds(scriptInput)) {
@@ -428,14 +548,16 @@ fun MhrRoute(
 
                         Spacer(Modifier.height(10.dp))
                         if (state.settings.mode == MhrMode.TUNNEL) {
-                            OutlinedTextField(
-                                value = state.settings.tunnelAppKey,
-                                onValueChange = viewModel::setTunnelAppKey,
-                                label = { Text(tr("APP_KEY (Worker secret encryption key)", "کلید APP_KEY (رمز مشترک Worker)")) },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
-                            )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                OutlinedTextField(
+                                    value = state.settings.tunnelAppKey,
+                                    onValueChange = viewModel::setTunnelAppKey,
+                                    label = { Text(tr("APP_KEY (Worker secret encryption key)", "کلید APP_KEY (رمز مشترک Worker)")) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                                )
+                            }
                             val derivedGateKey = remember(state.settings.tunnelAppKey) {
                                 MhrConfigBuilder.deriveTunnelGateKey(state.settings.tunnelAppKey)
                             }
@@ -472,24 +594,29 @@ fun MhrRoute(
                                 }
                             }
                             Spacer(Modifier.height(8.dp))
-                            OutlinedTextField(
-                                value = state.settings.tunnelDirectWorker,
-                                onValueChange = viewModel::setTunnelDirectWorker,
-                                label = { Text(tr("Direct Worker URL (optional — leave blank for Apps Script)", "لینک مستقیم Worker (اختیاری — برای عبور از گوگل خالی بگذارید)")) },
-                                placeholder = { Text("https://mhr-tunnel-worker.<user>.workers.dev") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
-                            )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                OutlinedTextField(
+                                    value = state.settings.tunnelDirectWorker,
+                                    onValueChange = viewModel::setTunnelDirectWorker,
+                                    label = { Text(tr("Direct Worker URL (optional)", "لینک مستقیم Worker (اختیاری)"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    supportingText = { Text(tr("Leave blank to route through Google Apps Script", "برای عبور از گوگل اسکریپت خالی بگذارید"), style = MaterialTheme.typography.labelSmall) },
+                                    placeholder = { Text("https://mhr-tunnel-worker.<user>.workers.dev", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                                )
+                            }
                         } else {
-                            OutlinedTextField(
-                                value = state.settings.authKey,
-                                onValueChange = viewModel::setAuthKey,
-                                label = { Text(tr("auth_key (Shared secret in Code.gs)", "کلید امنیتی (auth_key داخل اسکریپت)")) },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
-                            )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                OutlinedTextField(
+                                    value = state.settings.authKey,
+                                    onValueChange = viewModel::setAuthKey,
+                                    label = { Text(tr("auth_key (Shared secret in Code.gs)", "کلید امنیتی (auth_key داخل اسکریپت)")) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                                )
+                            }
                         }
                     }
                 }
@@ -499,23 +626,25 @@ fun MhrRoute(
             item { PnifoxSectionLabel(title = tr("Google Fronting & Certificate", "آی‌پی گوگل و گواهی MITM")) }
             item {
                 PnifoxCard(contentPadding = metrics.cardPadding) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = state.settings.googleIp,
-                            onValueChange = viewModel::setGoogleIp,
-                            label = { Text("google_ip") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
-                        )
-                        OutlinedTextField(
-                            value = state.settings.frontDomain,
-                            onValueChange = viewModel::setFrontDomain,
-                            label = { Text("front_domain") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
-                        )
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = state.settings.googleIp,
+                                onValueChange = viewModel::setGoogleIp,
+                                label = { Text("google_ip") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                            )
+                            OutlinedTextField(
+                                value = state.settings.frontDomain,
+                                onValueChange = viewModel::setFrontDomain,
+                                label = { Text("front_domain") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                            )
+                        }
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -995,7 +1124,7 @@ fun MhrRoute(
             item {
                 var expandedMhrApps by remember { mutableStateOf(false) }
                 val httpPort = state.settings.listenPort.coerceIn(1024, 65535)
-                val socksPort = 10820
+                val socksPort = state.localSocksPort.coerceIn(1024, 65535)
                 PnifoxCard(contentPadding = metrics.cardPadding) {
                     Row(
                         modifier = Modifier

@@ -53,6 +53,7 @@ import ir.pnifox.core.vpn.DnsScanProtocol
 import ir.pnifox.core.vpn.EchBootstrapResolver
 import ir.pnifox.core.vpn.JvmScanCandidateResult
 import ir.pnifox.core.vpn.JvmScanProgress
+import ir.pnifox.core.vpn.RealEndpointProbeResult
 import ir.pnifox.core.vpn.LanNetworkHelper
 import ir.pnifox.core.vpn.SlipnetLinkParser
 import ir.pnifox.core.vpn.TelegramProxyToolkit
@@ -129,6 +130,8 @@ data class DesktopUiState(
     val isScanning: Boolean = false,
     val scanProgressText: String = "",
     val scanResults: List<JvmScanCandidateResult> = emptyList(),
+    val isProbingEndpoint: Boolean = false,
+    val endpointProbeResult: RealEndpointProbeResult? = null,
     val isProbingDns: Boolean = false,
     val dnsProbeStatus: String = "",
     val sniTestResults: Map<String, MhrSniTestResult> = emptyMap(),
@@ -177,6 +180,7 @@ data class DesktopUiState(
     val protonStatus: ir.pnifox.core.model.ProtonAccountStatus = ir.pnifox.core.model.ProtonAccountStatus(),
     val protonServers: List<ir.pnifox.core.model.ProtonServerInfo> = emptyList(),
     val isLoggingInProton: Boolean = false,
+    val isRefreshingProton: Boolean = false,
     val protonLoginError: String = "",
     val tunnelBearEmail: String = "",
     val tunnelBearHasCredentials: Boolean = false,
@@ -184,7 +188,7 @@ data class DesktopUiState(
     val tunnelBearBusy: Boolean = false,
     val tunnelBearMessage: String = "",
     val tunnelBearError: String = "",
-    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "3.3.4",
+    val appVersion: String = System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "3.3.5",
 )
 
 private data class RuntimeUiFlags(
@@ -199,6 +203,8 @@ private data class RuntimeUiFlags(
     val isScanning: Boolean = false,
     val scanProgressText: String = "",
     val scanResults: List<JvmScanCandidateResult> = emptyList(),
+    val isProbingEndpoint: Boolean = false,
+    val endpointProbeResult: RealEndpointProbeResult? = null,
     val isProbingDns: Boolean = false,
     val dnsProbeStatus: String = "",
     val sniTestResults: Map<String, MhrSniTestResult> = emptyMap(),
@@ -247,6 +253,7 @@ private data class RuntimeUiFlags(
     val protonStatus: ir.pnifox.core.model.ProtonAccountStatus = ir.pnifox.core.model.ProtonAccountStatus(),
     val protonServers: List<ir.pnifox.core.model.ProtonServerInfo> = emptyList(),
     val isLoggingInProton: Boolean = false,
+    val isRefreshingProton: Boolean = false,
     val protonLoginError: String = "",
     val tunnelBearEmail: String = "",
     val tunnelBearHasCredentials: Boolean = false,
@@ -326,6 +333,8 @@ class DesktopStateHolder {
             isScanning = f.isScanning,
             scanProgressText = f.scanProgressText,
             scanResults = f.scanResults,
+            isProbingEndpoint = f.isProbingEndpoint,
+            endpointProbeResult = f.endpointProbeResult,
             isProbingDns = f.isProbingDns,
             dnsProbeStatus = f.dnsProbeStatus,
             sniTestResults = f.sniTestResults,
@@ -374,6 +383,7 @@ class DesktopStateHolder {
             protonStatus = f.protonStatus,
             protonServers = f.protonServers,
             isLoggingInProton = f.isLoggingInProton,
+            isRefreshingProton = f.isRefreshingProton,
             protonLoginError = f.protonLoginError,
             tunnelBearEmail = f.tunnelBearEmail,
             tunnelBearHasCredentials = f.tunnelBearHasCredentials,
@@ -1201,6 +1211,22 @@ class DesktopStateHolder {
 
     fun togglePin(p: ProxyProfile) = store.saveProfiles(listOf(p.copy(isPinned = !p.isPinned)))
     fun toggleSpoof(p: ProxyProfile) = store.saveProfiles(listOf(ShareLinkParser.toggleSoldierSniSpoof(p)))
+    fun updateAetherPsiphonChain(p: ProxyProfile, enabled: Boolean, exitCountry: String) {
+        val updated = ShareLinkParser.withUpdatedAetherPsiphonChain(
+            profile = p,
+            psiphonEnabled = enabled,
+            exitCountry = exitCountry,
+        ) ?: return
+        store.saveProfiles(listOf(updated))
+        val regionLabel = if (enabled) updated.pathOrServiceName.ifBlank { "AUTO" } else "OFF"
+        setBanner(
+            if (enabled) {
+                "Psiphon chain ($regionLabel) saved on '${p.name}' (kept all settings)."
+            } else {
+                "Psiphon chain disabled on '${p.name}' (direct mode)."
+            },
+        )
+    }
     fun deleteAllProfiles() {
         val count = store.stateFlow.value.profiles.size
         store.update { cur ->
@@ -1850,7 +1876,15 @@ class DesktopStateHolder {
                     style = style,
                     gentleMode = gentleMode,
                     onProgress = { p ->
-                        flags.update { it.copy(scanProgressText = "Probed ${p.tested}/${p.total} • Healthy: ${p.healthy}") }
+                        val isFa = store.stateFlow.value.appSettings.language == ir.pnifox.core.model.AppLanguage.PERSIAN
+                        val text = if (p.phase == "deep") {
+                            if (isFa) "فاز ۲ (تست واقعی TLS/پینگ): ${p.tested}/${p.total} • سالم: ${p.healthy}"
+                            else "Phase 2 (Deep TLS/RTT): ${p.tested}/${p.total} • Healthy: ${p.healthy}"
+                        } else {
+                            if (isFa) "فاز ۱ (بررسی دسترسی): ${p.tested}/${p.total} • سالم: ${p.healthy}"
+                            else "Phase 1 (Reachability): ${p.tested}/${p.total} • Healthy: ${p.healthy}"
+                        }
+                        flags.update { it.copy(scanProgressText = text) }
                     },
                     onResult = { res ->
                         flags.update { cur ->
@@ -1963,6 +1997,25 @@ class DesktopStateHolder {
         scanJob?.cancel()
         scanJob = null
         flags.value = flags.value.copy(isScanning = false)
+    }
+
+    fun probeCustomEndpoint(rawTarget: String, sni: String) {
+        val target = rawTarget.trim()
+        if (target.isBlank() || flags.value.isProbingEndpoint) return
+        scope.launch {
+            flags.update { it.copy(isProbingEndpoint = true, endpointProbeResult = null) }
+            try {
+                val res = ir.pnifox.core.vpn.JvmCdnScanner.probeRealEndpoint(
+                    rawTarget = target,
+                    sni = sni.trim().ifBlank { "chess.com" },
+                    sampleCount = 4,
+                    timeoutMs = 3000,
+                )
+                flags.update { it.copy(endpointProbeResult = res) }
+            } finally {
+                flags.update { it.copy(isProbingEndpoint = false) }
+            }
+        }
     }
 
     fun applyScannedIp(ip: String, port: Int) {
@@ -2795,18 +2848,48 @@ class DesktopStateHolder {
     private val protonStateGen = java.util.concurrent.atomic.AtomicLong(0L)
     private var protonAsyncJob: Job? = null
 
-    fun refreshProtonStatus() {
+    fun refreshProtonStatus(forceNetwork: Boolean = false) {
+        if (forceNetwork && flags.value.isRefreshingProton) return
         val gen = protonStateGen.incrementAndGet()
         protonAsyncJob?.cancel()
         protonAsyncJob = scope.launch {
-            val st = controller.getProtonAccountStatus()
-            val srvs = if (st.loggedIn) {
-                controller.fetchProtonServers(store.stateFlow.value.appSettings.protonCountry).getOrDefault(emptyList())
+            if (forceNetwork) {
+                flags.update { it.copy(isRefreshingProton = true, protonLoginError = "") }
+                val liveRes = controller.refreshProtonAccount()
+                val st = liveRes.getOrElse { controller.getProtonAccountStatus() }
+                val srvs = if (st.loggedIn) {
+                    controller.fetchProtonServers(store.stateFlow.value.appSettings.protonCountry).getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+                if (protonStateGen.get() == gen) {
+                    flags.update { it.copy(isRefreshingProton = false, protonStatus = st, protonServers = srvs) }
+                    val isFa = store.stateFlow.value.appSettings.language == ir.pnifox.core.model.AppLanguage.PERSIAN
+                    liveRes.fold(
+                        onSuccess = {
+                            setBanner(
+                                if (isFa) "لیست سرورهای پروتون به‌روزرسانی شد (${srvs.size} سرور)"
+                                else "Proton servers refreshed (${srvs.size} servers)",
+                            )
+                        },
+                        onFailure = { err ->
+                            setBanner(
+                                if (isFa) "خطا در به‌روزرسانی آنلاین پروتون (لیست کش‌شده حفظ شد): ${err.message ?: "اتصال برقرار نشد"}"
+                                else "Online refresh failed (cached list kept): ${err.message ?: "unreachable"}",
+                            )
+                        },
+                    )
+                }
             } else {
-                emptyList()
-            }
-            if (protonStateGen.get() == gen) {
-                flags.update { it.copy(protonStatus = st, protonServers = srvs) }
+                val st = controller.getProtonAccountStatus()
+                val srvs = if (st.loggedIn) {
+                    controller.fetchProtonServers(store.stateFlow.value.appSettings.protonCountry).getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+                if (protonStateGen.get() == gen) {
+                    flags.update { it.copy(protonStatus = st, protonServers = srvs) }
+                }
             }
         }
     }

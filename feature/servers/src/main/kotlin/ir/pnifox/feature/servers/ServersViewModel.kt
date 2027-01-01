@@ -586,6 +586,27 @@ class ServersViewModel @Inject constructor(
         return res
     }
 
+    fun updateAetherPsiphonChain(profile: ProxyProfile, enabled: Boolean, exitCountry: String) {
+        viewModelScope.launch {
+            val updated = ShareLinkParser.withUpdatedAetherPsiphonChain(
+                profile = profile,
+                psiphonEnabled = enabled,
+                exitCountry = exitCountry,
+            ) ?: return@launch
+            dataRepo.saveProfiles(listOf(updated))
+            val regionLabel = if (enabled) updated.pathOrServiceName.ifBlank { "AUTO" } else "OFF"
+            runtimeFlags.update {
+                it.copy(
+                    statusMessage = if (enabled) {
+                        "زنجیره سایفون ($regionLabel) روی «${profile.name}» با حفظ تنظیمات ذخیره شد."
+                    } else {
+                        "زنجیره سایفون روی «${profile.name}» خاموش شد (حالت مستقیم)."
+                    },
+                )
+            }
+        }
+    }
+
     fun toggleSoldierSpoof(profile: ProxyProfile) {
         viewModelScope.launch {
             dataRepo.saveProfile(ShareLinkParser.toggleSoldierSniSpoof(profile))

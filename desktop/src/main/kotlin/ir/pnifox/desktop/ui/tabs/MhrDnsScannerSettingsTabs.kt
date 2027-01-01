@@ -87,7 +87,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -269,33 +275,37 @@ fun MhrDesktopTab(
                         socks5PortDraft = mhr.socks5Port.toString()
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = listenPortDraft,
-                        onValueChange = { txt ->
-                            val digits = txt.filter(Char::isDigit).take(5)
-                            listenPortDraft = digits
-                            digits.toIntOrNull()?.takeIf { it in 1024..65535 }?.let { p ->
-                                holder.updateMhr { it.copy(listenPort = p) }
-                            }
-                        },
-                        label = { Text(dtr("HTTP Proxy Port", "پورت پروکسی HTTP")) },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    OutlinedTextField(
-                        value = socks5PortDraft,
-                        onValueChange = { txt ->
-                            val digits = txt.filter(Char::isDigit).take(5)
-                            socks5PortDraft = digits
-                            digits.toIntOrNull()?.takeIf { it in 1024..65535 }?.let { p ->
-                                holder.updateMhr { it.copy(socks5Port = p) }
-                            }
-                        },
-                        label = { Text(dtr("SOCKS5 Proxy Port", "پورت پروکسی SOCKS5")) },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = listenPortDraft,
+                            onValueChange = { txt ->
+                                val digits = txt.filter(Char::isDigit).take(5)
+                                listenPortDraft = digits
+                                digits.toIntOrNull()?.takeIf { it in 1024..65535 }?.let { p ->
+                                    holder.updateMhr { it.copy(listenPort = p) }
+                                }
+                            },
+                            label = { Text(dtr("HTTP Proxy Port", "پورت پروکسی HTTP")) },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = socks5PortDraft,
+                            onValueChange = { txt ->
+                                val digits = txt.filter(Char::isDigit).take(5)
+                                socks5PortDraft = digits
+                                digits.toIntOrNull()?.takeIf { it in 1024..65535 }?.let { p ->
+                                    holder.updateMhr { it.copy(socks5Port = p) }
+                                }
+                            },
+                            label = { Text(dtr("SOCKS5 Proxy Port", "پورت پروکسی SOCKS5")) },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
                 if (mhr.listenPort == mhr.socks5Port) {
                     Spacer(Modifier.height(4.dp))
@@ -316,21 +326,44 @@ fun MhrDesktopTab(
                 val displayHost = if (mhr.shareOnLan || state.persisted.appSettings.allowLan) lanIp else "127.0.0.1"
                 val httpAddr = "$displayHost:${mhr.listenPort}"
                 val socksAddr = "$displayHost:${mhr.socks5Port}"
+                val tgSocksUri = TelegramProxyToolkit.buildTgSocksUri(displayHost, mhr.socks5Port)
                 val httpCopied = dtr("Copied HTTP proxy $httpAddr", "پروکسی HTTP کپی شد: $httpAddr")
                 val socksCopied = dtr("Copied SOCKS5 proxy $socksAddr", "پروکسی SOCKS5 کپی شد: $socksAddr")
-                Spacer(Modifier.height(4.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (mhr.mode != MhrMode.TUNNEL) {
-                        OutlinedButton(onClick = { runCatching { clipboard.setText(AnnotatedString(httpAddr)) }; holder.setBanner(httpCopied) }, shape = RoundedCornerShape(10.dp)) {
-                            Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("HTTP: $httpAddr")
-                        }
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Button(
+                        onClick = { holder.openTelegramUri(tgSocksUri) },
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = dtr("Open in Telegram (:${mhr.socks5Port})", "ست مستقیم روی تلگرام (:${mhr.socks5Port})"),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    OutlinedButton(onClick = { runCatching { clipboard.setText(AnnotatedString(socksAddr)) }; holder.setBanner(socksCopied) }, shape = RoundedCornerShape(10.dp)) {
+                    OutlinedButton(
+                        onClick = { runCatching { clipboard.setText(AnnotatedString(socksAddr)) }; holder.setBanner(socksCopied) },
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
                         Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("SOCKS5: $socksAddr")
+                        Text("SOCKS5: $socksAddr", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (mhr.mode != MhrMode.TUNNEL) {
+                        OutlinedButton(
+                            onClick = { runCatching { clipboard.setText(AnnotatedString(httpAddr)) }; holder.setBanner(httpCopied) },
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("HTTP: $httpAddr", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }
@@ -342,14 +375,19 @@ fun MhrDesktopTab(
                     Text(dtr("Google Apps Script Relay", "تنظیمات رله گوگل اسکریپت"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = scriptInput,
-                            onValueChange = { scriptInput = it },
-                            label = { Text(dtr("Deployment URL(s) or Script ID(s)", "لینک یا ID دیپلویمنت")) },
-                            minLines = 2,
-                            maxLines = 3,
-                            modifier = Modifier.weight(1f),
-                        )
+                        Box(modifier = Modifier.weight(1f)) {
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                OutlinedTextField(
+                                    value = scriptInput,
+                                    onValueChange = { scriptInput = it },
+                                    label = { Text(dtr("Deployment URL(s) or Script ID(s)", "لینک یا ID دیپلویمنت")) },
+                                    minLines = 2,
+                                    maxLines = 3,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
                         Button(onClick = { holder.addMhrScriptIds(scriptInput); scriptInput = "" }, shape = RoundedCornerShape(10.dp)) {
                             Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
@@ -374,13 +412,16 @@ fun MhrDesktopTab(
                     }
                     Spacer(Modifier.height(8.dp))
                     if (mhr.mode == MhrMode.TUNNEL) {
-                        OutlinedTextField(
-                            value = mhr.tunnelAppKey,
-                            onValueChange = { v -> holder.updateMhr { it.copy(tunnelAppKey = v) } },
-                            label = { Text(dtr("APP_KEY (Worker secret encryption key)", "کلید APP_KEY (رمز مشترک Worker)")) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            OutlinedTextField(
+                                value = mhr.tunnelAppKey,
+                                onValueChange = { v -> holder.updateMhr { it.copy(tunnelAppKey = v) } },
+                                label = { Text(dtr("APP_KEY (Worker secret encryption key)", "کلید APP_KEY (رمز مشترک Worker)")) },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                         val derivedGateKey = remember(mhr.tunnelAppKey) {
                             MhrConfigBuilder.deriveTunnelGateKey(mhr.tunnelAppKey)
                         }
@@ -407,21 +448,28 @@ fun MhrDesktopTab(
                             }
                         }
                         Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = mhr.tunnelDirectWorker,
-                            onValueChange = { v -> holder.updateMhr { it.copy(tunnelDirectWorker = v) } },
-                            label = { Text(dtr("Direct Worker URL (optional — leave blank for Google Apps Script)", "لینک مستقیم Worker (اختیاری — برای عبور از گوگل خالی بگذارید)")) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            OutlinedTextField(
+                                value = mhr.tunnelDirectWorker,
+                                onValueChange = { v -> holder.updateMhr { it.copy(tunnelDirectWorker = v) } },
+                                label = { Text(dtr("Direct Worker URL (optional)", "لینک مستقیم Worker (اختیاری)"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                supportingText = { Text(dtr("Leave blank to route through Google Apps Script", "برای عبور از گوگل اسکریپت خالی بگذارید"), style = MaterialTheme.typography.labelSmall) },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     } else {
-                        OutlinedTextField(
-                            value = mhr.authKey,
-                            onValueChange = { v -> holder.updateMhr { it.copy(authKey = v) } },
-                            label = { Text(dtr("auth_key (shared secret inside Code.gs)", "کلید امنیتی (auth_key داخل اسکریپت)")) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            OutlinedTextField(
+                                value = mhr.authKey,
+                                onValueChange = { v -> holder.updateMhr { it.copy(authKey = v) } },
+                                label = { Text(dtr("auth_key (shared secret inside Code.gs)", "کلید امنیتی (auth_key داخل اسکریپت)")) },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
                 }
             }
@@ -432,20 +480,30 @@ fun MhrDesktopTab(
                 Text(dtr("Google Fronting IP & SNI Tester", "آی‌پی گوگل و تستر SNI"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = mhr.googleIp,
-                        onValueChange = { v -> holder.updateMhr { it.copy(googleIp = v) } },
-                        label = { Text("google_ip") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    OutlinedTextField(
-                        value = mhr.frontDomain,
-                        onValueChange = { v -> holder.updateMhr { it.copy(frontDomain = v) } },
-                        label = { Text("front_domain") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Box(modifier = Modifier.weight(1f)) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            OutlinedTextField(
+                                value = mhr.googleIp,
+                                onValueChange = { v -> holder.updateMhr { it.copy(googleIp = v) } },
+                                label = { Text("google_ip") },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            OutlinedTextField(
+                                value = mhr.frontDomain,
+                                onValueChange = { v -> holder.updateMhr { it.copy(frontDomain = v) } },
+                                label = { Text("front_domain") },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
                     OutlinedButton(onClick = { holder.autoDetectGoogleIp() }, enabled = !state.isDetectingGoogleIp, shape = RoundedCornerShape(10.dp)) {
                         Icon(Icons.Rounded.AutoFixHigh, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
@@ -459,13 +517,18 @@ fun MhrDesktopTab(
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = customSni,
-                        onValueChange = { customSni = it },
-                        label = { Text(dtr("Add Custom SNI", "افزودن SNI دلخواه")) },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Box(modifier = Modifier.weight(1f)) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            OutlinedTextField(
+                                value = customSni,
+                                onValueChange = { customSni = it },
+                                label = { Text(dtr("Add Custom SNI", "افزودن SNI دلخواه")) },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
                     OutlinedButton(onClick = {
                         val s = customSni.trim()
                         if (s.isNotBlank()) holder.updateMhr { it.copy(sniHosts = (it.sniHosts + s).distinct()) }
@@ -1607,9 +1670,25 @@ fun ScannerDesktopTab(
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = sni, onValueChange = { sni = it }, label = { Text("TLS SNI") }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = customTargets, onValueChange = { customTargets = it }, label = { Text(dtr("Custom IPs / CIDRs (optional)", "رنج IP دلخواه (اختیاری)")) }, singleLine = true, modifier = Modifier.weight(1.4f))
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = sni,
+                            onValueChange = { sni = it.replace(Regex("[\\r\\n\\t ]+"), "") },
+                            label = { Text("TLS SNI") },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = customTargets,
+                            onValueChange = { customTargets = it },
+                            label = { Text(dtr("Custom IPs / CIDRs (optional)", "رنج IP دلخواه (اختیاری)")) },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                            modifier = Modifier.weight(1.4f),
+                        )
+                    }
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(dtr("Diverse Sample IPs: ${countFloat.toInt()}", "تعداد تست متنوع: ${countFloat.toInt()}"), style = MaterialTheme.typography.labelMedium)
@@ -1681,6 +1760,125 @@ fun ScannerDesktopTab(
             }
         }
 
+        item {
+            var epTarget by remember {
+                mutableStateOf(
+                    if (aether.endpointIp.isNotBlank()) "${aether.endpointIp}:${aether.endpointPort}" else "162.159.198.2:443",
+                )
+            }
+            var epSni by remember { mutableStateOf(aether.sni.ifBlank { "chess.com" }) }
+            DesktopCard {
+                Text(
+                    dtr("Real Live Endpoint & IP Ping Tester (TCP + TLS + QUIC)", "تست پینگ واقعی اندپوینت و آی‌پی (TCP + TLS + QUIC)"),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    dtr(
+                        "Runs 4 real TCP connects, a real TLS+SNI handshake, and a real UDP QUIC probe — never fakes green on DPI-spoofed TCP.",
+                        "۴ تست واقعی TCP، هندشیک واقعی TLS با SNI و تست واقعی UDP/QUIC می‌گیرد — هیچ تست فیکی ندارد و پاسخ جعلی DPI را تشخیص می‌دهد.",
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = epTarget,
+                            onValueChange = { epTarget = it.replace(Regex("[\\r\\n\\t ]+"), "") },
+                            label = { Text(dtr("IP, IP:Port or Domain", "آی‌پی، IP:Port یا دامنه")) },
+                            placeholder = { Text("162.159.198.2:443") },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                            modifier = Modifier.weight(1.3f),
+                        )
+                        OutlinedTextField(
+                            value = epSni,
+                            onValueChange = { epSni = it.replace(Regex("[\\r\\n\\t ]+"), "") },
+                            label = { Text("TLS SNI") },
+                            placeholder = { Text("chess.com") },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                            modifier = Modifier.weight(0.9f),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { holder.probeCustomEndpoint(epTarget, epSni) },
+                        enabled = !state.isProbingEndpoint && epTarget.isNotBlank(),
+                    ) {
+                        if (state.isProbingEndpoint) {
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                        } else {
+                            Icon(Icons.Rounded.Speed, null, modifier = Modifier.size(16.dp))
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (state.isProbingEndpoint) dtr("Testing...", "در حال تست...") else dtr("Run Real Test", "شروع تست واقعی"))
+                    }
+                    if (aether.endpointIp.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = {
+                                epTarget = "${aether.endpointIp}:${aether.endpointPort}"
+                                if (aether.sni.isNotBlank()) epSni = aether.sni
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Text(dtr("Load Active Endpoint", "بارگذاری اندپوینت فعلی"), style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+                val probe = state.endpointProbeResult
+                if (probe != null) {
+                    Spacer(Modifier.height(10.dp))
+                    val okColor = if (probe.isGenuinelyHealthy) Color(0xFF10B981) else MaterialTheme.colorScheme.error
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = okColor.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, okColor.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = if (isFa) probe.summaryFa else probe.summaryEn,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = okColor,
+                            )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Text(
+                                        text = buildString {
+                                            append("IP: ${probe.resolvedIp.ifBlank { "-" }}:${probe.port}")
+                                            append("  •  TCP: ")
+                                            append(if (probe.tcpAvgMs != null) "${probe.tcpAvgMs}ms (min ${probe.tcpMinMs}ms, jitter ${probe.tcpJitterMs}ms, loss ${probe.tcpLossPct}%)" else "FAIL (100% loss)")
+                                        },
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr),
+                                        softWrap = true,
+                                    )
+                                    Text(
+                                        text = buildString {
+                                            append("TLS(${probe.sni}): ")
+                                            append(if (probe.tlsMs != null) "${probe.tlsMs}ms (${probe.tlsProtocol})" else "FAILED (${probe.tlsError.ifBlank { "timeout/reset" }})")
+                                            append("  •  UDP/QUIC: ")
+                                            append(if (probe.quicUdpMs != null) "${probe.quicUdpMs}ms" else "BLOCKED/TIMEOUT")
+                                            if (probe.httpStatus != null) append("  •  HTTP ${probe.httpStatus}")
+                                            if (probe.colo.isNotBlank()) append(" (${probe.colo})")
+                                        },
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr),
+                                        softWrap = true,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         items(state.scanResults.take(40)) { res ->
             DesktopCard(padding = 10.dp) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1690,11 +1888,27 @@ fun ScannerDesktopTab(
                         contentColor = if (res.grade in listOf("S+", "A")) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.width(10.dp))
-                    Text("${res.ip}:${res.port}", style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    Text("${res.latencyMs}ms • Loss ${res.lossPct.toInt()}% • Jitter ${res.jitterMs}ms", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = "${res.ip}:${res.port}",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr),
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${res.latencyMs}ms • Loss ${res.lossPct.toInt()}% • Jitter ${res.jitterMs}ms",
+                                style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                     Spacer(Modifier.width(8.dp))
                     OutlinedButton(onClick = { holder.applyScannedIp(res.ip, res.port) }, shape = RoundedCornerShape(8.dp)) {
-                        Text(dtr("Apply IP", "اعمال IP"), style = MaterialTheme.typography.labelSmall)
+                        Text(dtr("Apply IP", "اعمال IP"), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
                     }
                     if (provider.first.equals("akamai", ignoreCase = true)) {
                         Spacer(Modifier.width(6.dp))

@@ -81,6 +81,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -115,6 +119,8 @@ import ir.pnifox.core.model.MasqueTransport
 import ir.pnifox.core.model.OneTapPreset
 import ir.pnifox.core.model.PnifoxRegionsCatalog
 import ir.pnifox.core.model.ProxyProfile
+import ir.pnifox.core.model.ProxyProtocol
+import androidx.compose.ui.text.style.TextOverflow
 import ir.pnifox.core.model.PsiphonCdnCatalog
 import ir.pnifox.core.model.PsiphonChainMode
 import ir.pnifox.core.model.TunnelState
@@ -781,30 +787,34 @@ fun AetherDesktopTab(
                                     color = MaterialTheme.colorScheme.secondary,
                                 )
                             }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(
-                                    value = aether.psiphonCdnFrontingIps,
-                                    onValueChange = { v -> holder.updateAether { it.copy(psiphonCdnFrontingIps = v) } },
-                                    label = { Text(dtr("CDN Edge IPs / CIDRs", "آی‌پی / رنج‌های Akamai و CDN")) },
-                                    trailingIcon = if (aether.psiphonCdnFrontingIps.isNotBlank()) {
-                                        {
-                                            IconButton(onClick = { holder.clearAppliedCdnIps() }) {
-                                                Icon(Icons.Rounded.Clear, contentDescription = "Clear CDN IPs", modifier = Modifier.size(16.dp))
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(
+                                        value = aether.psiphonCdnFrontingIps,
+                                        onValueChange = { v -> holder.updateAether { it.copy(psiphonCdnFrontingIps = v) } },
+                                        label = { Text(dtr("CDN Edge IPs / CIDRs", "آی‌پی / رنج‌های Akamai و CDN")) },
+                                        trailingIcon = if (aether.psiphonCdnFrontingIps.isNotBlank()) {
+                                            {
+                                                IconButton(onClick = { holder.clearAppliedCdnIps() }) {
+                                                    Icon(Icons.Rounded.Clear, contentDescription = "Clear CDN IPs", modifier = Modifier.size(16.dp))
+                                                }
                                             }
-                                        }
-                                    } else null,
-                                    minLines = 2,
-                                    maxLines = 3,
-                                    modifier = Modifier.weight(1.2f),
-                                )
-                                OutlinedTextField(
-                                    value = aether.psiphonCdnSniHostnames,
-                                    onValueChange = { v -> holder.updateAether { it.copy(psiphonCdnSniHostnames = v) } },
-                                    label = { Text(dtr("CDN SNI Hostnames (optional)", "SNIهای فرانتینگ (اختیاری)")) },
-                                    minLines = 2,
-                                    maxLines = 3,
-                                    modifier = Modifier.weight(1f),
-                                )
+                                        } else null,
+                                        minLines = 2,
+                                        maxLines = 3,
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                                        modifier = Modifier.weight(1.2f),
+                                    )
+                                    OutlinedTextField(
+                                        value = aether.psiphonCdnSniHostnames,
+                                        onValueChange = { v -> holder.updateAether { it.copy(psiphonCdnSniHostnames = v) } },
+                                        label = { Text(dtr("CDN SNI Hostnames (optional)", "SNIهای فرانتینگ (اختیاری)")) },
+                                        minLines = 2,
+                                        maxLines = 3,
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
                             }
                         } else {
                             FlowRow(
@@ -953,62 +963,84 @@ fun AetherDesktopTab(
                                 onCheckedChange = { c -> holder.updateAether { it.copy(scanForEndpoint = c) } },
                             )
                             if (!aether.scanForEndpoint || aether.endpointIp.isNotBlank()) {
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedTextField(
-                                        value = aether.endpointIp,
-                                        onValueChange = { v ->
-                                            val clean = v.replace(Regex("[\\r\\n\\t ]+"), "").take(128)
-                                            holder.updateAether { it.copy(endpointIp = clean, scanForEndpoint = clean.isBlank()) }
-                                        },
-                                        label = { Text(dtr("Saved Endpoint IP", "آی‌پی اندپوینت")) },
-                                        trailingIcon = if (aether.endpointIp.isNotBlank()) {
-                                            {
-                                                IconButton(onClick = { holder.clearAppliedEndpointIp() }) {
-                                                    Icon(Icons.Rounded.Clear, contentDescription = "Clear IP", modifier = Modifier.size(16.dp))
+                                var endpointIpDraft by remember { mutableStateOf(aether.endpointIp) }
+                                LaunchedEffect(aether.endpointIp) {
+                                    if (endpointIpDraft != aether.endpointIp) endpointIpDraft = aether.endpointIp
+                                }
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedTextField(
+                                            value = endpointIpDraft,
+                                            onValueChange = { v ->
+                                                val clean = v.replace(Regex("[\\r\\n\\t ]+"), "").take(128)
+                                                endpointIpDraft = clean
+                                                holder.updateAether { it.copy(endpointIp = clean, scanForEndpoint = clean.isBlank()) }
+                                            },
+                                            label = { Text(dtr("Saved Endpoint IP", "آی‌پی اندپوینت")) },
+                                            trailingIcon = if (endpointIpDraft.isNotBlank()) {
+                                                {
+                                                    IconButton(onClick = {
+                                                        endpointIpDraft = ""
+                                                        holder.clearAppliedEndpointIp()
+                                                    }) {
+                                                        Icon(Icons.Rounded.Clear, contentDescription = "Clear IP", modifier = Modifier.size(16.dp))
+                                                    }
                                                 }
+                                            } else null,
+                                            singleLine = true,
+                                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                                            modifier = Modifier.weight(1.5f),
+                                        )
+                                        var endpointPortDraft by remember { mutableStateOf(aether.endpointPort.toString()) }
+                                        LaunchedEffect(aether.endpointPort) {
+                                            if (endpointPortDraft.toIntOrNull() != aether.endpointPort) {
+                                                endpointPortDraft = aether.endpointPort.toString()
                                             }
-                                        } else null,
-                                        singleLine = true,
-                                        modifier = Modifier.weight(1.5f),
-                                    )
-                                    var endpointPortDraft by remember { mutableStateOf(aether.endpointPort.toString()) }
-                                    LaunchedEffect(aether.endpointPort) {
-                                        if (endpointPortDraft.toIntOrNull() != aether.endpointPort) {
-                                            endpointPortDraft = aether.endpointPort.toString()
                                         }
+                                        OutlinedTextField(
+                                            value = endpointPortDraft,
+                                            onValueChange = { v ->
+                                                val digits = v.filter(Char::isDigit).take(5)
+                                                endpointPortDraft = digits
+                                                digits.toIntOrNull()?.takeIf { it in 1..65535 }?.let { p ->
+                                                    holder.updateAether { it.copy(endpointPort = p) }
+                                                }
+                                            },
+                                            label = { Text(dtr("Port", "پورت")) },
+                                            singleLine = true,
+                                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                                            modifier = Modifier.weight(0.7f),
+                                        )
                                     }
-                                    OutlinedTextField(
-                                        value = endpointPortDraft,
-                                        onValueChange = { v ->
-                                            val digits = v.filter(Char::isDigit).take(5)
-                                            endpointPortDraft = digits
-                                            digits.toIntOrNull()?.takeIf { it in 1..65535 }?.let { p ->
-                                                holder.updateAether { it.copy(endpointPort = p) }
-                                            }
-                                        },
-                                        label = { Text(dtr("Port", "پورت")) },
-                                        singleLine = true,
-                                        modifier = Modifier.weight(0.7f),
-                                    )
                                 }
                             }
 
+                            var masqueSniDraft by remember { mutableStateOf(aether.sni) }
+                            LaunchedEffect(aether.sni) {
+                                if (masqueSniDraft != aether.sni) masqueSniDraft = aether.sni
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                OutlinedTextField(
-                                    value = aether.sni,
-                                    onValueChange = { v ->
-                                        val clean = v.replace(Regex("[\\r\\n\\t ]+"), "").take(253)
-                                        holder.updateAether { it.copy(sni = clean) }
-                                    },
-                                    label = { Text("MASQUE SNI (--masque-sni)") },
-                                    placeholder = { Text("grok.com") },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1.3f),
-                                )
+                                Box(modifier = Modifier.weight(1.3f)) {
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                        OutlinedTextField(
+                                            value = masqueSniDraft,
+                                            onValueChange = { v ->
+                                                val clean = v.replace(Regex("[\\r\\n\\t ]+"), "").take(253)
+                                                masqueSniDraft = clean
+                                                holder.updateAether { it.copy(sni = clean) }
+                                            },
+                                            label = { Text("MASQUE SNI (--masque-sni)") },
+                                            placeholder = { Text("grok.com / chess.com") },
+                                            singleLine = true,
+                                            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                }
                                 OutlinedButton(
                                     onClick = {
                                         if (sniScanning) return@OutlinedButton
@@ -1223,6 +1255,7 @@ fun ServersDesktopTab(
     var showImportDialog by remember { mutableStateOf(false) }
     var showSubDialog by remember { mutableStateOf(false) }
     var editingProfile by remember { mutableStateOf<ProxyProfile?>(null) }
+    var psiphonCountryProfile by remember { mutableStateOf<ProxyProfile?>(null) }
     var sharingProfile by remember { mutableStateOf<ProxyProfile?>(null) }
     var showBackupDialog by remember { mutableStateOf(false) }
     var backupQrToken by remember { mutableStateOf("") }
@@ -1486,9 +1519,133 @@ fun ServersDesktopTab(
                         }
                         IconButton(onClick = { holder.deleteProfile(profile.id) }) { Icon(Icons.Rounded.DeleteOutline, "Delete") }
                     }
+                    val aetherPayload = remember(profile.protocol, profile.rawUri) {
+                        if (profile.protocol == ProxyProtocol.AETHER) {
+                            ShareLinkParser.decodeAetherSharePayload(profile.rawUri)
+                        } else {
+                            null
+                        }
+                    }
+                    if (aetherPayload != null && !aetherPayload.psiphonMode.isStandalone) {
+                        val isFaDesk = state.persisted.appSettings.language == AppLanguage.PERSIAN
+                        val activeRegion = PnifoxRegionsCatalog.findByCode(aetherPayload.psiphonExitCountry)
+                        Spacer(Modifier.height(6.dp))
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            FilterChip(
+                                selected = aetherPayload.psiphonEnabled,
+                                onClick = {
+                                    holder.updateAetherPsiphonChain(
+                                        profile,
+                                        !aetherPayload.psiphonEnabled,
+                                        aetherPayload.psiphonExitCountry.ifBlank { "AUTO" },
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = if (aetherPayload.psiphonEnabled) {
+                                            dtr("Psiphon Chain: ON", "زنجیره سایفون: روشن")
+                                        } else {
+                                            dtr("+ Chain Psiphon", "+ زنجیره سایفون")
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                            )
+                            if (aetherPayload.psiphonEnabled) {
+                                FilterChip(
+                                    selected = true,
+                                    onClick = { psiphonCountryProfile = profile },
+                                    leadingIcon = {
+                                        DesktopCountryFlag(
+                                            locationOrCode = activeRegion.code,
+                                            width = 18.dp,
+                                            height = 13.dp,
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = if (isFaDesk) "${activeRegion.nameFa} (${activeRegion.code})" else "${activeRegion.nameEn} (${activeRegion.code})",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+
+    psiphonCountryProfile?.let { targetProfile ->
+        val currentPayload = ShareLinkParser.decodeAetherSharePayload(targetProfile.rawUri)
+        val isFaDlg = state.persisted.appSettings.language == AppLanguage.PERSIAN
+        val regions = PnifoxRegionsCatalog.psiphonOnly()
+        AlertDialog(
+            onDismissRequest = { psiphonCountryProfile = null },
+            title = {
+                Text(
+                    text = dtr("Exit Country for ${targetProfile.name}", "کشور خروجی برای ${targetProfile.name}"),
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            text = {
+                DesktopScrollableColumn(
+                    modifier = Modifier.fillMaxWidth().height(340.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    regions.forEach { reg ->
+                        val isCurrent = reg.code.equals(currentPayload?.psiphonExitCountry ?: "AUTO", ignoreCase = true)
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    holder.updateAetherPsiphonChain(targetProfile, true, reg.code)
+                                    psiphonCountryProfile = null
+                                },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                DesktopCountryFlag(locationOrCode = reg.code, width = 24.dp, height = 17.dp)
+                                Text(
+                                    text = if (isFaDlg) reg.nameFa else reg.nameEn,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = reg.code,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { psiphonCountryProfile = null }) {
+                    Text(dtr("Close", "بستن"))
+                }
+            },
+        )
     }
 
     if (showBackupDialog) {

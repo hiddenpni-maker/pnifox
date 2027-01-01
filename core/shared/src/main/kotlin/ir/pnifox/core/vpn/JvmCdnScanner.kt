@@ -16,9 +16,14 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicInteger
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
 import javax.net.ssl.SNIHostName
+import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
 import kotlin.math.abs
 import kotlin.random.Random
 
@@ -41,6 +46,29 @@ data class JvmScanProgress(
     val tested: Int,
     val total: Int,
     val healthy: Int,
+    val phase: String = "quick",
+)
+
+data class RealEndpointProbeResult(
+    val target: String,
+    val resolvedIp: String,
+    val port: Int,
+    val sni: String,
+    val tcpAvgMs: Int?,
+    val tcpMinMs: Int?,
+    val tcpMaxMs: Int?,
+    val tcpJitterMs: Int,
+    val tcpLossPct: Int,
+    val tlsMs: Int?,
+    val tlsProtocol: String,
+    val tlsError: String,
+    val quicUdpMs: Int?,
+    val httpStatus: Int?,
+    val colo: String,
+    val localTunSuspected: Boolean,
+    val isGenuinelyHealthy: Boolean,
+    val summaryEn: String,
+    val summaryFa: String,
 )
 
 object JvmCdnScanner {
@@ -203,53 +231,52 @@ object JvmCdnScanner {
         val deepTimeout = (timeoutMsOverride ?: (style.quickTimeoutMs * 2)).coerceIn(1000, 8000)
         val quickSem = Semaphore(phase1Workers)
 
-        // Phase 1: Ultra-fast parallel reachability screen
+        // Phase 1: Ultra-fast parallel reachability screen (tracks actual responding port)
         val alive = coroutineScope {
             candidates.map { (ip, port) ->
                 async {
                     quickSem.withPermit {
-                        val ms = measureQuickProbeMs(ip, port, provider, quickTimeout)
+                        val hit = measureQuickProbe(ip, port, provider, quickTimeout)
                         val t = phase1Tested.incrementAndGet()
-                        onProgress(JvmScanProgress(tested = t.coerceAtMost(total - 1).coerceAtLeast(0), total = total, healthy = healthyCount.get()))
-                        if (ms != null) Triple(ip, port, ms) else null
+                        onProgress(JvmScanProgress(tested = t, total = total, healthy = healthyCount.get(), phase = "quick"))
+                        if (hit != null) Triple(ip, hit.first, hit.second) else null
                     }
                 }
-            }.awaitAll().filterNotNull()
+            }.awaitAll().filterNotNull().distinctBy { it.first to it.second }
         }
 
         if (alive.isEmpty()) {
-            onProgress(JvmScanProgress(tested = total, total = total, healthy = 0))
+            onProgress(JvmScanProgress(tested = total, total = total, healthy = 0, phase = "done"))
             return@withContext emptyList()
         }
 
-        // Phase 2: Deep multi-sample RTT + TLS/SNI + speed/colo on surviving live candidates
+        // Phase 2: Deep multi-sample RTT + real TLS/SNI + speed/colo on surviving live candidates
         val deepSem = Semaphore(if (gentleMode) 4 else 24)
         val phase2Done = AtomicInteger(0)
         val results = coroutineScope {
-            alive.sortedBy { it.third }.map { (ip, port, firstRtt) ->
+            alive.sortedBy { it.third }.map { (ip, actualPort, firstRtt) ->
                 async {
                     deepSem.withPermit {
+                        val isPureUdpPort = actualPort in setOf(2408, 500, 4500, 1701)
                         val res = deepVerifyCandidate(
                             ip = ip,
-                            port = port,
+                            port = actualPort,
                             firstRttMs = firstRtt,
                             provider = provider,
                             sni = sni,
                             attempts = style.deepAttempts,
                             timeoutMs = deepTimeout,
-                            testTls = testTls && port !in setOf(2408, 500, 4500, 1701, 80),
-                            measureColoAndSpeed = measureColoAndSpeed && port !in setOf(2408, 500, 4500, 1701, 80),
+                            testTls = testTls && !isPureUdpPort && actualPort != 80,
+                            measureColoAndSpeed = measureColoAndSpeed && !isPureUdpPort && actualPort != 80 && !provider.equals("warp", ignoreCase = true),
                         )
                         val done2 = phase2Done.incrementAndGet()
                         if (res.lossPct < 100.0) {
                             healthyCount.incrementAndGet()
                             onResult(res)
-                            onProgress(JvmScanProgress(tested = if (done2 >= alive.size) total else (total - 1).coerceAtLeast(0), total = total, healthy = healthyCount.get()))
+                            onProgress(JvmScanProgress(tested = done2, total = alive.size, healthy = healthyCount.get(), phase = "deep"))
                             res
                         } else {
-                            if (done2 >= alive.size) {
-                                onProgress(JvmScanProgress(tested = total, total = total, healthy = healthyCount.get()))
-                            }
+                            onProgress(JvmScanProgress(tested = done2, total = alive.size, healthy = healthyCount.get(), phase = "deep"))
                             null
                         }
                     }
@@ -324,7 +351,12 @@ object JvmCdnScanner {
         var colo = ""
         if (testTls || likelyLocalTunTcp) {
             runCatching {
-                val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+                val isWarpMasqueEdge = provider.equals("warp", ignoreCase = true) || isCloudflareWarpMasqueIp(ip)
+                val factory = if (isWarpMasqueEdge) {
+                    warpDiagnosticSslFactory
+                } else {
+                    SSLSocketFactory.getDefault() as SSLSocketFactory
+                }
                 Socket().use { raw ->
                     raw.connect(InetSocketAddress(ip, port), timeoutMs)
                     raw.soTimeout = timeoutMs
@@ -338,6 +370,9 @@ object JvmCdnScanner {
                             tls.sslParameters = params
                         }
                         tls.startHandshake()
+                        if (!tls.session.isValid || tls.session.cipherSuite.contains("NULL", ignoreCase = true)) {
+                            error("Invalid TLS session")
+                        }
                         tlsMs = ((System.nanoTime() - tStart) / 1_000_000L).toInt().coerceAtLeast(1)
 
                         if (measureColoAndSpeed) {
@@ -413,22 +448,267 @@ object JvmCdnScanner {
         )
     }
 
-    private fun measureQuickProbeMs(ip: String, port: Int, provider: String, timeoutMs: Int): Int? {
+    private val warpDiagnosticSslFactory: SSLSocketFactory by lazy {
+        val trustAll = arrayOf<TrustManager>(
+            object : X509TrustManager {
+                override fun checkClientTrusted(chain: Array<X509Certificate>?, authType: String?) = Unit
+                override fun checkServerTrusted(chain: Array<X509Certificate>?, authType: String?) = Unit
+                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            },
+        )
+        runCatching {
+            SSLContext.getInstance("TLS").apply {
+                init(null, trustAll, SecureRandom())
+            }.socketFactory
+        }.getOrElse { SSLSocketFactory.getDefault() as SSLSocketFactory }
+    }
+
+    private fun isCloudflareWarpMasqueIp(ip: String): Boolean {
+        val c = ip.trim()
+        return c.startsWith("162.159.192.") ||
+            c.startsWith("162.159.193.") ||
+            c.startsWith("162.159.197.") ||
+            c.startsWith("162.159.198.") ||
+            c.startsWith("162.159.199.") ||
+            c.startsWith("2606:4700:103:")
+    }
+
+    fun parseTargetHostPort(raw: String, defaultPort: Int = 443): Pair<String, Int>? {
+        val clean = raw.trim()
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .substringBefore('/')
+            .trim()
+        if (clean.isBlank()) return null
+        if (clean.startsWith("[")) {
+            val closeIdx = clean.indexOf(']')
+            if (closeIdx <= 1) return null
+            val host = clean.substring(1, closeIdx).trim()
+            val after = clean.substring(closeIdx + 1)
+            val port = if (after.startsWith(":")) {
+                after.removePrefix(":").toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+            } else defaultPort
+            return host to port
+        }
+        val colonCount = clean.count { it == ':' }
+        if (colonCount > 1) {
+            // Bare IPv6 address without port
+            return clean to defaultPort
+        }
+        if (colonCount == 1) {
+            val host = clean.substringBefore(':').trim()
+            val port = clean.substringAfter(':').trim().toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+            if (host.isBlank()) return null
+            return host to port
+        }
+        return clean to defaultPort
+    }
+
+    /**
+     * Real, zero-fake live endpoint & IP ping tester.
+     * Runs 4 real TCP connects, a real TLS+SNI handshake, a real UDP QUIC Version-Negotiation probe,
+     * and an HTTP trace check over TLS. Never marks a bare DPI-spoofed TCP SYN-ACK as healthy.
+     */
+    suspend fun probeRealEndpoint(
+        rawTarget: String,
+        sni: String = "chess.com",
+        sampleCount: Int = 4,
+        timeoutMs: Int = 3000,
+    ): RealEndpointProbeResult = withContext(Dispatchers.IO) {
+        val parsed = parseTargetHostPort(rawTarget)
+            ?: return@withContext RealEndpointProbeResult(
+                target = rawTarget.trim(),
+                resolvedIp = "",
+                port = 443,
+                sni = sni.trim(),
+                tcpAvgMs = null,
+                tcpMinMs = null,
+                tcpMaxMs = null,
+                tcpJitterMs = 0,
+                tcpLossPct = 100,
+                tlsMs = null,
+                tlsProtocol = "",
+                tlsError = "Invalid IP / host format",
+                quicUdpMs = null,
+                httpStatus = null,
+                colo = "",
+                localTunSuspected = false,
+                isGenuinelyHealthy = false,
+                summaryEn = "Invalid IP or host:port format.",
+                summaryFa = "فرمت آی‌پی یا دامنه نامعتبر است.",
+            )
+
+        val (host, port) = parsed
+        val resolvedIp = runCatching { InetAddress.getByName(host).hostAddress.orEmpty() }.getOrDefault("")
+        if (resolvedIp.isBlank()) {
+            return@withContext RealEndpointProbeResult(
+                target = rawTarget.trim(),
+                resolvedIp = "",
+                port = port,
+                sni = sni.trim(),
+                tcpAvgMs = null,
+                tcpMinMs = null,
+                tcpMaxMs = null,
+                tcpJitterMs = 0,
+                tcpLossPct = 100,
+                tlsMs = null,
+                tlsProtocol = "",
+                tlsError = "DNS resolution failed",
+                quicUdpMs = null,
+                httpStatus = null,
+                colo = "",
+                localTunSuspected = false,
+                isGenuinelyHealthy = false,
+                summaryEn = "DNS lookup failed for $host.",
+                summaryFa = "دامنه $host قابل تبدیل به آی‌پی نیست (خطای DNS).",
+            )
+        }
+
+        val samples = sampleCount.coerceIn(2, 6)
+        val tcpTimes = mutableListOf<Int>()
+        val tcpPort = if (port in setOf(2408, 500, 4500, 1701)) 443 else port
+        repeat(samples) {
+            val ms = measureTcpConnectMs(resolvedIp, tcpPort, timeoutMs)
+            if (ms != null) tcpTimes += ms
+        }
+        val tcpLossPct = (((samples - tcpTimes.size).coerceAtLeast(0) * 100) / samples)
+        val tcpMin = tcpTimes.minOrNull()
+        val tcpMax = tcpTimes.maxOrNull()
+        val tcpAvg = if (tcpTimes.isNotEmpty()) tcpTimes.average().toInt().coerceAtLeast(1) else null
+        val tcpJitter = if (tcpTimes.size >= 2) (tcpMax!! - tcpMin!!) else 0
+        val localTunSuspected = !isLocalOrPrivateIp(resolvedIp) && tcpAvg != null && tcpAvg <= 5
+
+        // Real UDP QUIC Version-Negotiation probe
+        val quicPort = if (port == 2408) 500 else port
+        val quicUdpMs = measureUdpQuicVersionNegMs(resolvedIp, quicPort, timeoutMs)
+            ?: if (quicPort != 443) measureUdpQuicVersionNegMs(resolvedIp, 443, timeoutMs) else null
+
+        // Real TLS + SNI handshake + optional HTTP trace
+        var tlsMs: Int? = null
+        var tlsProto = ""
+        var tlsErr = ""
+        var httpStatus: Int? = null
+        var colo = ""
+        val cleanSni = MasqueSniScanner.normalizeSni(sni).ifBlank { if (!isIpv4(host) && !host.contains(':')) host else "chess.com" }
+        val isWarpEdge = isCloudflareWarpMasqueIp(resolvedIp)
+        runCatching {
+            val factory = if (isWarpEdge) warpDiagnosticSslFactory else (SSLSocketFactory.getDefault() as SSLSocketFactory)
+            Socket().use { raw ->
+                raw.connect(InetSocketAddress(resolvedIp, tcpPort), timeoutMs)
+                raw.soTimeout = timeoutMs
+                val t0 = System.nanoTime()
+                (factory.createSocket(raw, resolvedIp, tcpPort, true) as SSLSocket).use { tls ->
+                    tls.soTimeout = timeoutMs
+                    if (cleanSni.isNotBlank()) {
+                        val params = tls.sslParameters
+                        params.serverNames = listOf(SNIHostName(cleanSni))
+                        tls.sslParameters = params
+                    }
+                    tls.startHandshake()
+                    if (!tls.session.isValid || tls.session.cipherSuite.contains("NULL", ignoreCase = true)) {
+                        error("Invalid TLS session")
+                    }
+                    tlsMs = ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
+                    tlsProto = tls.session.protocol.orEmpty()
+
+                    // Attempt lightweight HTTP probe over the real TLS connection
+                    runCatching {
+                        val req = "HEAD /cdn-cgi/trace HTTP/1.1\r\nHost: $cleanSni\r\nConnection: close\r\n\r\n"
+                        tls.outputStream.write(req.toByteArray(Charsets.US_ASCII))
+                        tls.outputStream.flush()
+                        val buf = ByteArray(1024)
+                        val n = tls.inputStream.read(buf)
+                        if (n > 0) {
+                            val hdr = String(buf, 0, n, Charsets.US_ASCII)
+                            Regex("""HTTP/\d\.\d\s+(\d{3})""").find(hdr)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let {
+                                httpStatus = it
+                            }
+                            CF_RAY_COLO_REGEX.find(hdr)?.let { colo = it.groupValues[1] }
+                        }
+                    }
+                }
+            }
+        }.onFailure { err ->
+            tlsErr = err.message?.take(80) ?: err.javaClass.simpleName
+        }
+
+        val healthy = (tlsMs != null && !localTunSuspected) || quicUdpMs != null || (tlsMs != null && localTunSuspected && httpStatus != null)
+        val summaryEn = when {
+            healthy && localTunSuspected ->
+                "Reachable via active VPN/TUN (TLS ${tlsMs}ms). Disconnect VPN for raw ISP latency."
+            healthy ->
+                buildString {
+                    append("Healthy endpoint! ")
+                    if (tlsMs != null) append("TLS($cleanSni) ${tlsMs}ms ($tlsProto) ")
+                    if (quicUdpMs != null) append("• UDP/QUIC ${quicUdpMs}ms ")
+                    if (colo.isNotBlank()) append("• Colo $colo")
+                }.trim()
+            tcpAvg != null && tlsMs == null && quicUdpMs == null ->
+                "TCP answered (${tcpAvg}ms) BUT TLS & QUIC both FAILED — likely DPI SNI block or fake SYN-ACK."
+            else ->
+                "Unreachable (100% loss on TCP, TLS, and QUIC UDP)."
+        }
+        val summaryFa = when {
+            healthy && localTunSuspected ->
+                "پاسخ از داخل VPN فعال دریافت شد (TLS ${tlsMs}ms). برای پینگ واقعی اپراتور، VPN را موقتاً قطع کنید."
+            healthy ->
+                buildString {
+                    append("اندپوینت سالم و واقعی است! ")
+                    if (tlsMs != null) append("TLS($cleanSni): ${tlsMs}ms ($tlsProto) ")
+                    if (quicUdpMs != null) append("• UDP/QUIC: ${quicUdpMs}ms ")
+                    if (colo.isNotBlank()) append("• دیتاسنتر: $colo")
+                }.trim()
+            tcpAvg != null && tlsMs == null && quicUdpMs == null ->
+                "فقط TCP جواب داد (${tcpAvg}ms) ولی هم TLS و هم QUIC رد شدند — احتمال فیلتر SNI یا پاسخ فیک DPI!"
+            else ->
+                "غیرقابل دسترس (۱۰۰٪ پکت‌لاس روی TCP، TLS و QUIC)."
+        }
+
+        RealEndpointProbeResult(
+            target = rawTarget.trim(),
+            resolvedIp = resolvedIp,
+            port = port,
+            sni = cleanSni,
+            tcpAvgMs = tcpAvg,
+            tcpMinMs = tcpMin,
+            tcpMaxMs = tcpMax,
+            tcpJitterMs = tcpJitter,
+            tcpLossPct = tcpLossPct,
+            tlsMs = tlsMs,
+            tlsProtocol = tlsProto,
+            tlsError = tlsErr,
+            quicUdpMs = quicUdpMs,
+            httpStatus = httpStatus,
+            colo = colo,
+            localTunSuspected = localTunSuspected,
+            isGenuinelyHealthy = healthy,
+            summaryEn = summaryEn,
+            summaryFa = summaryFa,
+        )
+    }
+
+    private fun measureQuickProbeMs(ip: String, port: Int, provider: String, timeoutMs: Int): Int? =
+        measureQuickProbe(ip, port, provider, timeoutMs)?.second
+
+    /**
+     * Returns (actualRespondingPort to rttMs) so fallback ports (e.g. TCP/UDP 443 when 2408 is blocked)
+     * are reported accurately instead of returning a misleading port number.
+     */
+    private fun measureQuickProbe(ip: String, port: Int, provider: String, timeoutMs: Int): Pair<Int, Int>? {
         val isUdpWarpPort = port in setOf(2408, 500, 4500, 1701)
         if (isUdpWarpPort) {
-            // WireGuard port 2408 silently drops unauthenticated UDP handshakes by design;
-            // probe QUIC Version Negotiation on MASQUE UDP ports (500/443) or the requested UDP port,
-            // with TCP 443 edge reachability fallback so WARP scanner works reliably in Iran.
             val udpPort = if (port == 2408) 500 else port
-            return measureUdpQuicVersionNegMs(ip, udpPort, timeoutMs)
-                ?: measureUdpQuicVersionNegMs(ip, 443, timeoutMs)
-                ?: measureTcpConnectMs(ip, 443, timeoutMs)
+            measureUdpQuicVersionNegMs(ip, udpPort, timeoutMs)?.let { return udpPort to it }
+            measureUdpQuicVersionNegMs(ip, 443, timeoutMs)?.let { return 443 to it }
+            measureTcpConnectMs(ip, 443, timeoutMs)?.let { return 443 to it }
+            return null
         }
         if (provider.equals("warp", ignoreCase = true) && port in setOf(443, 4443, 8443, 8095)) {
-            return measureUdpQuicVersionNegMs(ip, port, timeoutMs)
-                ?: measureTcpConnectMs(ip, port, timeoutMs)
+            measureUdpQuicVersionNegMs(ip, port, timeoutMs)?.let { return port to it }
+            measureTcpConnectMs(ip, port, timeoutMs)?.let { return port to it }
+            return null
         }
-        return measureTcpConnectMs(ip, port, timeoutMs)
+        return measureTcpConnectMs(ip, port, timeoutMs)?.let { port to it }
     }
 
     /**
