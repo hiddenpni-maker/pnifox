@@ -97,6 +97,7 @@ import ir.pnifox.core.model.ActiveSectionEngine
 import ir.pnifox.core.model.AppLanguage
 import ir.pnifox.core.model.ConnectionMode
 import ir.pnifox.core.model.ProxyProfile
+import ir.pnifox.core.model.ProxyProtocol
 import ir.pnifox.core.model.TransportMode
 import ir.pnifox.core.model.TunnelState
 import ir.pnifox.core.ui.CoreLogsModalSheet
